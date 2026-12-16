@@ -1,0 +1,13 @@
+# What the build does not need. .env above all: webpack would write whatever it
+# holds into the public bundle.
+.git
+.github
+.env
+.env.*
+node_modules
+dist
+build
+docs
+tests
+infra
+!infra/docker/config/editor
