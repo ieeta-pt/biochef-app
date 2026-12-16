@@ -537,6 +537,7 @@ export async function runTools(
     }], {
       printInterleaved: false,
       debug: false,
+      outputMode: "file",
     });
 
     try {
@@ -619,7 +620,8 @@ export async function runTools(
       args = [...args, ...lastArgs]
 
       // 2. Run the tool
-      const { stdout, stderr } = await CLI.exec(invocation.toolName, args)
+      const { stdout_file, stderr } = await CLI.exec(invocation.toolName, args);
+      let stdout = await CLI.cat(stdout_file)
       errors[invocation.uniqueId] = [stderr]
 
       logger.log("[runMultipleTools]", invocation.toolName, {
