@@ -1,0 +1,20 @@
+# Serves the built editor, on plain HTTP: the proxy in front adds TLS and the
+# security headers.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+	encode zstd gzip
+
+	# The bundles have their content's hash in their name, so they never change.
+	# index.html names them, so it is asked for every time.
+	@hashed path_regexp \.[0-9a-f]{16,}\.(js|wasm)$
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	@page path / /index.html
+	header @page Cache-Control "no-cache"
+
+	file_server
+}
