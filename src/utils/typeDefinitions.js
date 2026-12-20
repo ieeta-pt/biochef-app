@@ -589,6 +589,14 @@ export const typeDefinitions = [
     edgeColor: '#5d4037',
     format: 'binary'
   },
+  {
+    id: 'GENEFUSE_CSV',
+    validator: 'genefuseCsv',
+    defaultExtension: '.csv',
+    uploadExtensions: ['.csv'],
+    edgeColor: '#ad1457',
+    example: '>GENE_A,seq:1-49\n1,1,20\n2,30,49\n>GENE_B,seq:50-98\n1,80,98\n2,51,70',
+  },
 ];
 
 export function getTypeDefinitions() {
