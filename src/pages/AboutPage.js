@@ -86,7 +86,7 @@ const AboutPage = () => {
                         </Typography>
 
                         <Typography variant="body1" paragraph>
-                            BioChef is released under the <strong>MIT License</strong>.
+                            BioChef is released under the <strong>Apache License 2.0</strong>.
                         </Typography>
 
                         <List dense>
@@ -107,7 +107,7 @@ const AboutPage = () => {
                                     primary={
                                         <>
                                             Scientific Paper:{' '}
-                                            <Link href="https://doi.org/10.21203/rs.3.rs-7697498/v1" target="_blank" rel="noopener">
+                                            <Link href="https://doi.org/10.1186/s12859-026-06431-1" target="_blank" rel="noopener">
                                                 Paper
                                             </Link>
                                         </>
