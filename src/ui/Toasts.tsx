@@ -32,7 +32,7 @@ function ToastList() {
     <Toast.Root
       key={item.id}
       toast={item}
-      className={`box-border flex w-[392px] max-w-[calc(100vw-32px)] items-start gap-3 rounded-xl bg-toast py-3.5 pr-2 pl-4 font-sans text-[15px] leading-[22px] text-white shadow-[0_12px_32px_rgba(23,28,27,.24)] ${focusRingOnDark}`}
+      className={`box-border flex w-[392px] max-w-[calc(100vw-48px)] items-start gap-3 rounded-xl bg-toast py-3.5 pr-2 pl-4 font-sans text-[15px] leading-[22px] text-white shadow-[0_12px_32px_rgba(23,28,27,.24)] ${focusRingOnDark}`}
     >
       {item.type === 'error' ? (
         <CircleAlert aria-hidden="true" size={20} className="mt-px shrink-0 text-white" />
@@ -63,7 +63,7 @@ export function Toasts() {
   return (
     <Toast.Provider toastManager={manager} limit={3}>
       <Toast.Portal>
-        <Toast.Viewport className="fixed bottom-6 left-[calc(var(--bar-width,0px)+16px)] z-50 flex flex-col-reverse gap-2 outline-none">
+        <Toast.Viewport className="fixed bottom-6 left-[calc(var(--bar-width,0px)+24px)] z-50 flex flex-col-reverse gap-2 outline-none">
           <ToastList />
         </Toast.Viewport>
       </Toast.Portal>

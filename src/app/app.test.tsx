@@ -47,6 +47,17 @@ describe('the addresses', () => {
     expect(screen.getByRole('link', { name: 'Open the Builder' }).getAttribute('href')).toBe('#/build');
   });
 
+  it('keeps the page when only its address changes', async () => {
+    await open('#/nowhere');
+    const heading = screen.getByRole('heading', { name: 'This page does not exist' });
+    act(() => {
+      window.location.hash = '#/nowhere/else';
+      // The browser sends this when the address changes. happy-dom does not.
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(screen.getByRole('heading', { name: 'This page does not exist' })).toBe(heading);
+  });
+
   it('says when a page did not load, and the bar still works', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await open('#/about');
@@ -72,13 +83,13 @@ describe('the bar', () => {
     await open('#/build');
     expect(barWidth()).toBe('88px');
     fireEvent.click(screen.getByRole('button', { name: 'Expand the menu' }));
-    expect(barWidth()).toBe('240px');
+    expect(barWidth()).toBe('264px');
     expect(screen.getByRole('link', { name: 'Workflow Builder' })).toBeTruthy();
     cleanup();
 
     await open('#/build');
     expect(screen.getByRole('button', { name: 'Collapse the menu' }).getAttribute('aria-expanded')).toBe('true');
-    expect(barWidth()).toBe('240px');
+    expect(barWidth()).toBe('264px');
   });
 
   it('still opens and closes when the browser does not let it store anything', async () => {
@@ -89,7 +100,7 @@ describe('the bar', () => {
     await open('#/build');
     fireEvent.click(screen.getByRole('button', { name: 'Expand the menu' }));
     expect(screen.getByRole('button', { name: 'Collapse the menu' })).toBeTruthy();
-    expect(barWidth()).toBe('240px');
+    expect(barWidth()).toBe('264px');
   });
 
   it('takes no width on a narrow screen, where it is a row at the top', async () => {

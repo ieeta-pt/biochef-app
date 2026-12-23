@@ -90,7 +90,7 @@ export function Bar() {
 
   useLayoutEffect(() => {
     const root = document.documentElement.style;
-    root.setProperty('--bar-width', narrow ? '0px' : `${open ? 240 : 88}px`);
+    root.setProperty('--bar-width', narrow ? '0px' : `${open ? 264 : 88}px`);
     if (!narrow || !nav.current) {
       root.setProperty('--page-height', '100vh');
       return;
@@ -111,7 +111,7 @@ export function Bar() {
   const layout = narrow
     ? 'relative w-full flex-row flex-wrap items-center gap-1 border-b p-2'
     : `fixed inset-y-0 left-0 z-20 flex-col gap-0.5 border-r py-4 transition-[width] duration-[180ms] motion-reduce:transition-none ${
-        wide ? 'w-60 items-stretch px-3' : 'w-[88px] items-center px-2'
+        wide ? 'w-[264px] items-stretch px-3' : 'w-[88px] items-center px-2'
       }`;
 
   return (

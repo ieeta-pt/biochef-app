@@ -12,8 +12,7 @@ function Content() {
       tabIndex={-1}
       className="ml-[var(--bar-width)] outline-none transition-[margin-left] duration-[180ms] motion-reduce:transition-none"
     >
-      {/* A new address gets a new chance, so one broken page does not take the others with it. */}
-      <PageError key={pathname}>
+      <PageError address={pathname}>
         <AppRoutes />
       </PageError>
     </div>
