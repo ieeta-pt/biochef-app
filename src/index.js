@@ -5,6 +5,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { ValidationErrorsProvider } from './contexts/ValidationErrorsContext';
+import "./ui/theme.css";
 import "./index.css"
 import { TourProvider } from './contexts/TourContext';
 

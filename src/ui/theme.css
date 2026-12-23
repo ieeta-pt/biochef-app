@@ -1,0 +1,64 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+/* Only the new folders. In the old code, words such as "hidden" or "container"
+   would make utilities that could change the pages in MUI. */
+@source "../app";
+@source "../core";
+@source "../features";
+@source "../services";
+@source "../ui";
+
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  /* text */
+  --color-ink: #171c1b;
+  --color-soft: #434948;
+  --color-muted: #595f5e;
+  /* icons and what is disabled, never text to read */
+  --color-faint: #757c7b;
+  /* lines and grounds */
+  --color-line: #d5dcdb;
+  --color-line-soft: #e6edec;
+  --color-field: #868d8c;
+  --color-hover: #f0f7f6;
+  --color-rail: #f5fcfb;
+  /* the green of the app */
+  --color-brand: #009688;
+  --color-action: #008074;
+  --color-action-dark: #06695f;
+  --color-deep: #00544b;
+  --color-tint: #e9fcf8;
+  --color-tint-strong: #d6f7f1;
+  --color-tint-on: #b2ece2;
+  /* states */
+  --color-ok: #176741;
+  --color-ok-dot: #1d7c50;
+  --color-ok-bg: #e3f2ea;
+  --color-warn: #8d5406;
+  --color-warn-dot: #c88004;
+  --color-warn-bg: #fdf3df;
+  --color-bad: #a3201e;
+  --color-bad-dot: #c22826;
+  --color-bad-bg: #fbe7e6;
+  /* notices */
+  --color-toast: #2a2f2e;
+  --color-toast-accent: #7cd8ca;
+  /* data types, also used for the nodes */
+  --color-vcf: #3d4f9a;
+  --color-vcf-line: #556dc6;
+  --color-vcf-bg: #eef1fb;
+  --color-bed: #8f3c68;
+  --color-bed-line: #af4d80;
+  --color-bed-bg: #f8eef4;
+  --color-seq: #6f4e00;
+  --color-seq-line: #986b00;
+  --color-seq-bg: #f7f0dc;
+  --font-sans: "IBM Plex Sans", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
