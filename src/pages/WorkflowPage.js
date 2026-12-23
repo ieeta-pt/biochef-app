@@ -12,9 +12,9 @@ import React, { useCallback, useEffect, useState, useMemo, useRef } from 'react'
 import { useNodesData, useReactFlow } from '@xyflow/react';
 import { getTool } from '../utils/toolUtils';
 import InputPanel from '../components/InputPanel';
-import ErrorBoundary from '/src/components/ErrorBoundary'; // Ensure this component exists
-import OperationsPanel from '/src/components/OperationsPanel';
-import RecipePanel from '/src/components/RecipePanel';
+import ErrorBoundary from '../components/ErrorBoundary'; // Ensure this component exists
+import OperationsPanel from '../components/OperationsPanel';
+import RecipePanel from '../components/RecipePanel';
 import { loadToolIndex, loadTool } from '../utils/toolUtils';
 import ToolParameterSection from '../components/ToolParameterSection';
 import ToolOutputPanel from '../components/ToolOutputPanel'

@@ -752,6 +752,8 @@ const allTypes = getTypeDefinitions()
   }))
   .filter(typeDef => typeDef.validator);
 
+export const detectableTypes = allTypes.map(({ type }) => type);
+
 export function detectDataType(dataValue, allowed = []) {
   return matchType(dataValue, { allowed })
 }

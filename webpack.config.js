@@ -16,12 +16,12 @@ module.exports = {
   module: {
     rules: [
       {
-        test: /\.js$/,
+        test: /\.(js|tsx?)$/,
         exclude: /node_modules|public\/wasm/,
         use: {
           loader: 'babel-loader',
           options: {
-            presets: ['@babel/preset-env', '@babel/preset-react'],
+            presets: ['@babel/preset-env', '@babel/preset-react', '@babel/preset-typescript'],
           },
         },
       },
@@ -94,7 +94,7 @@ module.exports = {
     alias: {
       wasm: path.resolve(__dirname, 'public/wasm'),
     },
-    extensions: ['.js', '.jsx', '.wasm'], // Ensure .wasm files are resolved
+    extensions: ['.js', '.jsx', '.ts', '.tsx', '.wasm'], // Ensure .wasm files are resolved
   },
   experiments: {
     asyncWebAssembly: true,
