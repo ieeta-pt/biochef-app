@@ -7,7 +7,7 @@ const AboutPage = () => {
             sx={{
                 display: 'flex',
                 flexDirection: 'column',
-                height: 'calc(100vh - 64px)',
+                height: 'var(--page-height)',
                 overflowY: 'auto',
             }}
         >
@@ -115,6 +115,19 @@ const AboutPage = () => {
                                 />
                             </ListItem>
                         </List>
+                    </Grid>
+
+                    <Grid item xs={12}>
+                        <Divider sx={{ mb: 2 }} />
+                        {/* The logos are white, as they were on the green bar */}
+                        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 3, px: 3, py: 2, borderRadius: 2, bgcolor: 'primary.main' }}>
+                            <Link href="https://www.ieeta.pt/" target="_blank" rel="noopener noreferrer">
+                                <img src="img/logo-ieeta.webp" alt="IEETA" style={{ height: 38, display: 'block' }} />
+                            </Link>
+                            <Link href="https://www.ua.pt/" target="_blank" rel="noopener noreferrer">
+                                <img src="img/logo-ua.webp" alt="Universidade de Aveiro" style={{ height: 38, display: 'block' }} />
+                            </Link>
+                        </Box>
                     </Grid>
 
                     {/* Version History */}
