@@ -22,7 +22,7 @@ import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { NotificationContext } from '../contexts/NotificationContext';
 import { ValidationErrorsContext } from '../contexts/ValidationErrorsContext';
 import { TourContext } from '../contexts/TourContext';
-import { getToolsByCategory, getTool } from '../utils/toolUtils';
+import { getToolsByCategory, getTool } from '../services/registry/catalog';
 import { detectAllDataTypes } from '../utils/detectDataType';
 import { isValidConnection } from '../utils/workflowUtils';
 
