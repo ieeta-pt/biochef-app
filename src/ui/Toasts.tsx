@@ -27,7 +27,8 @@ export function toast({ title, body, kind = 'info', action }: ToastOptions): str
 
 function ToastList() {
   const { toasts } = Toast.useToastManager();
-  return toasts.map((item) => (
+  // Base UI keeps the older ones on the page, but nobody can close them until there is room.
+  return toasts.filter((item) => !item.limited).map((item) => (
     <Toast.Root
       key={item.id}
       toast={item}

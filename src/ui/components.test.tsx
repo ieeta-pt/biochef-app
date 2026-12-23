@@ -113,4 +113,19 @@ describe('toast', () => {
       vi.useRealTimers();
     }
   });
+
+  it('shows three at a time, and the older ones when there is room', async () => {
+    render(<Toasts />);
+    act(() => {
+      for (const n of [1, 2, 3, 4]) toast({ kind: 'error', title: `Error ${n}` });
+    });
+    await settle();
+    expect(screen.queryAllByText('Error 1')).toHaveLength(0);
+    expect(dismissButtons()).toHaveLength(3);
+
+    fireEvent.click(dismissButtons()[0]);
+    await settle();
+    expect(screen.getAllByText('Error 1').length).toBeGreaterThan(0);
+    expect(dismissButtons()).toHaveLength(3);
+  });
 });
