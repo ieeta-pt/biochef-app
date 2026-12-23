@@ -62,14 +62,18 @@ const layer = (mediaType: string, title: string, digest: string) => ({
   annotations: { 'org.opencontainers.image.title': title },
 });
 
-// Serves a signed catalogue with one tool, whose bundle.json is `served`.
-async function serveSigned(served: object = bundle, { manifestBytes }: { manifestBytes?: Bytes } = {}) {
+// Serves a signed catalogue with one tool, whose bundle.json is `served`. The
+// options serve other bytes under a digest, or change the tool's entry.
+async function serveSigned(
+  served: object = bundle,
+  { manifestBytes, swappedBundle, entry }: { manifestBytes?: Bytes; swappedBundle?: Bytes; entry?: object } = {},
+) {
   const bundleBytes = encode(served);
   const bundleDigest = await digestOf(bundleBytes);
   const toolManifest = encode({ layers: [layer('application/vnd.biochef.bundle+json', 'bundle.json', bundleDigest)] });
   const toolManifestDigest = await digestOf(toolManifest);
   routes.set(`${REGISTRY}/v2/${REPO}/manifests/${toolManifestDigest}`, manifestBytes ?? toolManifest);
-  routes.set(`${REGISTRY}/v2/${REPO}/blobs/${bundleDigest}`, bundleBytes);
+  routes.set(`${REGISTRY}/v2/${REPO}/blobs/${bundleDigest}`, swappedBundle ?? bundleBytes);
 
   const catalogBytes = encode({
     schema: 'biochef.verified-catalog.v1',
@@ -93,6 +97,7 @@ async function serveSigned(served: object = bundle, { manifestBytes }: { manifes
         runtime: { modes: ['wasm'], wasm },
         evidence: { bundle_json: bundleDigest },
         verification: { status: 'passed', cosign_signature: 'passed', cyclonedx_attestation: 'passed', slsa_provenance: 'passed' },
+        ...entry,
       },
     },
   });
@@ -126,6 +131,13 @@ describe('the signed catalogue', () => {
     expect(catalog.getTool('Reverse')?.repo).toBe(REPO);
   });
 
+  it('is refused whole when one of its tools was not verified', async () => {
+    await serveSigned(bundle, { entry: { verification: { status: 'failed' } } });
+    const catalog = await loadCatalog();
+    await expect(catalog.loadToolIndex()).rejects.toThrow('not verified');
+    expect(catalog.getAllTools()).toEqual([]);
+  });
+
   it('keeps the catalogue it had when the registry is down', async () => {
     await serveSigned();
     const catalog = await loadCatalog();
@@ -155,10 +167,21 @@ describe('loadTool', () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('manifest digest mismatch'));
   });
 
+  it('refuses a bundle.json whose bytes are not the ones the catalogue names', async () => {
+    await serveSigned(bundle, { swappedBundle: encode({ ...bundle, parameters: [] }) });
+    const catalog = await loadCatalog();
+    await catalog.loadToolIndex();
+    await expect(catalog.loadTool('Reverse')).rejects.toThrow('bundle.json digest mismatch');
+    expect(catalog.getTool('Reverse')?.parameters).toBeUndefined();
+  });
+
   it.each([
     ['id', { ...bundle, id: 'seq.other' }],
+    ['name', { ...bundle, name: 'Other' }],
     ['version', { ...bundle, version: '2.0-bc.1' }],
     ['wasm_digest', { ...bundle, runtime: { modes: ['wasm'], wasm: { ...wasm, wasm_digest: fake('e') } } }],
+    ['js_digest', { ...bundle, runtime: { modes: ['wasm'], wasm: { ...wasm, js_digest: fake('e') } } }],
+    ['data_digest', { ...bundle, runtime: { modes: ['wasm'], wasm: { ...wasm, data_digest: fake('e') } } }],
   ])('refuses a bundle.json with another %s than the catalogue', async (_field, served) => {
     await serveSigned(served);
     const catalog = await loadCatalog();
