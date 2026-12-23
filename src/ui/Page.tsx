@@ -11,7 +11,7 @@ interface PageProps {
 
 export function Page({ title, lead, actions, children }: PageProps) {
   return (
-    <main className="box-border min-h-screen bg-white font-sans text-[15px] leading-[22px] text-ink">
+    <main className="box-border min-h-[var(--page-height,100vh)] bg-white font-sans text-[15px] leading-[22px] text-ink">
       <div className="mx-auto box-border max-w-[1280px] px-4 py-6 sm:px-10 sm:pt-7 sm:pb-5">
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">

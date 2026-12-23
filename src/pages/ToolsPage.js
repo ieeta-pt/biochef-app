@@ -97,7 +97,7 @@ const ToolsPage = () => {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    height: 'calc(100vh - 64px)',
+                    height: 'var(--page-height)',
                 }}
             >
                 <CircularProgress />
@@ -110,7 +110,7 @@ const ToolsPage = () => {
             sx={{
                 display: 'flex',
                 flexDirection: 'column',
-                height: 'calc(100vh - 64px)',
+                height: 'var(--page-height)',
                 overflowY: 'auto',
             }}
         >

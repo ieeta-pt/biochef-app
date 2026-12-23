@@ -15,7 +15,7 @@ import { Segmented } from '../ui/Segmented';
 import { Spinner } from '../ui/Spinner';
 import { Tabs } from '../ui/Tabs';
 import { TextArea } from '../ui/TextArea';
-import { Toasts, toast } from '../ui/Toasts';
+import { toast } from '../ui/Toasts';
 import { Tooltip } from '../ui/Tooltip';
 import { TypeTag } from '../ui/TypeTag';
 
@@ -153,7 +153,6 @@ export default function UiGallery() {
           </Empty>
         </Section>
       </div>
-      <Toasts />
     </Page>
   );
 }

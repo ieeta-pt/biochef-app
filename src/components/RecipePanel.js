@@ -735,7 +735,7 @@ const RecipePanel = forwardRef(({ selectedNode, setSelectedNode, indexLoaded }, 
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          height: 'calc(100vh - 64px)',
+          height: 'var(--page-height)',
         }}
       >
         <CircularProgress />

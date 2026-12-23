@@ -125,7 +125,7 @@ const WorkflowPage = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          height: 'calc(100vh - 64px)',
+          height: 'var(--page-height)',
           textAlign: 'center',
           px: 2,
         }}
@@ -149,7 +149,7 @@ const WorkflowPage = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          height: 'calc(100vh - 64px)',
+          height: 'var(--page-height)',
         }}
       >
         <CircularProgress />
@@ -163,7 +163,7 @@ const WorkflowPage = () => {
         sx={{
           display: 'flex',
           flexDirection: 'column',
-          height: 'calc(100vh - 64px)',
+          height: 'var(--page-height)',
         }}
       >
         {/* Main Content */}
