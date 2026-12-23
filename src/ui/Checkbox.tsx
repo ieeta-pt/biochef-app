@@ -13,7 +13,7 @@ interface CheckboxProps {
 // A box to tick, with what it means next to it.
 export function Checkbox({ label, help, checked, onCheckedChange, disabled }: CheckboxProps) {
   return (
-    <label className="box-border flex cursor-pointer items-start gap-3 rounded-[10px] border border-solid border-line-soft px-3 py-2.5 font-sans has-data-checked:border-action has-data-checked:bg-tint">
+    <label className="box-border flex cursor-pointer items-start gap-3 rounded-[10px] border border-solid border-line-soft px-3 py-2.5 font-sans has-data-checked:border-action has-data-checked:bg-tint has-data-disabled:pointer-events-none">
       <BaseCheckbox.Root
         checked={checked}
         onCheckedChange={(next) => onCheckedChange(next)}
