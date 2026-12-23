@@ -1,0 +1,53 @@
+import { Suspense, lazy, useEffect } from 'react';
+import type { ReactNode } from 'react';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { focusRing } from '../ui/focus';
+import { Page } from '../ui/Page';
+import { Spinner } from '../ui/Spinner';
+
+const ToolsPage = lazy(() => import('../pages/ToolsPage'));
+const BuildPage = lazy(() => import('./BuildPage'));
+const AboutPage = lazy(() => import('../pages/AboutPage'));
+const UiGallery = process.env.NODE_ENV === 'production' ? null : lazy(() => import('./UiGallery'));
+
+// Names the tab, and waits for the page to load.
+function Screen({ name, children }: { name: string; children: ReactNode }) {
+  useEffect(() => {
+    document.title = `${name} · BioChef`;
+  }, [name]);
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-[var(--page-height)] items-center justify-center">
+          <Spinner label="Loading the page" />
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
+
+function NotFound() {
+  return (
+    <Page title="This page does not exist">
+      <Link to="/build" className={`rounded-sm font-sans font-medium text-action-dark underline underline-offset-3 ${focusRing}`}>
+        Open the Builder
+      </Link>
+    </Page>
+  );
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate to="/explore/tools" replace />} />
+      <Route path="/explore/tools" element={<Screen name="Tools"><ToolsPage /></Screen>} />
+      <Route path="/build" element={<Screen name="Builder"><BuildPage /></Screen>} />
+      <Route path="/workflow" element={<Navigate to="/build" replace />} />
+      <Route path="/about" element={<Screen name="About"><AboutPage /></Screen>} />
+      {UiGallery && <Route path="/ui" element={<Screen name="Components"><UiGallery /></Screen>} />}
+      <Route path="*" element={<Screen name="Page not found"><NotFound /></Screen>} />
+    </Routes>
+  );
+}

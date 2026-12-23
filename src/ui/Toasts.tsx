@@ -12,7 +12,7 @@ export interface ToastOptions {
 
 const manager = Toast.createToastManager();
 
-// Shows a notice at the bottom left. Works from anywhere, inside React or not.
+// Shows a notice at the bottom left, next to the bar. Works from anywhere, inside React or not.
 // Every notice is read out politely: with a high priority Base UI hides the
 // toast from screen readers, and then nobody could reach the close of an error.
 export function toast({ title, body, kind = 'info', action }: ToastOptions): string {
@@ -63,7 +63,7 @@ export function Toasts() {
   return (
     <Toast.Provider toastManager={manager} limit={3}>
       <Toast.Portal>
-        <Toast.Viewport className="fixed bottom-6 left-4 z-50 flex flex-col-reverse gap-2 outline-none">
+        <Toast.Viewport className="fixed bottom-6 left-[calc(var(--bar-width,0px)+16px)] z-50 flex flex-col-reverse gap-2 outline-none">
           <ToastList />
         </Toast.Viewport>
       </Toast.Portal>
