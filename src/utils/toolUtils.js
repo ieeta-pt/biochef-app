@@ -2,13 +2,13 @@ import Aioli from "@biowasm/aioli";
 import logger from "./logger";
 import { detectIsBinaryFile } from "./detectDataType";
 import { makeBinaryDataValue, makeTextDataValue } from './dataValue'
-import { verifySha256Digest } from "./artifactIntegrity";
+import { verifySha256Digest } from "../services/registry/artifactIntegrity";
 import {
   DEFAULT_CATALOG_PACKAGE,
   DEFAULT_CATALOG_PUBLIC_JWK,
   validateCatalogEntry,
   verifySignedCatalog,
-} from "./catalogTrust";
+} from "../services/registry/catalogTrust";
 
 const toolMap = new Map();
 const blobMap = new Map();
