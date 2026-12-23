@@ -6,7 +6,7 @@ import App from './App';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { ValidationErrorsProvider } from './contexts/ValidationErrorsContext';
 import "./ui/theme.css";
-import "./index.css"
+import "./app/reactFlow.css"
 import { TourProvider } from './contexts/TourContext';
 
 const theme = createTheme({
