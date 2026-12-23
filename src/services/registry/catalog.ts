@@ -219,7 +219,7 @@ export async function loadTool(toolName: string): Promise<boolean | undefined> {
   if (!bundleBytes) return false;
   await verifySha256Digest(
     bundleBytes,
-    localDevelopment ? bundleLayer.digest : bundleEntry.evidence?.bundle_json,
+    localDevelopment ? bundleLayer.digest : bundleEntry.evidence!.bundle_json,
     `${repo}/bundle.json`,
   );
   const bundle: ToolBundle | null = JSON.parse(new TextDecoder("utf-8").decode(bundleBytes));
