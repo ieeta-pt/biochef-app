@@ -5,7 +5,7 @@ import { Box } from '@mui/material';
 import { Handle, Position, useNodeConnections, useNodesData, useReactFlow } from '@xyflow/react';
 import { OneConnectionHandle } from './OneConnectionHandle';
 
-import { getTool } from '../../utils/toolUtils';
+import { getTool } from '../../services/registry/catalog';
 import { detectDataType } from '../../utils/detectDataType';
 
 import ToolMessageIcons from '../ToolMessageIcons';

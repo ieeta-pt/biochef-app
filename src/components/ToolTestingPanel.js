@@ -12,7 +12,8 @@ import {
     Typography
 } from '@mui/material';
 import React, { useContext, useEffect, useState } from 'react';
-import { getTool, parameterArguments } from '../utils/toolUtils';
+import { getTool } from '../services/registry/catalog';
+import { parameterArguments } from '../utils/toolUtils';
 import { NotificationContext } from '../contexts/NotificationContext';
 import { runTools } from '../utils/toolUtils';
 import { detectDataType } from '../utils/detectDataType';

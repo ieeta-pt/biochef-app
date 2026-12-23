@@ -1,7 +1,7 @@
 import UploadIcon from '@mui/icons-material/Upload';
 import { Box, IconButton, MenuItem, Paper, Select, TextField, Tooltip, Typography } from '@mui/material';
 import React, { useContext, useEffect, useState } from 'react';
-import { getTool } from '../utils/toolUtils';
+import { getTool } from '../services/registry/catalog';
 import { NotificationContext } from '../contexts/NotificationContext';
 import { detectDataType, detectIsBinaryFile } from '../utils/detectDataType';
 import { getUploadExtensions, getTypeExampleInput } from '../utils/typeDefinitions';
