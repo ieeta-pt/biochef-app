@@ -1,10 +1,4 @@
 // RecipePanel.jsx
-import {
-    MouseSensor,
-    TouchSensor,
-    useSensor,
-    useSensors
-} from '@dnd-kit/core';
 import { HelpOutline, PlayArrow } from '@mui/icons-material';
 import {
     Box,

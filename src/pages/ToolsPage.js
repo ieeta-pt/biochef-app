@@ -1,9 +1,9 @@
 import { Box, Button, Container, Grid, Typography, Tabs, Tab, CircularProgress, useTheme, useMediaQuery } from '@mui/material';
 import React, { useState, useEffect, useContext } from 'react';
-import AllOperationsPanel from '/src/components/AllOperationsPanel';
-import ToolInputPanel from '/src/components/ToolInputPanel';
-import ToolOutputPanel from '/src/components/ToolOutputPanel';
-import ToolTestingPanel from '/src/components/ToolTestingPanel';
+import AllOperationsPanel from '../components/AllOperationsPanel';
+import ToolInputPanel from '../components/ToolInputPanel';
+import ToolOutputPanel from '../components/ToolOutputPanel';
+import ToolTestingPanel from '../components/ToolTestingPanel';
 import { loadToolIndex, loadTool } from '../utils/toolUtils';
 import { TourContext } from '../contexts/TourContext';
 import { NotificationContext } from '../contexts/NotificationContext';
