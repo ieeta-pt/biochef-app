@@ -1,5 +1,5 @@
 import { makeReferenceDataValue } from "./dataValue";
-import { putBlob } from "./blobStore"
+import { putBlob } from "../services/blobStore"
 import logger from "./logger"
 
 // Text up to this length stays inline in localStorage, larger text goes to IndexedDB like binary data

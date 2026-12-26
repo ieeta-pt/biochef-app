@@ -16,7 +16,7 @@ import { invocationsOf } from '../core/workflow/invocations';
 import { workflowRules } from '../services/workflowRules';
 import logger from '../utils/logger';
 import { resolveCollisions } from '../utils/resolveNodeCollisions';
-import { getBlob, removeUnreferencedBlobs } from '../utils/blobStore';
+import { getBlob, removeUnreferencedBlobs } from '../services/blobStore';
 import { makeBinaryDataValue, makeTextDataValue } from '../utils/dataValue';
 
 const RecipePanel = forwardRef(({ selectedNode, setSelectedNode, indexLoaded }, ref) => {
