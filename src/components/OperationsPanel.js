@@ -24,7 +24,8 @@ import { ValidationErrorsContext } from '../contexts/ValidationErrorsContext';
 import { TourContext } from '../contexts/TourContext';
 import { getToolsByCategory, getTool } from '../services/registry/catalog';
 import { detectAllDataTypes } from '../utils/detectDataType';
-import { isValidConnection } from '../utils/workflowUtils';
+import { typesFit } from '../core/workflow/connections';
+import { workflowRules } from '../services/workflowRules';
 
 const OperationsPanel = ({ onAddOperation, isWorkflowEmpty, isLoading, setIsLoading, insertAtIndex, setInsertAtIndex, addingATool, setAddingATool, filteredTools, setFilteredTools, selectedFiles, tabIndex, workflow, selectedNode }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -85,7 +86,7 @@ const OperationsPanel = ({ onAddOperation, isWorkflowEmpty, isLoading, setIsLoad
         op.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         op.description.toLowerCase().includes(searchTerm.toLowerCase());
 
-      const matchesType = isValidConnection(selectedNodeTypes, op.inputTypes)
+      const matchesType = typesFit(selectedNodeTypes, op.inputTypes, workflowRules)
 
       const isSearching = searchTerm !== "";
       const hasNodeSelected = selectedNode && selectedNode.type != "outputWorkflowNode";
@@ -293,7 +294,7 @@ const OperationsPanel = ({ onAddOperation, isWorkflowEmpty, isLoading, setIsLoad
                     const hasNoInput = toolInputTypes.length == 0
 
                     const matchesType =
-                      isValidConnection(selectedNodeTypes, operation.inputTypes) 
+                      typesFit(selectedNodeTypes, operation.inputTypes, workflowRules) 
                       && selectedNode?.type !== "outputWorkflowNode";
 
                     const isDisabled = !hasNoInput && (!selectedNode || !matchesType);
