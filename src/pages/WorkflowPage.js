@@ -8,9 +8,10 @@ import {
   useTheme,
   useMediaQuery
 } from '@mui/material';
-import React, { useCallback, useEffect, useState, useMemo, useRef } from 'react';
-import { useNodesData, useReactFlow } from '@xyflow/react';
-import { getTool } from '../services/registry/catalog';
+import React, { useCallback, useContext, useEffect, useState, useMemo, useRef } from 'react';
+import { useNodesData, useReactFlow, useStore } from '@xyflow/react';
+import { getAllTools, getTool } from '../services/registry/catalog';
+import { NotificationContext } from '../contexts/NotificationContext';
 import InputPanel from '../components/InputPanel';
 import ErrorBoundary from '../components/ErrorBoundary'; // Ensure this component exists
 import OperationsPanel from '../components/OperationsPanel';
@@ -20,7 +21,7 @@ import ToolParameterSection from '../components/ToolParameterSection';
 import ToolOutputPanel from '../components/ToolOutputPanel'
 import { detectAllDataTypes } from '../utils/detectDataType';
 
-const WorkflowPage = () => {
+const WorkflowPage = ({ toolToAdd, onToolAdded }) => {
   const recipePanelRef = useRef();
 
   const [toolIndexLoaded, setToolIndexLoaded] = useState(false);
@@ -43,7 +44,8 @@ const WorkflowPage = () => {
   // the graph, so the side panel follows a run and edits go straight into it.
   const [selection, setSelectedNode] = useState(null);
   const liveSelectedNode = useNodesData(selection?.id ?? "");
-  const { updateNodeData } = useReactFlow();
+  const { updateNodeData, viewportInitialized } = useReactFlow();
+  const showNotification = useContext(NotificationContext);
   const selectedNode = useMemo(() => {
     if (!selection || !liveSelectedNode) return null;
     return { ...selection, type: liveSelectedNode.type, data: liveSelectedNode.data };
@@ -76,6 +78,26 @@ const WorkflowPage = () => {
     if (!tool) return;
     recipePanelRef.current.addWorkflowNode(tool);
   };
+
+  // A tool sent from Explore joins once the saved workflow is on the canvas,
+  // and once the block that comes chosen is the selection, so it goes under it.
+  const chosenOnCanvas = useStore((state) => state.nodes.find((node) => node.selected)?.id ?? null);
+  const addingTool = useRef(false);
+  useEffect(() => {
+    if (!toolToAdd || !viewportInitialized || addingTool.current) return;
+    if (chosenOnCanvas && selection?.id !== chosenOnCanvas) return;
+    const tool = getAllTools().find((t) => t.id === toolToAdd);
+    if (!tool) {
+      showNotification(`There is no tool called "${toolToAdd}" in the catalogue.`, 'error');
+      onToolAdded();
+      return;
+    }
+    addingTool.current = true;
+    handleAddOperation(tool.name).finally(() => {
+      addingTool.current = false;
+      onToolAdded();
+    });
+  }, [toolToAdd, viewportInitialized, chosenOnCanvas, selection]);
 
   const updateSelectedNodeData = (newData) => {
     if (!selection) return;
