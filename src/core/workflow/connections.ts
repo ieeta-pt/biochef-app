@@ -1,0 +1,66 @@
+import type { Canvas, CanvasEdge, CanvasNode, Rules } from './types';
+
+// The handles of a node, inputs first. An output node has one input with no name.
+export function handlesOf(node: CanvasNode, { toolOf }: Pick<Rules, 'toolOf'>): [(string | undefined)[], string[]] {
+  if (node.type === 'inputWorkflowNode') return [[], ['out']];
+  if (node.type === 'outputWorkflowNode') return [[undefined], []];
+  const { inputs = [], outputs = [] } = toolOf(node.data.label)?.io ?? {};
+  return [inputs.map((input) => input.name), outputs.map((output) => output.name)];
+}
+
+// Any text type also counts as TEXT, so a tool that takes TEXT, like grep, takes it.
+export function typesFit(sourceTypes: string[], targetTypes: string[], { isBinaryType }: Pick<Rules, 'isBinaryType'>): boolean {
+  const types = [...sourceTypes];
+  if (!types.includes('TEXT') && types.some((type) => !isBinaryType(type))) types.push('TEXT');
+  return types.some((type) => targetTypes.includes(type));
+}
+
+export function connectionFits(
+  source: CanvasNode | undefined,
+  sourceHandle: string | null | undefined,
+  target: CanvasNode | undefined,
+  targetHandle: string | null | undefined,
+  rules: Rules,
+): boolean {
+  if (!source || !target) return false;
+  if (target.type === 'outputWorkflowNode') return true;
+
+  let sourceTypes: string[] | undefined;
+  if (source.type === 'inputWorkflowNode') sourceTypes = rules.detectTypes(source.data.outputs?.out);
+  else if (source.type === 'workflowNode') {
+    sourceTypes = rules.toolOf(source.data.label)!.io!.outputs!.find((port) => port.name === sourceHandle)!.types;
+  }
+  if (!sourceTypes) return false;
+
+  if (target.type !== 'workflowNode') return false;
+  const targetTypes = rules.toolOf(target.data.label)!.io!.inputs!.find((port) => port.name === targetHandle)!.types;
+  if (!targetTypes) return false;
+
+  return typesFit(sourceTypes, targetTypes, rules);
+}
+
+// Every edge between two nodes of the workflow fits.
+export function workflowFits(canvas: Canvas, members: string[], rules: Rules): boolean {
+  const nodeOf = (id: string) => canvas.nodes.find((node) => node.id === id);
+  return canvas.edges
+    .filter((edge) => members.includes(edge.source) && members.includes(edge.target))
+    .every((edge) => connectionFits(nodeOf(edge.source), edge.sourceHandle, nodeOf(edge.target), edge.targetHandle, rules));
+}
+
+// The edge made by itself when a node is added below a chosen one. With several
+// inputs that fit, the first would be a guess, and a wrong edge is easy to miss,
+// so that choice is left to the person.
+export function edgeWhenAdded(chosen: CanvasNode, added: CanvasNode, edges: CanvasEdge[], rules: Rules): CanvasEdge | null {
+  const [, outputs] = handlesOf(chosen, rules);
+  const [inputs] = handlesOf(added, rules);
+  if (outputs.length === 0 || inputs.length === 0) return null;
+
+  for (const sourceHandle of outputs) {
+    if (edges.some((edge) => edge.source === chosen.id && edge.sourceHandle === sourceHandle)) continue;
+    const fitting = inputs.filter((targetHandle) => connectionFits(chosen, sourceHandle, added, targetHandle, rules));
+    if (fitting.length === 0) continue;
+    if (fitting.length > 1) return null;
+    return { source: chosen.id, sourceHandle, target: added.id, targetHandle: fitting[0] };
+  }
+  return null;
+}
