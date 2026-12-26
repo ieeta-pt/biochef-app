@@ -112,7 +112,7 @@ fi
 export BIOCHEF_RECIPES_ROOT="$recipes_root"
 export BIOCHEF_HUB_IMAGE=${BIOCHEF_HUB_IMAGE:-biochef-hub-dev:local}
 
-compose=(docker compose -f "$frontend_dir/docker-compose.dev.yml" --profile tools)
+compose=(docker compose -f "$frontend_dir/infra/docker/compose.yaml" --profile tools)
 
 if [[ "$rebuild" == true ]] || ! docker image inspect "$BIOCHEF_HUB_IMAGE" >/dev/null 2>&1; then
   "${compose[@]}" build hub

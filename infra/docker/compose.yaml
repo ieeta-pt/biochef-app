@@ -1,9 +1,19 @@
+# The editor's own development stack: the editor with live reload, and a local
+# registry for testing recipes (scripts/publish-local-recipe.sh fills it).
+#
+#   docker compose -f infra/docker/compose.yaml up
+#
+# The whole platform is `make up` in biochef-infra, which builds the same
+# editor.Dockerfile.
+
+name: biochef-app
+
 services:
   frontend:
     image: node:26-alpine
     working_dir: /app
     volumes:
-      - .:/app
+      - ../..:/app
       - /app/node_modules
     environment:
       REGISTRY_URL: http://localhost:5000
@@ -19,21 +29,34 @@ services:
       - "127.0.0.1:5000:5000"
     volumes:
       - biochef-registry:/var/lib/registry
-      - ./registry-config.yml:/etc/docker/registry/config.yml:ro
+      - ./config/registry/config.yml:/etc/docker/registry/config.yml:ro
+
+  # The editor as production has it: built once and served as static files, with
+  # the tools of the public registry. Only with `--profile built`.
+  editor:
+    profiles:
+      - built
+    image: biochef-editor:local
+    build:
+      context: ../..
+      dockerfile: infra/docker/dockerfile/editor.Dockerfile
+    ports:
+      - "127.0.0.1:${EDITOR_PORT:-8083}:8080"
 
   hub:
     profiles:
       - tools
     image: ${BIOCHEF_HUB_IMAGE:-biochef-hub-dev:local}
     build:
-      context: .
-      dockerfile: Dockerfile.hub.dev
+      # It copies nothing from this repository.
+      context: ./dockerfile
+      dockerfile: hub-dev.Dockerfile
       args:
         BIOCHEF_HUB_REPOSITORY: ${BIOCHEF_HUB_REPOSITORY:-https://github.com/ieeta-pt/biochef-hub.git}
         BIOCHEF_HUB_REF: ${BIOCHEF_HUB_REF:-master}
     working_dir: /work
     volumes:
-      - ${BIOCHEF_RECIPES_ROOT:-.}:/recipes:ro
+      - ${BIOCHEF_RECIPES_ROOT:-../..}:/recipes:ro
       - biochef-hub-work:/work
       # Share the host Docker daemon with the container so it can use the biowasm docker image.
       - /var/run/docker.sock:/var/run/docker.sock
