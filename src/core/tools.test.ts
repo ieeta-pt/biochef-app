@@ -28,6 +28,12 @@ describe('searching', () => {
     expect(searchTools(all, 'mathematical').map((t) => t.id)).toEqual(['coreutils.seq']);
   });
 
+  it('wants every word, in any order and in any of the fields', () => {
+    expect(searchTools(all, 'reads minimap2').map((t) => t.id)).toEqual(['minimap2.align']);
+    expect(searchTools(all, ' genomic   align ').map((t) => t.id)).toEqual(['minimap2.align']);
+    expect(searchTools(all, 'reads grep')).toEqual([]);
+  });
+
   it('with the type filter, and with nothing found', () => {
     const fastq = toolsWithType(all, 'FASTQ');
     expect(searchTools(fastq, 'align').map((t) => t.id)).toEqual(['minimap2.align']);
@@ -57,7 +63,7 @@ describe('the order', () => {
     expect(orderTools(all).map((t) => t.id)).toEqual(['bcftools.view', 'grep', 'minimap2.align', 'bedtools.complement', 'mystery', 'odd', 'coreutils.seq']);
   });
 
-  it('has the ten common tools of the mock', () => {
+  it('starts with ten common tools', () => {
     expect(COMMON_TOOLS).toHaveLength(10);
   });
 });
@@ -85,5 +91,12 @@ describe('the type shown in a row', () => {
   it('is the chosen one when the tool has it', () => {
     expect(firstType(complement.inputTypes, 'VCF')).toEqual({ type: 'VCF', more: 7 });
     expect(firstType(complement.inputTypes, 'SAM')).toEqual({ type: 'BED', more: 7 });
+  });
+
+  it('is the most used in the catalogue when none is chosen', () => {
+    const order = typesInCatalogue(all);
+    expect(firstType(minimap.outputTypes, null, order)).toEqual({ type: 'TEXT', more: 1 });
+    expect(firstType(minimap.outputTypes, 'SAM', order)).toEqual({ type: 'SAM', more: 1 });
+    expect(firstType(['ONLY_HERE'], null, order)).toEqual({ type: 'ONLY_HERE', more: 0 });
   });
 });

@@ -36,7 +36,9 @@ def index_entry(bundle):
     inputs = io.get("inputs") or []
     outputs = io.get("outputs") or []
     return {
+        "id": bundle.get("id"),
         "name": bundle.get("name"),
+        "version": bundle.get("version"),
         "description": bundle.get("description"),
         "category": bundle.get("category"),
         "runtime": bundle.get("runtime"),

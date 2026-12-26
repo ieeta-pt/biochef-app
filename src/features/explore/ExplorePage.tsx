@@ -16,12 +16,13 @@ const MAIN_TYPES = 8;
 const ASK_FOR_A_TOOL = 'https://github.com/ieeta-pt/biochef-recipes/issues/new';
 const linkStyle = `cursor-pointer border-0 bg-transparent p-0 font-sans text-sm font-medium text-action-dark underline underline-offset-3 hover:text-deep ${focusRing}`;
 
-function Flow({ tool, chosen }: { tool: Tool; chosen: string | null }) {
+// The type shown first is the one most tools use, since a list by name starts with AminoAcids.
+function Flow({ tool, chosen, order }: { tool: Tool; chosen: string | null; order: string[] }) {
   const tag = (types: string[] = [], label: string) => {
-    const first = firstType(types, chosen);
-    if (!first) return <span className="text-xs text-muted">nothing</span>;
+    const first = firstType(types, chosen, order);
+    if (!first) return <span className="text-xs text-muted"><span className="sr-only">{label} </span>nothing</span>;
     return (
-      // With more than one, the tag is grey, as in the mock.
+      // With more than one, the tag is grey.
       <span title={types.join(', ')} aria-label={`${label}: ${types.join(', ')}`} className="inline-flex">
         <TypeTag type={first.more > 0 ? `${first.type} +${first.more}` : first.type} />
       </span>
@@ -89,8 +90,10 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   const ofType = useMemo(() => orderTools(toolsWithType(tools, chosen)), [tools, chosen]);
   const found = searchTools(ofType, query);
   const groups = useMemo(() => groupTools(ofType), [ofType]);
-  const group = groups.find((g) => g.name === view);
-  const shown = query ? found : group ? group.tools : found.slice(0, SHOWN);
+  const searching = query.trim() !== '';
+  // A search looks in every group, so the group open under it steps aside.
+  const group = searching ? undefined : groups.find((g) => g.name === view);
+  const shown = searching ? found : group ? group.tools : found.slice(0, SHOWN);
   const selected = id ? tools.find((tool) => tool.id === id) : undefined;
 
   const choose = (type: string | null) => {
@@ -106,9 +109,10 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
     requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tool="${CSS.escape(id ?? '')}"]`)?.focus());
   };
 
+  const one = ofType.length === 1;
   const count = chosen && ofType.length === 0
     ? `No tool in the catalogue uses ${chosen}.`
-    : `${query ? `${found.length} of ` : ''}${ofType.length} tools${chosen ? ` use ${chosen}` : ''}`;
+    : `${searching ? `${found.length} of ` : ''}${ofType.length} ${one ? 'tool' : 'tools'}${chosen ? ` ${one ? 'uses' : 'use'} ${chosen}` : ''}`;
 
   return (
     <>
@@ -146,15 +150,15 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
         <div ref={list}>
           <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-0 border-b border-solid border-line pb-2 text-sm leading-5">
             <p className="m-0 font-semibold" aria-live="polite">{group ? `${group.name}, ${group.tools.length} ${group.tools.length === 1 ? 'tool' : 'tools'}` : count}</p>
-            {!query && view === 'common' && ofType.length > 0 && <span className="text-[13px] text-muted">Common tools first</span>}
-            {!query && view !== 'common' && (
+            {!searching && view === 'common' && ofType.length > 0 && <span className="text-[13px] text-muted">Common tools first</span>}
+            {!searching && view !== 'common' && (
               <button type="button" className={linkStyle} onClick={() => setView(group ? 'groups' : 'common')}>
                 {group ? 'All groups' : 'Back to common tools'}
               </button>
             )}
           </div>
 
-          {!query && view === 'groups' ? (
+          {!searching && view === 'groups' ? (
             <ul className="m-0 mt-3 grid list-none grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2.5 p-0">
               {groups.map((g) => (
                 <li key={g.name}>
@@ -182,7 +186,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
                       <span className="block truncate text-[13px] leading-5 text-soft">{tool.description}</span>
                     </span>
                     {/* On a phone the types go under the description. */}
-                    <span className="row-start-2 sm:col-start-2 sm:row-start-1"><Flow tool={tool} chosen={chosen} /></span>
+                    <span className="row-start-2 sm:col-start-2 sm:row-start-1"><Flow tool={tool} chosen={chosen} order={types} /></span>
                     <ChevronRight aria-hidden="true" size={18} className="col-start-2 row-span-2 row-start-1 shrink-0 text-faint sm:col-start-3 sm:row-span-1" />
                   </button>
                 </li>
@@ -190,12 +194,12 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
             </ul>
           )}
 
-          {query && found.length === 0 && (
+          {searching && found.length === 0 && (
             <div className="pt-3">
               <p className="m-0 text-[13px] leading-5 text-soft">Nothing matches "{query.trim()}".</p>
             </div>
           )}
-          {(query || chosen) && found.length === 0 && (
+          {(searching || chosen) && found.length === 0 && (
             <p className="m-0 mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-rail px-3 py-2 text-sm leading-5">
               <b>Can't find the tool you need?</b>
               <span className="text-soft">The BioChef team can add it.</span>
@@ -204,7 +208,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
               </a>
             </p>
           )}
-          {!query && view === 'common' && ofType.length > SHOWN && (
+          {!searching && view === 'common' && ofType.length > SHOWN && (
             <button type="button" className={`${linkStyle} mt-4 ml-3`} onClick={() => setView('groups')}>
               See all {ofType.length} by what they do
             </button>

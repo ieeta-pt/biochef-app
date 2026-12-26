@@ -219,6 +219,8 @@ describe('the unsigned development catalogue', () => {
     const catalog = await loadCatalog();
     await expect(catalog.loadToolIndex()).resolves.toBe(true);
     expect(catalog.getTool('Reverse')?.localDevelopment).toBe(true);
+    // This entry has no id, as in an index published before they had one.
+    expect(catalog.getTool('Reverse')?.id).toBe(REPO.replace('biochef-plugins-', ''));
   });
 
   it('is not even asked for outside development', async () => {

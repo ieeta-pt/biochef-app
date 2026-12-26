@@ -83,10 +83,10 @@ describe('the list', () => {
     search('complement');
     const row = screen.getByRole('button', { name: /Complement/ });
     const takes = within(row).getByLabelText('Takes: BED, CHROM_SIZES, FAI, GFF, GVCF, GVCF_GZ, VCF, VCF_GZ');
-    expect(takes.textContent).toBe('BED +7');
+    expect(takes.textContent).toBe('VCF +7');
     expect(takes.getAttribute('title')).toBe('BED, CHROM_SIZES, FAI, GFF, GVCF, GVCF_GZ, VCF, VCF_GZ');
     search('seq');
-    expect(within(screen.getByRole('button', { name: /Seq/ })).getByText('nothing')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Seq .*Takes nothing.*Gives: NUM/ })).toBeTruthy();
     search('minimap2');
     expect(within(screen.getByRole('button', { name: /Align/ })).getByLabelText('Gives: SAM, TEXT')).toBeTruthy();
   });
@@ -96,7 +96,7 @@ describe('the list', () => {
     expect(rows()).toEqual(['minimap2.align']);
     search('align');
     expect(rows()).toEqual(['minimap2.align']);
-    expect(screen.getByText('1 of 1 tools use FASTQ')).toBeTruthy();
+    expect(screen.getByText('1 of 1 tool uses FASTQ')).toBeTruthy();
     search('plink');
     expect(rows()).toEqual([]);
     expect(screen.getByText('Nothing matches "plink".')).toBeTruthy();
@@ -133,6 +133,13 @@ describe('the list', () => {
     expect(groups.map((g) => g.querySelector('span')?.textContent)).toEqual(['Text Processing', 'Genomic Operations', 'Mathematical Operations', 'Other']);
     fireEvent.click(screen.getByRole('button', { name: /^Other/ }));
     expect(rows()).toEqual(['mystery']);
+    // A search made inside a group looks everywhere, and the count is the one of the list.
+    search('extra');
+    expect(rows()).toHaveLength(12);
+    expect(screen.getByText(`12 of ${TOOLS.length} tools`)).toBeTruthy();
+    expect(screen.queryByText('Other, 1 tool')).toBeNull();
+    search(' ');
+    expect(screen.getByText('Other, 1 tool')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'All groups' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back to common tools' }));
     expect(rows()).toHaveLength(10);
@@ -162,6 +169,22 @@ describe('the sheet of a tool', () => {
     fireEvent.click(toggle);
     expect(screen.getByText('threads')).toBeTruthy();
     expect(screen.queryByText('secret')).toBeNull();
+  });
+
+  it('says what the tool takes and gives, also when it takes nothing', async () => {
+    await open('/explore/tools/coreutils.seq');
+    expect(screen.getByRole('complementary').textContent).toContain('TakesnothingGivesNUM');
+  });
+
+  it('says that a tool of the development catalogue is not signed, with the version of its bundle', async () => {
+    const { version, ...older } = make('local.tool', 'Local tool', ['TEXT'], ['TEXT']);
+    catalogue.tools = [{ ...older, localDevelopment: true }];
+    catalogue.bundle = () => {
+      catalogue.tools = [{ ...older, version, localDevelopment: true }];
+      return Promise.resolve(true);
+    };
+    await open('/explore/tools/local.tool');
+    expect(screen.getByText('1.0-bc.1, not signed')).toBeTruthy();
   });
 
   it('says when the catalogue has no such tool', async () => {

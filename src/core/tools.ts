@@ -12,12 +12,14 @@ export interface ToolSummary {
 
 export const OTHER_GROUP = 'Other';
 
+// Every word has to be there, in any order and in any of the fields.
 export function searchTools<T extends ToolSummary>(tools: T[], query: string): T[] {
-  const words = query.trim().toLowerCase();
-  if (!words) return tools;
-  return tools.filter((tool) =>
-    [tool.name, tool.id, tool.description, tool.category].some((field) => field?.toLowerCase().includes(words)),
-  );
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return tools;
+  return tools.filter((tool) => {
+    const text = [tool.name, tool.id, tool.description, tool.category].join('\n').toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
 }
 
 // The tools that take the type or give it.
@@ -63,9 +65,10 @@ export function typesInCatalogue(tools: ToolSummary[]): string[] {
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([type]) => type);
 }
 
-// The type to show, and how many more there are. The chosen one, if it is there, comes first.
-export function firstType(types: string[] = [], chosen: string | null = null): { type: string; more: number } | null {
+// The type to show, and how many more there are. The chosen one, if it is there,
+// or else the first that comes in the order given.
+export function firstType(types: string[] = [], chosen: string | null = null, order: string[] = []): { type: string; more: number } | null {
   if (types.length === 0) return null;
-  const type = chosen && types.includes(chosen) ? chosen : types[0];
+  const type = [...(chosen ? [chosen] : []), ...order].find((candidate) => types.includes(candidate)) ?? types[0];
   return { type, more: types.length - 1 };
 }

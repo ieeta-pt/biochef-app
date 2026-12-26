@@ -124,6 +124,8 @@ async function loadLocalToolIndex(base_url: string, authorization: string | null
     }
     developmentTools.push({
       ...plugin,
+      // An entry published before the index had ids: the package is named after it.
+      id: plugin.id ?? repo.replace(/^biochef-(dev-)?plugins-/, ""),
       repo,
       localDevelopment: true,
     });

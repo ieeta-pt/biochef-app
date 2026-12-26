@@ -1,5 +1,5 @@
 // Shown first in Explore. BioChef counts no uses, so this is a short list kept
-// by hand, the ones of the mock.
+// by hand.
 export const COMMON_TOOLS = [
   'bcftools.view',
   'bcftools.query',

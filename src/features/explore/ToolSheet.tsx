@@ -14,7 +14,9 @@ const linkButton = `inline-flex min-h-11 items-center justify-center rounded-lg 
 
 export function Types({ label, types }: { label: string; types: string[] }) {
   return (
-    <span className="flex flex-wrap items-center gap-1" aria-label={`${label}: ${types.join(', ') || 'none'}`}>
+    <span className="flex flex-wrap items-center gap-1">
+      <span className="sr-only">{label}</span>
+      {types.length === 0 && <span className="text-xs text-muted">nothing</span>}
       {types.map((type) => (
         <TypeTag key={type} type={type} />
       ))}
@@ -139,6 +141,8 @@ export function ToolSheet({ id, tool, onClose, canBuild, floating }: ToolSheetPr
 
 function ToolFacts({ tool, canBuild }: { tool: Tool; canBuild: boolean }) {
   const [bundle, retry] = useBundle(tool.name);
+  // An older development index has no versions, and the bundle does.
+  const { version } = bundle.state === 'ready' ? bundle.tool : tool;
   return (
     <>
       <p className="m-0 font-mono text-[13px] leading-5 text-muted">{tool.id}</p>
@@ -151,7 +155,7 @@ function ToolFacts({ tool, canBuild }: { tool: Tool; canBuild: boolean }) {
       <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-6 border-0 border-t border-solid border-line pt-4 text-sm leading-5">
         <dt className="text-muted">Version</dt>
         <dd className="m-0">
-          {tool.version}, {tool.localDevelopment ? 'not signed' : 'signed'}
+          {version && `${version}, `}{tool.localDevelopment ? 'not signed' : 'signed'}
         </dd>
       </dl>
       <div className="mt-4 mb-4 flex flex-wrap gap-2">

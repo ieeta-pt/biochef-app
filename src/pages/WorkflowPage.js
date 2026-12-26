@@ -81,7 +81,11 @@ const WorkflowPage = ({ toolToAdd, onToolAdded }) => {
 
   // A tool sent from Explore joins once the saved workflow is on the canvas,
   // and once the block that comes chosen is the selection, so it goes under it.
-  const chosenOnCanvas = useStore((state) => state.nodes.find((node) => node.selected)?.id ?? null);
+  // With two or more chosen the panel has no selection, so there is none to wait for.
+  const chosenOnCanvas = useStore((state) => {
+    const chosen = state.nodes.filter((node) => node.selected);
+    return chosen.length === 1 ? chosen[0].id : null;
+  });
   const addingTool = useRef(false);
   useEffect(() => {
     if (!toolToAdd || !viewportInitialized || addingTool.current) return;
