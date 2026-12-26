@@ -51,6 +51,8 @@ describe('the draft in the browser', () => {
       label: 'Reads',
       outputs: { small: { kind: 'text', data: 'ACGT' }, big: { kind: 'text', data: big }, bam: { kind: 'binary', data: bytes } },
     });
+    await flush();
+    expect(blobs.size).toBe(2);
   });
 
   it('forgets in IndexedDB the data of an input that is gone', async () => {
@@ -61,6 +63,18 @@ describe('the draft in the browser', () => {
     await loadDraft();
     await flush();
     expect(blobs.size).toBe(0);
+  });
+
+  it('writes the data again when an input comes back after it was removed', async () => {
+    const value = { kind: 'binary', data: new Uint8Array([4, 5]) };
+    saveDraft(canvas({ bam: value }));
+    await flush();
+    saveDraft(canvas({}));
+    await loadDraft();
+    await flush();
+    saveDraft(canvas({ bam: value }));
+    await flush();
+    expect(blobs.size).toBe(1);
   });
 
   it('says what is wrong with a draft that cannot be read', async () => {

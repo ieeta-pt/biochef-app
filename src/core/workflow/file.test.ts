@@ -114,7 +114,7 @@ describe('a workflow file', () => {
           { id: 'a', type: 'inputWorkflowNode', position: { x: 'far' }, data: { outputs: { out: { kind: 'reference', data: 'b_1' }, x: { kind: 'text', data: 3 } }, script: 'x' } },
           { id: 'b', type: 'workflowNode', data: { label: 'bcftools view', repo: 42, paramValues: { t: { enabled: 'yes', value: { x: 1 } }, __proto__: { enabled: true } }, run: 'rm -rf' } },
         ],
-        edges: [{ source: 'a', target: 'b', sourceHandle: 5, onClick: 'x' }, { source: 'a', target: 'nobody' }, 'edge'],
+        edges: [{ source: 'a', target: 'b', sourceHandle: 5, onClick: 'x' }, { source: 'a', target: 'nobody' }, { source: 'nobody', target: 'b' }, 'edge'],
         viewport: { x: 1, y: 2, zoom: 'big' },
       }),
     );
@@ -122,9 +122,15 @@ describe('a workflow file', () => {
     expect(read.nodes[1].data).not.toHaveProperty('repo');
     expect(read.nodes[1].data).not.toHaveProperty('run');
     expect((read.nodes[1] as ToolNode).data.paramValues).toEqual({ t: { enabled: false } });
-    expect(Object.getPrototypeOf((read.nodes[1] as ToolNode).data.paramValues)).toBe(Object.prototype);
     expect(read.edges).toEqual([{ id: 'xy-edge__a-b', type: 'workflowEdge', source: 'a', sourceHandle: null, target: 'b', targetHandle: null }]);
     expect(read).not.toHaveProperty('viewport');
+  });
+
+  it('does not let a parameter called __proto__ change what an object is', () => {
+    const read = opened('{"nodes": [{"id": "b", "type": "workflowNode", "data": {"label": "x", "paramValues": {"__proto__": {"enabled": true, "value": "1"}}}}]}');
+    const parameters = (read.nodes[0] as ToolNode).data.paramValues!;
+    expect(Object.getPrototypeOf(parameters)).toBe(Object.prototype);
+    expect(Object.keys(parameters)).toEqual([]);
   });
 
   it('keeps data kept in the browser only when reading a draft', () => {
@@ -155,6 +161,12 @@ describe('the tools of a file and the catalogue', () => {
       'bcftools view was 1.21-bc.1 in this file. The catalogue now has 1.24-bc.1, which is what will run.',
     );
     expect(matched.nodes[1].data).toMatchObject({ repo: `biochef-plugins-bcftools.view@${NEWER}`, version: '1.24-bc.1' });
+  });
+
+  it('sees another version when the file names no build', () => {
+    const old: WorkflowFile = { ...canvas, nodes: canvas.nodes.map((node) => (node.type === 'workflowNode' ? { ...node, data: { ...node.data, repo: 'biochef-plugins-bcftools.view' } } : node)) };
+    const { matches } = matchTools(old, [{ ...catalogue[0], version: '1.24-bc.1' }]);
+    expect(matches[0]).toMatchObject({ state: 'other version', was: '1.21-bc.1', now: '1.24-bc.1' });
   });
 
   it('sees another build of the same version', () => {
