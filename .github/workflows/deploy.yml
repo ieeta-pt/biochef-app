@@ -49,4 +49,3 @@ jobs:
       run: npm run deploy
       env:
         NODE_ENV: production
-        REGISTRY_URL: ${{ vars.REGISTRY_URL }}

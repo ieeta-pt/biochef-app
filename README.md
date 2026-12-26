@@ -98,6 +98,26 @@ BioChef includes a wide array of genomic tools, categorized for easy access:
 
 For more detailed installation instructions, including troubleshooting tips, please see our [Installation Guide](docs/INSTALLATION.md).
 
+### Settings
+
+The editor asks the server for `settings.json` when it opens, before it draws anything, so the same build serves every place. If the file is missing, or does not name a registry, the page says so and offers `Try again`.
+
+| Variable | In `settings.json` | What it is |
+|---|---|---|
+| `REGISTRY_URL` | `registryUrl` | The registry the tools come from. Required |
+| `BIOCHEF_CATALOG_PACKAGE` | `catalogPackage` | The package with the signed catalogue. `biochef-plugins-index` when empty |
+| `SITE_LIST_REGISTRY_URL` | `siteListRegistryUrl` | The registry with the signed list of nodes. The tools' registry when empty |
+| `SITE_LIST_PUBLIC_KEY` | `siteListPublicKey` | The key that list is checked with, as base64 of the SPKI |
+| `STUDIES_URL`, `COORDINATOR_URL`, `LS_LOGIN_ISSUER`, `BIOCHEF_EDITOR_CLIENT_ID` | `studiesUrl`, `coordinatorUrl`, `loginIssuer`, `loginClientId` | The studies registry, the coordinator and LS Login. All four or none: without them there is no sign in and no studies, and the rest works the same |
+
+An empty value counts as missing. Where the file comes from:
+
+* **The editor's image** makes it from these variables when the container starts, so a change needs a restart and no new build. `REGISTRY_URL` and `BIOCHEF_CATALOG_PACKAGE` default to the public registry.
+* **`npm start`** makes it from the same variables, read from the environment or from `.env` (see `.env.example`). Without `REGISTRY_URL` it serves `public/settings.json`.
+* **GitHub Pages** serves `public/settings.json`, with the public registry and its catalogue.
+
+The registry is read without credentials. `BIOCHEF_ALLOW_UNSIGNED_LOCAL_CATALOG=true` opens a catalogue nobody signed, only in `npm start` and only from a registry on this computer.
+
 ## Usage
 
 BioChef offers two main interfaces for working with genomic tools:
