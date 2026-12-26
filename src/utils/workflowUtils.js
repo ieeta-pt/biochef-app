@@ -1,4 +1,4 @@
-import { getTool } from "./toolUtils";
+import { getTool } from "../services/registry/catalog";
 import { detectAllDataTypes } from "./detectDataType";
 import { isTypeBinary } from "./typeDefinitions";
 import { makeReferenceDataValue } from "./dataValue";

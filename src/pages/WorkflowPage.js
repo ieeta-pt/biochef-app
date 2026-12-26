@@ -10,12 +10,12 @@ import {
 } from '@mui/material';
 import React, { useCallback, useEffect, useState, useMemo, useRef } from 'react';
 import { useNodesData, useReactFlow } from '@xyflow/react';
-import { getTool } from '../utils/toolUtils';
+import { getTool } from '../services/registry/catalog';
 import InputPanel from '../components/InputPanel';
 import ErrorBoundary from '../components/ErrorBoundary'; // Ensure this component exists
 import OperationsPanel from '../components/OperationsPanel';
 import RecipePanel from '../components/RecipePanel';
-import { loadToolIndex, loadTool } from '../utils/toolUtils';
+import { loadToolIndex, loadTool } from '../services/registry/catalog';
 import ToolParameterSection from '../components/ToolParameterSection';
 import ToolOutputPanel from '../components/ToolOutputPanel'
 import { detectAllDataTypes } from '../utils/detectDataType';

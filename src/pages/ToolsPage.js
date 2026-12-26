@@ -4,7 +4,7 @@ import AllOperationsPanel from '../components/AllOperationsPanel';
 import ToolInputPanel from '../components/ToolInputPanel';
 import ToolOutputPanel from '../components/ToolOutputPanel';
 import ToolTestingPanel from '../components/ToolTestingPanel';
-import { loadToolIndex, loadTool } from '../utils/toolUtils';
+import { loadToolIndex, loadTool } from '../services/registry/catalog';
 import { TourContext } from '../contexts/TourContext';
 import { NotificationContext } from '../contexts/NotificationContext';
 

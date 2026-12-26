@@ -15,7 +15,7 @@ import { alpha } from '@mui/material/styles';
 import debounce from 'lodash.debounce';
 import React, { useContext, useMemo, useState, useEffect } from 'react';
 import { NotificationContext } from '../contexts/NotificationContext';
-import { getToolsByCategory, getTool } from '../utils/toolUtils';
+import { getToolsByCategory, getTool } from '../services/registry/catalog';
 
 import { TourContext } from '../contexts/TourContext';
 
