@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
-vi.mock('../pages/ToolsPage', () => ({ default: () => <p>The tools</p> }));
+vi.mock('../features/explore/ExplorePage', () => ({ default: () => <p>The tools</p> }));
+vi.mock('../pages/ToolsPage', () => ({ default: ({ toolId }: { toolId: string }) => <p>Trying {toolId}</p> }));
 vi.mock('./BuildPage', () => ({ default: () => <p>The builder</p> }));
 vi.mock('../pages/AboutPage', async () => {
   throw new Error('The file did not come');
@@ -33,6 +34,11 @@ describe('the addresses', () => {
     expect(window.location.hash).toBe('#/explore/tools');
     expect(screen.getByText('The tools')).toBeTruthy();
     expect(document.title).toBe('Tools · BioChef');
+  });
+
+  it('opens trying a tool on the old tools page, with the tool chosen', async () => {
+    await open('#/explore/tools/grep/try');
+    expect(screen.getByText('Trying grep')).toBeTruthy();
   });
 
   it('takes /workflow to /build', async () => {

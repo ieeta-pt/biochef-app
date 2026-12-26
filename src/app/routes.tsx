@@ -5,7 +5,8 @@ import { focusRing } from '../ui/focus';
 import { Page } from '../ui/Page';
 import { Spinner } from '../ui/Spinner';
 
-const ToolsPage = lazy(() => import('../pages/ToolsPage'));
+const ExplorePage = lazy(() => import('../features/explore/ExplorePage'));
+const TryTool = lazy(() => import('./TryTool'));
 const BuildPage = lazy(() => import('./BuildPage'));
 const AboutPage = lazy(() => import('../pages/AboutPage'));
 const UiGallery = process.env.NODE_ENV === 'production' ? null : lazy(() => import('./UiGallery'));
@@ -42,7 +43,8 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/explore/tools" replace />} />
-      <Route path="/explore/tools" element={<Screen name="Tools"><ToolsPage /></Screen>} />
+      <Route path="/explore/tools/*" element={<Screen name="Tools"><ExplorePage /></Screen>} />
+      <Route path="/explore/tools/:id/try" element={<Screen name="Try a tool"><TryTool /></Screen>} />
       <Route path="/build" element={<Screen name="Builder"><BuildPage /></Screen>} />
       <Route path="/workflow" element={<Navigate to="/build" replace />} />
       <Route path="/about" element={<Screen name="About"><AboutPage /></Screen>} />
