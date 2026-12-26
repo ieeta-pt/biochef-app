@@ -1,0 +1,177 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  fromFile,
+  hasInputData,
+  matchTools,
+  missingTool,
+  NOT_A_WORKFLOW,
+  NOT_JSON,
+  otherVersionNotice,
+  toFile,
+  toolReference,
+  type CatalogueTool,
+  type WorkflowFile,
+} from './file';
+import type { ToolNode } from './types';
+
+const DIGEST = `sha256:${'a'.repeat(64)}`;
+const NEWER = `sha256:${'b'.repeat(64)}`;
+
+const canvas: WorkflowFile = {
+  nodes: [
+    { id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 200 }, data: { label: 'Input', outputs: { out: { kind: 'text', data: '>s\nACGT\n' } } } },
+    {
+      id: 'bcftools.view-2',
+      type: 'workflowNode',
+      position: { x: 200, y: 200 },
+      data: {
+        label: 'bcftools view',
+        repo: toolReference('biochef-plugins-bcftools.view', DIGEST),
+        version: '1.21-bc.1',
+        paramValues: { threads: { enabled: true, value: '4' }, quiet: { enabled: false, value: true } },
+      },
+    },
+    { id: 'output-3', type: 'outputWorkflowNode', position: { x: 400, y: 200 }, data: { label: 'Output' } },
+  ],
+  edges: [
+    { id: 'e1', type: 'workflowEdge', source: 'input-1', sourceHandle: 'out', target: 'bcftools.view-2', targetHandle: 'in' },
+    { id: 'e2', type: 'workflowEdge', source: 'bcftools.view-2', sourceHandle: 'out', target: 'output-3', targetHandle: 'in' },
+  ],
+  viewport: { x: 10, y: -20, zoom: 1.5 },
+};
+
+const catalogue: CatalogueTool[] = [
+  { name: 'bcftools view', repo: 'biochef-plugins-bcftools.view', version: '1.21-bc.1', digest: DIGEST },
+];
+
+const opened = (text: string) => {
+  const read = fromFile(text);
+  if ('error' in read) throw new Error(read.error);
+  return read.canvas;
+};
+
+const EXAMPLES = ['annotation-analysis', 'fasta-roundtrip', 'mas-tree', 'phylogenetics', 'secondary-analysis'];
+const example = (name: string) => readFileSync(new URL(`./testdata/${name}.json`, import.meta.url), 'utf8');
+
+describe('a workflow file', () => {
+  it('gives back the same canvas when it is exported and imported', () => {
+    const again = opened(toFile(canvas, { withData: true }));
+    expect(again.edges).toEqual(canvas.edges);
+    expect(again.viewport).toEqual(canvas.viewport);
+    expect(again.nodes.map(({ id, type, position }) => ({ id, type, position }))).toEqual(
+      canvas.nodes.map(({ id, type, position }) => ({ id, type, position })),
+    );
+    expect(again.nodes[0].data).toMatchObject(canvas.nodes[0].data);
+    expect(again.nodes[1].data).toMatchObject(canvas.nodes[1].data);
+    expect(toFile(again, { withData: true })).toBe(toFile(opened(toFile(again, { withData: true })), { withData: true }));
+  });
+
+  it('leaves the input data out unless asked for it', () => {
+    const without = opened(toFile(canvas, { withData: false }));
+    expect(without.nodes[0].data).toMatchObject({ outputs: {} });
+    expect(hasInputData(canvas)).toBe(true);
+    expect(hasInputData(without)).toBe(false);
+  });
+
+  it.each(EXAMPLES)('opens the example %s, made before tools named their build', (name) => {
+    const file = JSON.parse(example(name));
+    const read = opened(example(name));
+    expect(read.nodes.map((node) => node.id)).toEqual(file.nodes.map((node: { id: string }) => node.id));
+    expect(read.edges).toHaveLength(file.edges.length);
+    const labels = file.nodes.filter((node: { type: string }) => node.type === 'workflowNode').map((node: { data: { label: string } }) => node.data.label);
+    const tools = labels.map((label: string) => ({ name: label, repo: `pkg-${label}`, version: '1', digest: DIGEST }));
+    const { canvas: matched, matches } = matchTools(read, tools);
+    expect(matches.every((match) => match.state === 'same')).toBe(true);
+    for (const node of matched.nodes.filter((node): node is ToolNode => node.type === 'workflowNode')) {
+      expect(node.data.repo).toBe(`pkg-${node.data.label}@${DIGEST}`);
+    }
+  });
+
+  it('opens a step that names its package and not its name, and one that has neither is refused', () => {
+    const onlyRepo = JSON.stringify({ nodes: [{ id: 's', type: 'workflowNode', data: { repo: 'biochef-plugins-bcftools.view' } }] });
+    const { canvas: matched } = matchTools(opened(onlyRepo), catalogue);
+    expect(matched.nodes[0].data.label).toBe('bcftools view');
+    expect(fromFile(JSON.stringify({ nodes: [{ id: 's', type: 'workflowNode', data: {} }] }))).toEqual({ error: missingTool('s') });
+  });
+
+  it.each([
+    ['not JSON', '{"nodes": [', NOT_JSON],
+    ['JSON of something else', '{"name": "a recipe"}', NOT_A_WORKFLOW],
+    ['an array', '[1, 2]', NOT_A_WORKFLOW],
+    ['null', 'null', NOT_A_WORKFLOW],
+    ['a block without an id', '{"nodes": [{"type": "inputWorkflowNode"}]}', NOT_A_WORKFLOW],
+    ['two blocks with the same id', '{"nodes": [{"id": "a", "type": "inputWorkflowNode"}, {"id": "a", "type": "outputWorkflowNode"}]}', NOT_A_WORKFLOW],
+    ['a block of an unknown type', '{"nodes": [{"id": "a", "type": "script"}]}', NOT_A_WORKFLOW],
+  ])('says what is wrong with %s', (_, text, error) => {
+    expect(fromFile(text)).toEqual({ error });
+  });
+
+  it('keeps only the known fields, with the right types', () => {
+    const read = opened(
+      JSON.stringify({
+        nodes: [
+          { id: 'a', type: 'inputWorkflowNode', position: { x: 'far' }, data: { outputs: { out: { kind: 'reference', data: 'b_1' }, x: { kind: 'text', data: 3 } }, script: 'x' } },
+          { id: 'b', type: 'workflowNode', data: { label: 'bcftools view', repo: 42, paramValues: { t: { enabled: 'yes', value: { x: 1 } }, __proto__: { enabled: true } }, run: 'rm -rf' } },
+        ],
+        edges: [{ source: 'a', target: 'b', sourceHandle: 5, onClick: 'x' }, { source: 'a', target: 'nobody' }, 'edge'],
+        viewport: { x: 1, y: 2, zoom: 'big' },
+      }),
+    );
+    expect(read.nodes[0]).toEqual({ id: 'a', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', outputs: {} } });
+    expect(read.nodes[1].data).not.toHaveProperty('repo');
+    expect(read.nodes[1].data).not.toHaveProperty('run');
+    expect((read.nodes[1] as ToolNode).data.paramValues).toEqual({ t: { enabled: false } });
+    expect(Object.getPrototypeOf((read.nodes[1] as ToolNode).data.paramValues)).toBe(Object.prototype);
+    expect(read.edges).toEqual([{ id: 'xy-edge__a-b', type: 'workflowEdge', source: 'a', sourceHandle: null, target: 'b', targetHandle: null }]);
+    expect(read).not.toHaveProperty('viewport');
+  });
+
+  it('keeps data kept in the browser only when reading a draft', () => {
+    const text = JSON.stringify({ nodes: [{ id: 'a', type: 'inputWorkflowNode', data: { outputs: { out: { kind: 'reference', data: 'b_1' } } } }] });
+    expect(opened(text).nodes[0].data).toEqual({ label: 'Input', outputs: {} });
+    const draft = fromFile(text, { references: true });
+    expect('canvas' in draft && draft.canvas.nodes[0].data).toEqual({ label: 'Input', outputs: { out: { kind: 'reference', data: 'b_1' } } });
+  });
+
+  it('opens a file with 10 000 blocks', () => {
+    const nodes = Array.from({ length: 10000 }, (_, i) => ({ id: `n${i}`, type: 'outputWorkflowNode', position: { x: i, y: 0 } }));
+    expect(opened(JSON.stringify({ nodes, edges: [] })).nodes).toHaveLength(10000);
+  });
+});
+
+describe('the tools of a file and the catalogue', () => {
+  it('finds the same build', () => {
+    const { canvas: matched, matches } = matchTools(canvas, catalogue);
+    expect(matches).toEqual([{ step: 'bcftools.view-2', tool: 'bcftools view', state: 'same' }]);
+    expect(matched.nodes[1].data).toMatchObject({ repo: `biochef-plugins-bcftools.view@${DIGEST}`, version: '1.21-bc.1' });
+  });
+
+  it('takes the build the catalogue has now, and says which versions', () => {
+    const now = [{ ...catalogue[0], version: '1.24-bc.1', digest: NEWER }];
+    const { canvas: matched, matches } = matchTools(canvas, now);
+    expect(matches).toEqual([{ step: 'bcftools.view-2', tool: 'bcftools view', state: 'other version', was: '1.21-bc.1', now: '1.24-bc.1' }]);
+    expect(otherVersionNotice(matches[0] as Extract<(typeof matches)[0], { state: 'other version' }>)).toBe(
+      'bcftools view was 1.21-bc.1 in this file. The catalogue now has 1.24-bc.1, which is what will run.',
+    );
+    expect(matched.nodes[1].data).toMatchObject({ repo: `biochef-plugins-bcftools.view@${NEWER}`, version: '1.24-bc.1' });
+  });
+
+  it('sees another build of the same version', () => {
+    const { matches } = matchTools(canvas, [{ ...catalogue[0], digest: NEWER }]);
+    expect(matches[0].state).toBe('other version');
+  });
+
+  it('leaves out a step whose tool is gone, with its edges', () => {
+    const { canvas: matched, matches } = matchTools(canvas, []);
+    expect(matches).toEqual([{ step: 'bcftools.view-2', tool: 'bcftools view', state: 'missing' }]);
+    expect(matched.nodes.map((node) => node.id)).toEqual(['input-1', 'output-3']);
+    expect(matched.edges).toEqual([]);
+  });
+
+  it('keeps only the package when the catalogue is not signed', () => {
+    const { canvas: matched } = matchTools(canvas, [{ name: 'bcftools view', repo: 'biochef-dev-plugins-bcftools.view' }]);
+    expect(matched.nodes[1].data).toMatchObject({ repo: 'biochef-dev-plugins-bcftools.view' });
+    expect(matched.nodes[1].data).not.toHaveProperty('version');
+  });
+});

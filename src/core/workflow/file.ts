@@ -1,0 +1,221 @@
+import type { Canvas, CanvasEdge, CanvasNode, ParameterValue, Position } from './types';
+
+export interface Viewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface WorkflowFile extends Canvas {
+  viewport?: Viewport;
+}
+
+export type Read = { canvas: WorkflowFile } | { error: string };
+
+export const NOT_JSON = 'This file is not JSON.';
+export const NOT_A_WORKFLOW = 'This JSON is not a BioChef workflow.';
+export const missingTool = (step: string) => `The step "${step}" is missing its tool.`;
+
+const NODE_TYPES = ['inputWorkflowNode', 'outputWorkflowNode', 'workflowNode'];
+
+type Plain = Record<string, unknown>;
+const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+
+// Keys read from a file go into new objects, and "__proto__" would replace the prototype of one.
+const entries = (value: Plain) => Object.entries(value).filter(([key]) => key !== '__proto__');
+
+// The package and the digest of the build, as the agent reads them.
+export function toolReference(repo: string, digest?: string): string {
+  return digest ? `${repo}@${digest}` : repo;
+}
+
+function splitReference(reference: string | undefined): { repo?: string; digest?: string } {
+  if (!reference) return {};
+  const [repo, digest] = reference.split('@', 2);
+  return { repo: repo || undefined, digest };
+}
+
+// What the canvas shows of a run starts empty, as after a reload.
+const EMPTY_RUN = { outputs: {}, output: {}, toolMessages: {}, isRunning: false, runCalled: false };
+
+// What a node keeps when it is written down: no run results, no messages, and of the
+// input data only what keepValue returns.
+export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, node: string, key: string) => unknown): CanvasNode[] {
+  return nodes.map((node) => {
+    const outputs: Plain = {};
+    if (node.type === 'inputWorkflowNode') {
+      for (const [key, value] of Object.entries(node.data.outputs ?? {})) {
+        const kept = keepValue(value, node.id, key);
+        if (kept !== undefined) outputs[key] = kept;
+      }
+    }
+    const data: Plain = { ...node.data, ...EMPTY_RUN, outputs };
+    return { ...node, data } as CanvasNode;
+  });
+}
+
+const isText = (value: unknown) => isPlain(value) && value.kind === 'text' && typeof value.data === 'string';
+
+// The data of the input nodes stays out unless asked for: the file is meant to be shared.
+export function toFile(canvas: WorkflowFile, { withData }: { withData: boolean }): string {
+  const nodes = writtenNodes(canvas.nodes, (value) => (withData && isText(value) ? value : undefined));
+  return JSON.stringify({ nodes, edges: canvas.edges, viewport: canvas.viewport }, null, 2);
+}
+
+export function hasInputData(canvas: Canvas): boolean {
+  return canvas.nodes.some(
+    (node) => node.type === 'inputWorkflowNode' && Object.values(node.data.outputs ?? {}).some(isText),
+  );
+}
+
+function readPosition(value: unknown): Position {
+  return isPlain(value) && isNumber(value.x) && isNumber(value.y) ? { x: value.x, y: value.y } : { x: 0, y: 0 };
+}
+
+function readParameters(value: unknown): Record<string, ParameterValue> {
+  const parameters: Record<string, ParameterValue> = {};
+  if (!isPlain(value)) return parameters;
+  for (const [name, parameter] of entries(value)) {
+    if (!isPlain(parameter)) continue;
+    const kept: ParameterValue = { enabled: parameter.enabled === true };
+    if (['string', 'number', 'boolean'].includes(typeof parameter.value)) kept.value = parameter.value;
+    parameters[name] = kept;
+  }
+  return parameters;
+}
+
+function readOutputs(value: unknown, references: boolean): Plain {
+  const outputs: Plain = {};
+  if (!isPlain(value)) return outputs;
+  for (const [key, output] of entries(value)) {
+    if (isText(output) || (references && isPlain(output) && output.kind === 'reference' && typeof output.data === 'string')) {
+      outputs[key] = { kind: (output as Plain).kind, data: (output as Plain).data };
+    }
+  }
+  return outputs;
+}
+
+function readNode(value: unknown, references: boolean): CanvasNode | string {
+  if (!isPlain(value) || !text(value.id) || !NODE_TYPES.includes(value.type as string)) return NOT_A_WORKFLOW;
+  const id = value.id as string;
+  const data = isPlain(value.data) ? value.data : {};
+  const position = readPosition(value.position);
+  if (value.type === 'inputWorkflowNode') {
+    return { id, type: 'inputWorkflowNode', position, data: { label: text(data.label) ?? 'Input', outputs: readOutputs(data.outputs, references) } };
+  }
+  if (value.type === 'outputWorkflowNode') {
+    return { id, type: 'outputWorkflowNode', position, data: { label: text(data.label) ?? 'Output', ...EMPTY_RUN } };
+  }
+  const label = text(data.label);
+  const repo = text(data.repo);
+  if (!label && !splitReference(repo).repo) return missingTool(id);
+  return {
+    id,
+    type: 'workflowNode',
+    position,
+    data: {
+      label: label ?? '',
+      ...(repo ? { repo } : {}),
+      ...(text(data.version) ? { version: data.version as string } : {}),
+      paramValues: readParameters(data.paramValues),
+      ...EMPTY_RUN,
+    },
+  };
+}
+
+function readEdge(value: unknown, ids: Set<string>): CanvasEdge | undefined {
+  if (!isPlain(value) || !ids.has(value.source as string) || !ids.has(value.target as string)) return;
+  const source = value.source as string;
+  const target = value.target as string;
+  const sourceHandle = typeof value.sourceHandle === 'string' ? value.sourceHandle : null;
+  const targetHandle = typeof value.targetHandle === 'string' ? value.targetHandle : null;
+  const id = text(value.id) ?? `xy-edge__${source}${sourceHandle ?? ''}-${target}${targetHandle ?? ''}`;
+  return { id, type: 'workflowEdge', source, sourceHandle, target, targetHandle };
+}
+
+// A file can come from anyone, so only the known fields, with the right types, are kept.
+// References to data kept in the browser only make sense in a draft of this browser.
+export function fromFile(fileText: string, { references = false }: { references?: boolean } = {}): Read {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fileText);
+  } catch {
+    return { error: NOT_JSON };
+  }
+  if (!isPlain(raw) || !Array.isArray(raw.nodes) || (raw.edges !== undefined && !Array.isArray(raw.edges))) {
+    return { error: NOT_A_WORKFLOW };
+  }
+
+  const nodes: CanvasNode[] = [];
+  const ids = new Set<string>();
+  for (const value of raw.nodes) {
+    const node = readNode(value, references);
+    if (typeof node === 'string') return { error: node };
+    if (ids.has(node.id)) return { error: NOT_A_WORKFLOW };
+    ids.add(node.id);
+    nodes.push(node);
+  }
+  const edges = ((raw.edges ?? []) as unknown[]).map((value) => readEdge(value, ids)).filter((edge) => edge !== undefined);
+
+  const canvas: WorkflowFile = { nodes, edges };
+  const viewport = raw.viewport;
+  if (isPlain(viewport) && isNumber(viewport.x) && isNumber(viewport.y) && isNumber(viewport.zoom)) {
+    canvas.viewport = { x: viewport.x, y: viewport.y, zoom: viewport.zoom };
+  }
+  return { canvas };
+}
+
+export interface CatalogueTool {
+  name: string;
+  repo: string;
+  version?: string;
+  digest?: string;
+}
+
+export type Match =
+  | { step: string; tool: string; state: 'same' }
+  | { step: string; tool: string; state: 'other version'; was?: string; now?: string }
+  | { step: string; tool: string; state: 'missing' };
+
+// Each tool is looked up by its package, and in files made before they named it, by its name.
+// A step whose tool is gone leaves the canvas with its edges. The others take the build the
+// catalogue has now, because that is the one that runs.
+export function matchTools(canvas: WorkflowFile, catalogue: CatalogueTool[]): { canvas: WorkflowFile; matches: Match[] } {
+  const byRepo = new Map(catalogue.map((tool) => [tool.repo, tool]));
+  const byName = new Map(catalogue.map((tool) => [tool.name, tool]));
+  const matches: Match[] = [];
+  const gone = new Set<string>();
+
+  const nodes = canvas.nodes.flatMap((node): CanvasNode[] => {
+    if (node.type !== 'workflowNode') return [node];
+    const { repo, digest } = splitReference(node.data.repo);
+    const tool = (repo && byRepo.get(repo)) || byName.get(node.data.label);
+    if (!tool) {
+      matches.push({ step: node.id, tool: node.data.label || repo || node.id, state: 'missing' });
+      gone.add(node.id);
+      return [];
+    }
+    const otherDigest = digest && tool.digest && digest !== tool.digest;
+    const otherVersion = node.data.version && tool.version && node.data.version !== tool.version;
+    matches.push(
+      otherDigest || otherVersion
+        ? { step: node.id, tool: tool.name, state: 'other version', was: node.data.version, now: tool.version }
+        : { step: node.id, tool: tool.name, state: 'same' },
+    );
+    const data = { ...node.data, label: tool.name, repo: toolReference(tool.repo, tool.digest) };
+    if (tool.version) data.version = tool.version;
+    else delete data.version;
+    return [{ ...node, data }];
+  });
+
+  const edges = canvas.edges.filter((edge) => !gone.has(edge.source) && !gone.has(edge.target));
+  return { canvas: { ...canvas, nodes, edges }, matches };
+}
+
+export function otherVersionNotice(match: Extract<Match, { state: 'other version' }>): string {
+  const was = match.was ? `was ${match.was}` : 'was another build';
+  const now = match.now ?? 'another build';
+  return `${match.tool} ${was} in this file. The catalogue now has ${now}, which is what will run.`;
+}
