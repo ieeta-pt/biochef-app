@@ -9,6 +9,14 @@
 	root * /srv
 	encode zstd gzip
 
+	# The page asks for this before it draws anything. It comes before the files,
+	# so the settings.json of GitHub Pages in the bundle is never served here.
+	handle /settings.json {
+		header Content-Type application/json
+		header Cache-Control no-store
+		respond `{"registryUrl":"{$REGISTRY_URL}","catalogPackage":"{$BIOCHEF_CATALOG_PACKAGE}","siteListRegistryUrl":"{$SITE_LIST_REGISTRY_URL}","siteListPublicKey":"{$SITE_LIST_PUBLIC_KEY}","studiesUrl":"{$STUDIES_URL}","coordinatorUrl":"{$COORDINATOR_URL}","loginIssuer":"{$LS_LOGIN_ISSUER}","loginClientId":"{$BIOCHEF_EDITOR_CLIENT_ID}"}` 200
+	}
+
 	# The bundles have their content's hash in their name, so they never change.
 	# index.html names them, so it is asked for every time.
 	@hashed path_regexp \.[0-9a-f]{16,}\.(js|wasm)$
