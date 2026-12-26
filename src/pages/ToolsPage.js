@@ -8,6 +8,7 @@ import { loadToolIndex, loadTool, getAllTools } from '../services/registry/catal
 import { TourContext } from '../contexts/TourContext';
 import { NotificationContext } from '../contexts/NotificationContext';
 
+/** @param {{ toolId?: string }} props */
 const ToolsPage = ({ toolId }) => {
     const [selectedTool, setSelectedTool] = useState(null);
     const [inputData, setInputData] = useState('');
