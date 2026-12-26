@@ -175,15 +175,15 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
                     data-tool={tool.id}
                     aria-current={tool.id === id || undefined}
                     onClick={() => (tool.id === id ? close() : open(tool))}
-                    className={`box-border flex w-full cursor-pointer items-center gap-3 border-0 border-l-[3px] border-solid px-3 py-2.5 text-left font-sans hover:bg-hover ${tool.id === id ? 'border-l-action bg-tint' : 'border-l-transparent bg-white'} ${focusRing}`}
+                    className={`box-border grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-0 sm:grid-cols-[minmax(0,1fr)_auto_auto] border-l-[3px] border-solid px-3 py-2.5 text-left font-sans hover:bg-hover ${tool.id === id ? 'border-l-action bg-tint' : 'border-l-transparent bg-white'} ${focusRing}`}
                   >
-                    <span className="min-w-0 grow">
+                    <span className="min-w-0">
                       <span className="block text-[15px] leading-[22px] font-semibold text-ink">{tool.name}</span>
                       <span className="block truncate text-[13px] leading-5 text-soft">{tool.description}</span>
-                      <span className="mt-1 block sm:hidden"><Flow tool={tool} chosen={chosen} /></span>
                     </span>
-                    <span className="max-sm:hidden"><Flow tool={tool} chosen={chosen} /></span>
-                    <ChevronRight aria-hidden="true" size={18} className="shrink-0 text-faint" />
+                    {/* On a phone the types go under the description. */}
+                    <span className="row-start-2 sm:col-start-2 sm:row-start-1"><Flow tool={tool} chosen={chosen} /></span>
+                    <ChevronRight aria-hidden="true" size={18} className="col-start-2 row-span-2 row-start-1 shrink-0 text-faint sm:col-start-3 sm:row-span-1" />
                   </button>
                 </li>
               ))}
