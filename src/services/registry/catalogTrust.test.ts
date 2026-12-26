@@ -55,21 +55,21 @@ async function signed(catalog: object) {
 describe('verifySignedCatalog', () => {
   it('opens a catalogue signed with the pinned key', async () => {
     const { bytes, document } = await signed(catalogWith(1));
-    const catalog = await verifySignedCatalog(bytes, document, publicJwk, REGISTRY, '');
+    const catalog = await verifySignedCatalog(bytes, document, publicJwk, REGISTRY);
     expect(Object.keys(catalog.packages)).toEqual(['samtools.view']);
   });
 
   it('refuses a catalogue that changed after it was signed, even with its new digest', async () => {
     const { document } = await signed(catalogWith(1));
     const other = new TextEncoder().encode(JSON.stringify(catalogWith(2))).buffer;
-    await expect(verifySignedCatalog(other, document, publicJwk, REGISTRY, '')).rejects.toThrow('do not match the signed digest');
+    await expect(verifySignedCatalog(other, document, publicJwk, REGISTRY)).rejects.toThrow('do not match the signed digest');
     const relabelled = { ...document, signed_digest: `sha256:${await sha256Hex(other)}` };
-    await expect(verifySignedCatalog(other, relabelled, publicJwk, REGISTRY, '')).rejects.toThrow('signature verification failed');
+    await expect(verifySignedCatalog(other, relabelled, publicJwk, REGISTRY)).rejects.toThrow('signature verification failed');
   });
 
   it('refuses a catalogue made for another registry', async () => {
     const { bytes, document } = await signed(catalogWith(1, 'other.example.org'));
-    await expect(verifySignedCatalog(bytes, document, publicJwk, REGISTRY, '')).rejects.toThrow('does not match configured registry');
+    await expect(verifySignedCatalog(bytes, document, publicJwk, REGISTRY)).rejects.toThrow('does not match configured registry');
   });
 
   it('refuses an older catalogue than the last one this browser opened', async () => {
@@ -80,7 +80,7 @@ describe('verifySignedCatalog', () => {
     });
     const newer = await signed(catalogWith(8));
     const older = await signed(catalogWith(7));
-    await verifySignedCatalog(newer.bytes, newer.document, publicJwk, REGISTRY, '');
-    await expect(verifySignedCatalog(older.bytes, older.document, publicJwk, REGISTRY, '')).rejects.toThrow('rollback');
+    await verifySignedCatalog(newer.bytes, newer.document, publicJwk, REGISTRY);
+    await expect(verifySignedCatalog(older.bytes, older.document, publicJwk, REGISTRY)).rejects.toThrow('rollback');
   });
 });

@@ -3,10 +3,12 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './app/App';
+import { SettingsFailed } from './app/SettingsFailed';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { ValidationErrorsProvider } from './contexts/ValidationErrorsContext';
 import "./ui/theme.css";
 import { TourProvider } from './contexts/TourContext';
+import { loadSettings } from './services/settings';
 
 const theme = createTheme({
   palette: {
@@ -28,17 +30,32 @@ const theme = createTheme({
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 
-root.render(
-  <React.StrictMode>
-    <ThemeProvider theme={theme}>
-      <NotificationProvider>
-        <ValidationErrorsProvider>
-          <TourProvider>
-            <CssBaseline />
-            <App />
-          </TourProvider>
-        </ValidationErrorsProvider>
-      </NotificationProvider>
-    </ThemeProvider>
-  </React.StrictMode>
-);
+function editor() {
+  return (
+    <React.StrictMode>
+      <ThemeProvider theme={theme}>
+        <NotificationProvider>
+          <ValidationErrorsProvider>
+            <TourProvider>
+              <CssBaseline />
+              <App />
+            </TourProvider>
+          </ValidationErrorsProvider>
+        </NotificationProvider>
+      </ThemeProvider>
+    </React.StrictMode>
+  );
+}
+
+// The addresses of the registries and services come from the server, so nothing is drawn before them.
+let attempt = 0;
+function start() {
+  attempt += 1;
+  loadSettings().then(
+    () => root.render(editor()),
+    // A new key each time, so a failed retry is read out again and does not look like nothing happened.
+    (error) => root.render(<SettingsFailed key={attempt} reason={error.message} onRetry={start} />),
+  );
+}
+
+start();

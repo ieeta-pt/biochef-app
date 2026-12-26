@@ -6,7 +6,6 @@ const SIGNATURE_SCHEMA = "biochef.catalog-signature.v1";
 const CATALOG_MEDIA_TYPE = "application/vnd.biochef.verified-catalog+json";
 const CATALOG_SEQUENCE_PREFIX = "biochef.catalog.sequence";
 
-export const DEFAULT_CATALOG_PACKAGE = "biochef-plugins-index";
 export const DEFAULT_CATALOG_PUBLIC_JWK = JSON.stringify({
   alg: "ES256",
   crv: "P-256",
@@ -56,14 +55,6 @@ function normaliseRegistry(value: string | undefined): string {
     .toLowerCase();
 }
 
-function expectedRegistryNamespace(registryUrl: string | undefined, repoOwner: string | undefined): string {
-  const registry = normaliseRegistry(registryUrl);
-  if (registry.includes("ghcr.io")) {
-    return `${registry}/${String(repoOwner || "").toLowerCase()}`;
-  }
-  return registry;
-}
-
 function requireCatalog(condition: unknown, message: string): asserts condition {
   if (!condition) {
     throw new Error(message);
@@ -85,8 +76,7 @@ export async function verifySignedCatalog(
   catalogBytes: ArrayBuffer,
   signatureDocument: Partial<CatalogSignature> | undefined,
   publicJwkJson: string | undefined,
-  expectedRegistryUrl: string | undefined,
-  repoOwner: string | undefined,
+  expectedRegistryUrl: string,
 ): Promise<VerifiedCatalog> {
   requireCatalog(signatureDocument?.schema === SIGNATURE_SCHEMA, "Catalog signature schema is invalid");
   requireCatalog(signatureDocument.alg === "ES256", "Catalog signature algorithm is not supported");
@@ -111,19 +101,18 @@ export async function verifySignedCatalog(
 
   const catalogText = new TextDecoder("utf-8").decode(catalogBytes);
   const catalog = JSON.parse(catalogText);
-  validateCatalog(catalog, expectedRegistryUrl, repoOwner);
+  validateCatalog(catalog, expectedRegistryUrl);
   return catalog;
 }
 
 export function validateCatalog(
   catalog: Partial<VerifiedCatalog> | undefined,
-  expectedRegistryUrl: string | undefined,
-  repoOwner: string | undefined,
+  expectedRegistryUrl: string,
 ): asserts catalog is VerifiedCatalog {
   requireCatalog(catalog?.schema === CATALOG_SCHEMA, "Catalog schema is not supported");
   requireCatalog(catalog.channel, "Catalog channel is missing");
   requireCatalog(catalog.version, "Catalog version is missing");
-  requireCatalog(normaliseRegistry(catalog.registry) === expectedRegistryNamespace(expectedRegistryUrl, repoOwner), "Catalog registry does not match configured registry");
+  requireCatalog(normaliseRegistry(catalog.registry) === normaliseRegistry(expectedRegistryUrl), "Catalog registry does not match configured registry");
   requireCatalog(catalog.packages && typeof catalog.packages === "object", "Catalog packages are missing");
   for (const entry of Object.values(catalog.packages)) {
     validateCatalogEntry(entry);

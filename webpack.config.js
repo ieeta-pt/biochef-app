@@ -5,6 +5,24 @@ const dotenv = require("dotenv");
 dotenv.config();
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 
+const production = process.env.NODE_ENV === 'production';
+
+// The same settings.json the editor's image serves, from the same variables. Without
+// REGISTRY_URL the server says nothing and public/settings.json is served.
+function settingsFromEnvironment() {
+  const env = process.env;
+  return {
+    registryUrl: env.REGISTRY_URL,
+    catalogPackage: env.BIOCHEF_CATALOG_PACKAGE,
+    siteListRegistryUrl: env.SITE_LIST_REGISTRY_URL,
+    siteListPublicKey: env.SITE_LIST_PUBLIC_KEY,
+    studiesUrl: env.STUDIES_URL,
+    coordinatorUrl: env.COORDINATOR_URL,
+    loginIssuer: env.LS_LOGIN_ISSUER,
+    loginClientId: env.BIOCHEF_EDITOR_CLIENT_ID,
+  };
+}
+
 module.exports = {
   entry: './src/index.js',
   output: {
@@ -73,13 +91,10 @@ module.exports = {
       ],
     }),
     new webpack.DefinePlugin({
-      "process.env.REGISTRY_URL": JSON.stringify(process.env.REGISTRY_URL),
-      "process.env.REPO_OWNER": JSON.stringify(process.env.REPO_OWNER),
-      "process.env.REGISTRY_USERNAME": JSON.stringify(process.env.REGISTRY_USERNAME),
-      "process.env.REGISTRY_PASSWORD": JSON.stringify(process.env.REGISTRY_PASSWORD),
-      "process.env.BIOCHEF_CATALOG_PACKAGE": JSON.stringify(process.env.BIOCHEF_CATALOG_PACKAGE),
-      "process.env.BIOCHEF_CATALOG_PUBLIC_JWK": JSON.stringify(process.env.BIOCHEF_CATALOG_PUBLIC_JWK),
-      "process.env.BIOCHEF_ALLOW_UNSIGNED_LOCAL_CATALOG": JSON.stringify(process.env.BIOCHEF_ALLOW_UNSIGNED_LOCAL_CATALOG),
+      // A production build never opens a catalogue nobody signed.
+      "process.env.BIOCHEF_ALLOW_UNSIGNED_LOCAL_CATALOG": JSON.stringify(
+        production ? undefined : process.env.BIOCHEF_ALLOW_UNSIGNED_LOCAL_CATALOG,
+      ),
     }),
   ],
   resolve: {
@@ -109,6 +124,20 @@ module.exports = {
     port: 8082,            // Changed the port to 8082
     historyApiFallback: true,
     open: true,
+    setupMiddlewares: (middlewares) => {
+      if (process.env.REGISTRY_URL) {
+        middlewares.unshift({
+          name: 'settings',
+          path: '/settings.json',
+          middleware: (req, res) => {
+            res.setHeader('Content-Type', 'application/json');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(JSON.stringify(settingsFromEnvironment()));
+          },
+        });
+      }
+      return middlewares;
+    },
   },
   optimization: {
     splitChunks: {

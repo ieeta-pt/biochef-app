@@ -1,7 +1,7 @@
 import logger from "../../utils/logger";
 import { verifySha256Digest } from "./artifactIntegrity";
+import { settings } from "../settings";
 import {
-  DEFAULT_CATALOG_PACKAGE,
   DEFAULT_CATALOG_PUBLIC_JWK,
   validateCatalogEntry,
   verifySignedCatalog,
@@ -18,15 +18,15 @@ import {
 import type { Tool, ToolBundle, ToolInput, ToolOutput, ToolParameter } from "./types";
 
 const toolMap = new Map<string, Tool>();
+// Read when it is used, because the settings come from the server after the code loads.
 export const registry: Registry = {
-  url: process.env.REGISTRY_URL,
-  owner: process.env.REPO_OWNER,
-  username: process.env.REGISTRY_USERNAME,
-  password: process.env.REGISTRY_PASSWORD,
+  get url() {
+    return settings().registryUrl;
+  },
 };
-const CATALOG_PACKAGE = process.env.BIOCHEF_CATALOG_PACKAGE || DEFAULT_CATALOG_PACKAGE;
-const CATALOG_PUBLIC_JWK = process.env.BIOCHEF_CATALOG_PUBLIC_JWK || DEFAULT_CATALOG_PUBLIC_JWK;
-const ALLOW_UNSIGNED_LOCAL_CATALOG =
+const catalogPackage = () => settings().catalogPackage;
+// Only a development build can open a catalogue nobody signed, whatever the settings say.
+const allowUnsignedLocalCatalog = () =>
   process.env.NODE_ENV === "development" &&
   process.env.BIOCHEF_ALLOW_UNSIGNED_LOCAL_CATALOG === "true";
 
@@ -70,8 +70,7 @@ export function getToolsByCategory(): Record<string, Tool[]> {
   return categorizedTools;
 }
 
-function isLoopbackRegistry(registryUrl: string | undefined): boolean {
-  if (!registryUrl) return false;
+function isLoopbackRegistry(registryUrl: string): boolean {
   try {
     const hostname = new URL(registryUrl).hostname;
     return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
@@ -84,7 +83,7 @@ function requireLocalDevelopmentConfiguration(): void {
   if (!isLoopbackRegistry(registry.url)) {
     throw new Error("Unsigned development catalogs require a loopback registry");
   }
-  if (CATALOG_PACKAGE !== "biochef-dev-plugins-index") {
+  if (catalogPackage() !== "biochef-dev-plugins-index") {
     throw new Error("Unsigned development catalogs require the dedicated development package");
   }
 }
@@ -92,7 +91,7 @@ function requireLocalDevelopmentConfiguration(): void {
 async function loadLocalToolIndex(base_url: string, authorization: string | null): Promise<boolean> {
   requireLocalDevelopmentConfiguration();
 
-  const manifest = await fetchManifest(base_url, CATALOG_PACKAGE, "index", authorization);
+  const manifest = await fetchManifest(base_url, catalogPackage(), "index", authorization);
   if (!manifest) return false;
   if (
     manifest.annotations?.["biochef.index.environment"] !== "development" ||
@@ -110,7 +109,7 @@ async function loadLocalToolIndex(base_url: string, authorization: string | null
 
   const indexJson = await fetchBlob(
     base_url,
-    CATALOG_PACKAGE,
+    catalogPackage(),
     indexLayer.digest,
     authorization,
     "application/json",
@@ -141,14 +140,14 @@ async function loadLocalToolIndex(base_url: string, authorization: string | null
 }
 
 export async function loadToolIndex(): Promise<boolean> {
-  const { authorization, base_url } = await getAuthorizationAndBaseUrl(registry, CATALOG_PACKAGE);
+  const { authorization, base_url } = await getAuthorizationAndBaseUrl(registry, catalogPackage());
   if (!base_url) return false
 
-  if (ALLOW_UNSIGNED_LOCAL_CATALOG) {
+  if (allowUnsignedLocalCatalog()) {
     return loadLocalToolIndex(base_url, authorization);
   }
 
-  const manifest = await fetchManifest(base_url, CATALOG_PACKAGE, "latest", authorization);
+  const manifest = await fetchManifest(base_url, catalogPackage(), "latest", authorization);
   if (!manifest) return false
 
   const catalogLayer = findLayer(manifest, "application/vnd.biochef.verified-catalog+json", "index.json");
@@ -158,11 +157,16 @@ export async function loadToolIndex(): Promise<boolean> {
     return false;
   }
 
-  const catalogBytes = await fetchBlobBytes(base_url, CATALOG_PACKAGE, catalogLayer.digest, authorization, "application/vnd.biochef.verified-catalog+json");
-  const signatureDocument = await fetchBlob(base_url, CATALOG_PACKAGE, signatureLayer.digest, authorization, "application/vnd.biochef.catalog-signature+json");
+  const catalogBytes = await fetchBlobBytes(base_url, catalogPackage(), catalogLayer.digest, authorization, "application/vnd.biochef.verified-catalog+json");
+  const signatureDocument = await fetchBlob(base_url, catalogPackage(), signatureLayer.digest, authorization, "application/vnd.biochef.catalog-signature+json");
   if (!catalogBytes || !signatureDocument) return false
 
-  const catalog = await verifySignedCatalog(catalogBytes, signatureDocument, CATALOG_PUBLIC_JWK, registry.url, registry.owner);
+  const catalog = await verifySignedCatalog(
+    catalogBytes,
+    signatureDocument,
+    settings().catalogPublicJwk ?? DEFAULT_CATALOG_PUBLIC_JWK,
+    registry.url,
+  );
 
   const verifiedTools: Tool[] = [];
   for (const [key, plugin] of Object.entries(catalog.packages)) {
@@ -197,7 +201,7 @@ export async function loadTool(toolName: string): Promise<boolean | undefined> {
   if (!base_url) return false;
 
   const localDevelopment =
-    ALLOW_UNSIGNED_LOCAL_CATALOG && bundleEntry.localDevelopment === true;
+    allowUnsignedLocalCatalog() && bundleEntry.localDevelopment === true;
   if (localDevelopment) {
     requireLocalDevelopmentConfiguration();
   } else {
