@@ -41,7 +41,9 @@ function when(iso: string): string {
 
 function keysLine(keys: CurrentKeys): string {
   if (keys.broughtAt) return `Brought from your copy ${when(keys.broughtAt)}, kept in this browser.`;
-  const copy = keys.copySavedAt && sameDay(keys.copySavedAt, keys.madeAt) ? ' You saved a copy that day.' : ' You didn’t save a copy, so they are only here.';
+  const today = when(keys.madeAt).startsWith('today');
+  const saved = keys.copySavedAt && sameDay(keys.copySavedAt, keys.madeAt);
+  const copy = saved ? (today ? ' You saved a copy.' : ' You saved a copy that day.') : ' You didn’t save a copy, so they are only here.';
   return `Made ${when(keys.madeAt)}, kept in this browser.${copy}`;
 }
 
@@ -140,11 +142,25 @@ function YourKeys() {
   const [keys, setKeys] = useState<CurrentKeys | null | undefined>(undefined);
   const [mode, setMode] = useState<Mode>(null);
   const [failed, setFailed] = useState('');
+  const area = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+
+  // The button pressed goes away with the part it opens, so the focus goes into that part.
+  useEffect(() => {
+    if (!moved.current) return;
+    area.current?.querySelector<HTMLElement>('[data-autofocus], input:not([type=file]), button:not([disabled])')?.focus();
+  }, [mode]);
+
+  function show(next: Mode) {
+    moved.current = true;
+    setMode(next);
+  }
 
   async function load() {
-    const [ok, current] = await Promise.all([keysSupport(), currentKeys()]);
+    // Where the browser cannot keep keys, reading them would only fail too.
+    const ok = await keysSupport();
+    setKeys(ok === 'ok' ? await currentKeys() : null);
     setSupport(ok);
-    setKeys(current);
   }
 
   useEffect(() => {
@@ -159,7 +175,7 @@ function YourKeys() {
 
   // LS Login signs a token that ties the keys to this person. The page leaves and comes back.
   function bind(note: string) {
-    setMode(null);
+    show(null);
     load().catch(() => undefined);
     bindKeys(note).catch((error: unknown) => toast({ title: message(error), kind: 'error' }));
   }
@@ -178,7 +194,7 @@ function YourKeys() {
   if (support !== 'ok') return <p className={line} role="status">{SUPPORT[support]}</p>;
 
   return (
-    <>
+    <div ref={area} className="contents">
       {keys ? (
         <>
           <p className={line}>{keysLine(keys)}</p>
@@ -190,7 +206,9 @@ function YourKeys() {
           {!keys.bindingToken && mode === null && (
             <div className={`${warn} mt-0 mb-3`}>
               <span>LS Login hasn’t tied these keys to you yet, so the nodes can’t trust them.</span>
-              <Button onClick={() => bind('Your keys are tied to you')}>Tie them to me</Button>
+              <div>
+                <Button onClick={() => bind('Your keys are tied to you')}>Tie them to me</Button>
+              </div>
             </div>
           )}
         </>
@@ -201,13 +219,13 @@ function YourKeys() {
       {mode === null && (
         <>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setMode('bring')}>Bring my keys from a copy</Button>
+            <Button onClick={() => show('bring')}>Bring my keys from a copy</Button>
           </div>
           {keys && (
             <div className={warn}>
               <span>New keys don’t open the results you already got, and each study you are in needs a new version.</span>
               <div>
-                <Button variant="danger" onClick={() => setMode('warn')}>
+                <Button variant="danger" onClick={() => show('warn')}>
                   Make new keys
                 </Button>
               </div>
@@ -216,10 +234,10 @@ function YourKeys() {
         </>
       )}
 
-      {mode === 'bring' && <Bring hasKeys={Boolean(keys)} onCancel={() => setMode(null)} onBrought={() => bind('Keys brought')} />}
+      {mode === 'bring' && <Bring hasKeys={Boolean(keys)} onCancel={() => show(null)} onBrought={() => bind('Keys brought')} />}
 
       {mode === 'warn' && (
-        <div className={warn} role="group" aria-labelledby="new-heading">
+        <div className={`${warn} outline-0`} role="group" aria-labelledby="new-heading" tabIndex={-1} data-autofocus>
           <span id="new-heading">
             <b className="font-semibold">Make new keys?</b> New keys can’t open what was sent to the old ones.
           </span>
@@ -229,11 +247,11 @@ function YourKeys() {
           </ul>
           <span>If you have the copy of your keys, bring them from it instead.</span>
           <div className="flex flex-wrap gap-2">
-            <Button variant="danger" onClick={() => setMode('make')}>
+            <Button variant="danger" onClick={() => show('make')}>
               Make new keys
             </Button>
-            <Button onClick={() => setMode('bring')}>Bring my keys</Button>
-            <Button onClick={() => setMode(null)}>Cancel</Button>
+            <Button onClick={() => show('bring')}>Bring my keys</Button>
+            <Button onClick={() => show(null)}>Cancel</Button>
           </div>
         </div>
       )}
@@ -242,11 +260,11 @@ function YourKeys() {
         <KeysChoice
           make={make}
           passwordProblem={passwordProblem}
-          onCancel={() => setMode(null)}
+          onCancel={() => show(null)}
           onDone={(copy) => bind(copy ? `New keys made, and ${copy.name} saved` : 'New keys made, without a copy')}
         />
       )}
-    </>
+    </div>
   );
 }
 

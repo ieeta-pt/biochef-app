@@ -17,7 +17,11 @@ const svc = vi.hoisted(() => ({
 
 vi.mock('../../services/keys', () => ({
   keysSupport: async () => svc.support,
-  currentKeys: async () => svc.keys,
+  // Where the browser cannot keep keys, reading them fails as well.
+  currentKeys: async () => {
+    if (svc.support !== 'ok') throw new Error('The browser did not answer.');
+    return svc.keys;
+  },
   restoreKeys: (file: Blob, password: string) => svc.restore(file, password),
   createKeys: (o: { copyPassword?: string }) => svc.create(o),
   bindKeys: (note: string) => svc.bind(note),
@@ -124,6 +128,23 @@ describe('the account page', () => {
     await act(async () => undefined);
     expect(svc.restore).toHaveBeenLastCalledWith(file, 'wrong');
     expect(svc.bind).toHaveBeenCalledWith('Keys brought');
+  });
+
+  it('moves the focus into each part it opens, and back when it closes', async () => {
+    svc.keys = KEYS;
+    await open();
+    click('Bring my keys from a copy');
+    await act(async () => undefined);
+    expect(document.activeElement?.textContent).toBe('Choose the file');
+    click('Cancel');
+    await act(async () => undefined);
+    expect(document.activeElement?.textContent).toBe('Bring my keys from a copy');
+    click('Make new keys');
+    await act(async () => undefined);
+    expect(document.activeElement?.getAttribute('aria-labelledby')).toBe('new-heading');
+    click('Make new keys');
+    await act(async () => undefined);
+    expect(document.activeElement).toBe(screen.getByLabelText('A password for the copy, with 12 characters or more'));
   });
 
   it('warns before new keys, then asks about the copy, saves it and ties the keys', async () => {
