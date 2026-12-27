@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { invocationsOf } from './invocations';
+import { hasValue, lacksOf, leftOut, NEEDED, NUMBER, reconcileParameters, setParameter, shownParameters, startingValues, WHOLE_NUMBER, workflowLacks } from './parameters';
+import type { Canvas, Rules, ToolNode, ToolParameter, ToolShape } from './types';
+
+const parameters: ToolParameter[] = [
+  { name: 'threads', type: 'integer', flag: '-t' },
+  { name: 'pattern', type: 'string', required: true },
+  { name: 'rate', type: 'float', flag: '-r' },
+  { name: 'quiet', type: 'flag', flag: '-q' },
+];
+const grep: ToolShape = { io: { inputs: [{ name: 'in', types: ['TEXT'] }], outputs: [{ name: 'out', types: ['TEXT'] }] }, parameters };
+// As dwgsim.simulate.single: a hidden required parameter whose default is 0.
+const dwgsim: ToolShape = {
+  io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [{ name: 'out', types: ['FASTQ'] }] },
+  parameters: [{ name: 'seed', type: 'integer', flag: '-z', required: true, hidden: true, default: 0 }, { name: 'reads', type: 'integer', flag: '-N' }],
+};
+const filter: ToolShape = { parameters: [{ name: 'expression', type: 'string', required: true, default: 'QUAL>20' }, { name: 'soft', type: 'flag', flag: '-s' }] };
+const tools: Record<string, ToolShape> = { grep, dwgsim, 'Filter (BCFtools)': filter };
+const rules: Rules = { toolOf: (name) => tools[name], detectTypes: () => ['TEXT', 'FASTA'], isBinaryType: () => false };
+
+const set = (value: unknown) => ({ enabled: true, value });
+
+describe('what a step lacks', () => {
+  it('sees a changed value, and a turned off one', () => {
+    expect(lacksOf(grep, { pattern: set('ACGT') })).toEqual([]);
+    let values = setParameter({ pattern: set('ACGT') }, parameters[1], '');
+    expect(values.pattern).toEqual({ enabled: false, value: '' });
+    expect(lacksOf(grep, values)).toEqual([{ parameter: 'pattern', text: NEEDED }]);
+    values = setParameter(values, parameters[3], true);
+    expect(values.quiet).toEqual({ enabled: true, value: true });
+  });
+
+  it('says Needed for an empty required parameter, and for one with only spaces', () => {
+    expect(lacksOf(grep, {})).toEqual([{ parameter: 'pattern', text: NEEDED }]);
+    expect(lacksOf(grep, { pattern: set('  ') })).toEqual([{ parameter: 'pattern', text: NEEDED }]);
+  });
+
+  it('takes 0 as a value of a required parameter', () => {
+    expect(hasValue(0)).toBe(true);
+    expect(lacksOf(dwgsim, { seed: set(0) })).toEqual([]);
+  });
+
+  it('refuses an integer with letters, and takes 1e-5 as a number', () => {
+    expect(lacksOf(grep, { pattern: set('a'), threads: set('4x') })).toEqual([{ parameter: 'threads', text: WHOLE_NUMBER }]);
+    expect(lacksOf(grep, { pattern: set('a'), rate: set('1e-5') })).toEqual([]);
+    expect(lacksOf(grep, { pattern: set('a'), rate: set('.5') })).toEqual([]);
+    expect(lacksOf(grep, { pattern: set('a'), rate: set('1e') })).toEqual([{ parameter: 'rate', text: NUMBER }]);
+  });
+
+  it('shows the parameters with values first, then the required ones, and never the hidden ones', () => {
+    expect(shownParameters(grep, { rate: set('2') }).map((parameter) => parameter.name)).toEqual(['rate', 'pattern', 'threads', 'quiet']);
+    expect(shownParameters(dwgsim, {}).map((parameter) => parameter.name)).toEqual(['reads']);
+  });
+
+  it('lets dwgsim run as soon as it is added', () => {
+    const step: ToolNode = { id: 'd', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'dwgsim', paramValues: startingValues(dwgsim) } };
+    const canvas: Canvas = { nodes: [{ id: 'i', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', outputs: { out: { kind: 'text', data: '>a\nACGT' } } } }, step], edges: [{ source: 'i', sourceHandle: 'out', target: 'd', targetHandle: 'in' }] };
+    expect(workflowLacks(canvas, ['i', 'd'], rules)).toEqual([]);
+    const result = invocationsOf(canvas, ['i', 'd'], rules);
+    expect('invocations' in result && result.invocations[0].toolArguments).toEqual(['-z', 0]);
+  });
+
+  it('says why a workflow cannot run: a data block with no file, and a value missing', () => {
+    const canvas: Canvas = {
+      nodes: [
+        { id: 'i', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input' } },
+        { id: 'g', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'grep', paramValues: {} } },
+      ],
+      edges: [{ source: 'i', sourceHandle: 'out', target: 'g', targetHandle: 'in' }],
+    };
+    expect(workflowLacks(canvas, ['i', 'g'], rules)).toEqual(['Input needs a file', 'grep needs a value for pattern']);
+    expect(invocationsOf(canvas, ['i', 'g'], rules)).toEqual({ reason: 'grep needs a value for pattern.' });
+    const filled = { ...canvas, nodes: [canvas.nodes[0], { ...canvas.nodes[1], data: { label: 'grep', paramValues: { pattern: set('a') } } } as ToolNode] };
+    expect(invocationsOf(filled, ['i', 'g'], rules)).toEqual({ reason: 'Input needs a file.' });
+  });
+});
+
+describe('the values of a saved step', () => {
+  const saved = (paramValues: ToolNode['data']['paramValues']): Canvas => ({ nodes: [{ id: 'f', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Filter (BCFtools)', paramValues } }], edges: [] });
+
+  it('take the recipe default for a required parameter the file does not name', () => {
+    const { canvas, notices } = reconcileParameters(saved({}), rules);
+    expect((canvas.nodes[0] as ToolNode).data.paramValues).toEqual({ expression: { enabled: true, value: 'QUAL>20' } });
+    expect(notices).toEqual([]);
+  });
+
+  it('leave out a value for a parameter the recipe no longer has, and say so', () => {
+    const { canvas, notices } = reconcileParameters(saved({ expression: set('DP>3'), min_quality: set('30'), old_off: { enabled: false, value: '1' } }), rules);
+    expect((canvas.nodes[0] as ToolNode).data.paramValues).toEqual({ expression: set('DP>3') });
+    expect(notices).toEqual([{ severity: 'warning', text: leftOut('Filter (BCFtools)', 'min_quality') }]);
+    expect(notices[0].text).toBe('Filter (BCFtools) does not have "min_quality" now, so its value was left out.');
+  });
+});

@@ -154,7 +154,7 @@ function Builder({ toolToAdd, onToolAdded, nodeTypes, edgeTypes, panel, tools }:
     showNotices(result.notices);
   };
 
-  const exportWorkflow = (withData: boolean) => download('workflow.json', toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names }, { withData }));
+  const exportWorkflow = (withData: boolean) => download('workflow.json', toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names }, { withData, rules: workflowRules }));
   const askOrExport = () => (hasInputData(asCanvas(nodes, edges)) ? setExporting(true) : exportWorkflow(false));
 
   const title = titleOf(asCanvas(nodes, edges), names);

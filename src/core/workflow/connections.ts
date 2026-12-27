@@ -22,7 +22,10 @@ export function eitherOf(types: string[]): string {
 
 // Every type a block gives, from one of its outputs or from all of them.
 export function typesGiven(node: CanvasNode, rules: Pick<Rules, 'toolOf' | 'detectTypes'>, handle?: string | null): string[] {
-  if (node.type === 'inputWorkflowNode') return rules.detectTypes(node.data.outputs?.out);
+  if (node.type === 'inputWorkflowNode') {
+    const types = rules.detectTypes(node.data.outputs?.out);
+    return node.data.readAs && types.includes(node.data.readAs) ? [node.data.readAs] : types;
+  }
   if (node.type !== 'workflowNode') return [];
   const outputs = rules.toolOf(node.data.label)?.io?.outputs ?? [];
   const chosen = handle == null ? outputs : outputs.filter((output) => output.name === handle);
@@ -146,4 +149,54 @@ export function typeOnEdge(source: CanvasNode, sourceHandle: string | null | und
   if (target.type !== 'workflowNode') return gives[0];
   const takes = rules.toolOf(target.data.label)?.io?.inputs?.find((port) => port.name === targetHandle)?.types ?? [];
   return gives.find((type) => typesFit([type], takes, rules)) ?? gives[0];
+}
+
+export interface Source {
+  node: string;
+  handle: string;
+  label: string;
+}
+
+// The steps that come after a block, so that none of them can feed it.
+function after(canvas: Canvas, id: string): Set<string> {
+  const found = new Set<string>([id]);
+  const queue = [id];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const edge of canvas.edges) {
+      if (edge.source === current && !found.has(edge.target)) {
+        found.add(edge.target);
+        queue.push(edge.target);
+      }
+    }
+  }
+  return found;
+}
+
+// What an input of a step can come from: each output on the canvas that fits it, from a block
+// that does not come after the step.
+export function sourcesFor(canvas: Canvas, step: string, input: string, rules: Rules): Source[] {
+  const target = canvas.nodes.find((node) => node.id === step);
+  if (!target) return [];
+  const later = after(canvas, step);
+  const sources: Source[] = [];
+  for (const node of canvas.nodes) {
+    if (later.has(node.id)) continue;
+    if (node.type === 'inputWorkflowNode') {
+      if (connectionFits(node, 'out', target, input, rules)) sources.push({ node: node.id, handle: 'out', label: node.data.fileName ? `${node.data.label}, ${node.data.fileName}` : node.data.label });
+    } else if (node.type === 'workflowNode') {
+      const outputs = rules.toolOf(node.data.label)?.io?.outputs ?? [];
+      for (const output of outputs) {
+        if (connectionFits(node, output.name, target, input, rules)) sources.push({ node: node.id, handle: output.name, label: outputs.length > 1 ? `${node.data.label}, ${output.name}` : node.data.label });
+      }
+    }
+  }
+  return sources;
+}
+
+// The edges with one input of a step fed by another output, or by nothing.
+export function connectInput(edges: CanvasEdge[], step: string, input: string, source: { node: string; handle: string } | null): CanvasEdge[] {
+  const kept = edges.filter((edge) => !(edge.target === step && edge.targetHandle === input));
+  if (!source) return kept;
+  return [...kept, { id: `xy-edge__${source.node}${source.handle}-${step}${input}`, type: 'workflowEdge', source: source.node, sourceHandle: source.handle, target: step, targetHandle: input }];
 }

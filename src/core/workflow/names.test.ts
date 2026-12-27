@@ -3,12 +3,14 @@ import { fromFile, toFile } from './file';
 import { FIRST_NAME, rename, settleNames, titleOf, type Names } from './names';
 import type { Canvas, CanvasEdge, CanvasNode } from './types';
 
+const NO_TOOLS = { toolOf: () => undefined };
+
 const block = (id: string, y: number, x = 0): CanvasNode => ({ id, type: 'workflowNode', position: { x, y }, data: { label: id } });
 const edge = (source: string, target: string): CanvasEdge => ({ id: `${source}-${target}`, source, sourceHandle: 'out', target, targetHandle: 'in' });
 
 // What the page reads after a reload: the canvas and its names through a file.
 function reloaded(canvas: Canvas, names: Names): Names {
-  const read = fromFile(toFile({ ...canvas, names }, { withData: false }));
+  const read = fromFile(toFile({ ...canvas, names }, { withData: false, rules: NO_TOOLS }));
   if ('error' in read) throw new Error(read.error);
   return read.canvas.names ?? {};
 }

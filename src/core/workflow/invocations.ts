@@ -1,4 +1,5 @@
 import { workflowFits } from './connections';
+import { lacksOf, needsFile } from './parameters';
 import type { Canvas, Rules } from './types';
 
 export interface ToolInvocationInput {
@@ -31,15 +32,16 @@ export function invocationsOf(canvas: Canvas, members: string[], rules: Rules): 
     const node = nodeOf(id);
     if (!node) throw new Error('invalid node when trying to run workflow');
     if (node.type !== 'workflowNode') continue;
-    if (node.data.canRun === false) return { reason: `Cannot run workflow because node "${node.data.label}" is not valid` };
-
     const tool = rules.toolOf(node.data.label);
     if (!tool) return { reason: `Cannot run workflow because tool "${node.data.label}" is not loaded` };
+    const lack = lacksOf(tool, node.data.paramValues)[0];
+    if (lack) return { reason: `${node.data.label} needs a value for ${lack.parameter}.` };
 
     const inputs: Record<string, ToolInvocationInput> = {};
     for (const edge of canvas.edges) {
       if (edge.target !== id) continue;
       const source = nodeOf(edge.source)!;
+      if (needsFile(source)) return { reason: `${source.data.label} needs a file.` };
       inputs[String(edge.targetHandle)] = source.type === 'inputWorkflowNode'
         ? { mode: 'text', value: source.data.outputs?.out }
         : { mode: 'output', value: [edge.source, edge.sourceHandle] };

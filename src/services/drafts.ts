@@ -1,7 +1,9 @@
 import { fromFile, writtenNodes, type Read, type WorkflowFile } from '../core/workflow/file';
+import { withResultNodes } from '../core/workflow/results';
 import { makeBinaryDataValue, makeReferenceDataValue, makeTextDataValue, type DataValue } from '../utils/dataValue';
 import logger from '../utils/logger';
 import { getBlob, putBlob, removeUnreferencedBlobs } from './blobStore';
+import { workflowRules } from './workflowRules';
 
 const KEY = 'workflow';
 // Text up to this length stays in localStorage. Larger text goes to IndexedDB, like binary data.
@@ -34,7 +36,9 @@ const goesToIndexedDb = (value: DataValue) =>
 // Throws when the browser has no room for it.
 export function saveDraft(canvas: WorkflowFile): void {
   const kept = new Set<string>();
-  const nodes = writtenNodes(canvas.nodes, (value, node, key) => {
+  // Saved as a file is, with the results as Output blocks.
+  const written = withResultNodes(canvas, workflowRules);
+  const nodes = writtenNodes(written.nodes, (value, node, key) => {
     const data = value as DataValue | undefined;
     if (!data || (data.kind !== 'text' && data.kind !== 'binary')) return;
     if (!goesToIndexedDb(data)) return data;
@@ -45,7 +49,7 @@ export function saveDraft(canvas: WorkflowFile): void {
   });
   // Forget the values of inputs that are gone, so a deleted large input does not stay in memory.
   for (const id of stored.keys()) if (!kept.has(id)) stored.delete(id);
-  localStorage.setItem(KEY, JSON.stringify({ nodes, edges: canvas.edges, viewport: canvas.viewport, names: canvas.names }));
+  localStorage.setItem(KEY, JSON.stringify({ nodes, edges: written.edges, viewport: canvas.viewport, names: canvas.names }));
 }
 
 async function readBlob(id: string): Promise<DataValue> {

@@ -9,6 +9,8 @@ export interface ToolParameter {
   type: string;
   flag?: string;
   required?: boolean;
+  default?: number | string;
+  hidden?: boolean;
 }
 
 export interface ToolShape {
@@ -44,7 +46,8 @@ interface NodeBase {
 
 export interface InputNode extends NodeBase {
   type: 'inputWorkflowNode';
-  data: { label: string; outputs?: Record<string, unknown> };
+  // The name of the file it holds, and the type chosen for it when its content fits more than one.
+  data: { label: string; outputs?: Record<string, unknown>; fileName?: string; readAs?: string };
 }
 
 export interface OutputNode extends NodeBase {
@@ -60,7 +63,8 @@ export interface ToolNode extends NodeBase {
     repo?: string;
     version?: string;
     paramValues?: Record<string, ParameterValue>;
-    canRun?: boolean;
+    // The outputs of this step that come back, when they are not the usual ones.
+    results?: string[];
   };
 }
 
