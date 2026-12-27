@@ -1,6 +1,7 @@
 import { addEdge, applyEdgeChanges, applyNodeChanges, useReactFlow, useStoreApi } from '@xyflow/react';
 import type { Edge, EdgeChange, Node, NodeChange, Viewport, XYPosition } from '@xyflow/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { COMBINE_NAMES, type CombineKind } from '../../core/combine';
 import { resolveCollisions } from '../../core/workflow/collisions';
 import { besideWorkflows, placeBeside } from '../../core/workflow/graph';
 import { connectInput, joinWhenAdded } from '../../core/workflow/connections';
@@ -169,7 +170,11 @@ export function useWorkflow(chosen: string | null) {
     return { x: middle.x - BLOCK_WIDTH / 2, y: middle.y - BLOCK_HEIGHT / 2 };
   }, [store, screenToFlowPosition]);
 
-  const connect = useCallback((edge: CanvasEdge) => setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, previous)), []);
+  // A block that joins takes from one output only, so a new edge to it takes the place of the old.
+  const connect = useCallback((edge: CanvasEdge) => {
+    const joins = latest.current.nodes.some((node) => node.id === edge.target && node.type === 'combineNode');
+    setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, joins ? previous.filter((other) => other.target !== edge.target) : previous));
+  }, []);
 
   // A new block goes where it was dropped, or under the chosen one, or in the middle.
   // A data block is never joined to anything by itself.
@@ -288,6 +293,11 @@ export function useWorkflow(chosen: string | null) {
       return nodes.map((node) => node.id);
     },
     [centre, setViewport],
+  );
+
+  const addCombine = useCallback(
+    (kind: CombineKind) => insert({ id: newId('join', ids()), type: 'combineNode', position: { x: 0, y: 0 }, data: { label: COMBINE_NAMES[kind], kind } }, {}),
+    [insert],
   );
 
   const addData = useCallback(() => insert({ id: newId('input', ids()), type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input' } }, {}), [insert]);
@@ -418,6 +428,7 @@ export function useWorkflow(chosen: string | null) {
     addTool,
     addTry,
     addData,
+    addCombine,
     addExample,
     takeFiles,
     bring,

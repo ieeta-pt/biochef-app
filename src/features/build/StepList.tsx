@@ -1,6 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
-import type { Tool } from '../../services/registry/types';
+import type { ToolSummary } from '../../core/tools';
 import { focusRing } from '../../ui/focus';
 import { Steps } from './Steps';
 
@@ -8,10 +8,10 @@ const SHOWN = 10;
 
 interface StepListProps {
   // Ordered already: what can come after the chosen block, or the common steps.
-  tools: Tool[];
+  tools: ToolSummary[];
   // "Can come after ..." or the common steps, read above the list.
   context: string;
-  add: (tool: Tool) => void;
+  add: (tool: ToolSummary) => void;
   loading: string[];
   order: string[];
   // Over the canvas, below 1100 px, with a way back.

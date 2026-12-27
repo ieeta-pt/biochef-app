@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { groupTools, searchTools } from '../../core/tools';
-import type { Tool } from '../../services/registry/types';
+import { groupTools, searchTools, type ToolSummary } from '../../core/tools';
 import { focusRing } from '../../ui/focus';
 import { Spinner } from '../../ui/Spinner';
 import { ToolFlow } from '../../ui/ToolFlow';
@@ -10,12 +9,12 @@ export const TOOL_DRAG_TYPE = 'application/x-biochef-tool';
 const linkStyle = `m-0 block w-full cursor-pointer rounded-lg border-0 bg-transparent px-2 py-2 text-left font-sans text-[13px] leading-[18px] font-semibold text-action-dark hover:bg-hover ${focusRing}`;
 const smallStyle = 'm-0 px-2 py-1 text-xs leading-4 text-muted';
 
-interface StepsProps {
+interface StepsProps<T extends ToolSummary> {
   // Already in the order they are shown.
-  tools: Tool[];
+  tools: T[];
   query: string;
   shown: number;
-  add: (tool: Tool) => void;
+  add: (tool: T) => void;
   // The names of the tools being added.
   loading: string[];
   nothingMatches: string;
@@ -27,9 +26,9 @@ interface StepsProps {
 
 // The steps, the first few of them, and all of them by what they do. Give it a new key when the
 // list changes, so it goes back to the first view.
-export function Steps({ tools, query, shown, add, loading, nothingMatches, draggable = false, order }: StepsProps) {
+export function Steps<T extends ToolSummary>({ tools, query, shown, add, loading, nothingMatches, draggable = false, order }: StepsProps<T>) {
   const [view, setView] = useState<{ groups: boolean; group: string | null }>({ groups: false, group: null });
-  const row = (tool: Tool) => <StepRow key={tool.name} tool={tool} add={add} loading={loading.includes(tool.name)} draggable={draggable} order={order} />;
+  const row = (tool: T) => <StepRow key={tool.name} tool={tool} add={add} loading={loading.includes(tool.name)} draggable={draggable} order={order} />;
 
   if (query.trim()) {
     const found = searchTools(tools, query);
@@ -91,7 +90,7 @@ export function Steps({ tools, query, shown, add, loading, nothingMatches, dragg
   );
 }
 
-function StepRow({ tool, add, loading, draggable, order }: { tool: Tool; add: (tool: Tool) => void; loading: boolean; draggable: boolean; order: string[] }) {
+function StepRow<T extends ToolSummary>({ tool, add, loading, draggable, order }: { tool: T; add: (tool: T) => void; loading: boolean; draggable: boolean; order: string[] }) {
   return (
     <button
       type="button"

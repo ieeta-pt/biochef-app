@@ -4,15 +4,16 @@ import { ArrowLeft, Ellipsis, Plus } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import { orderTools, toolsThatFit, typesInCatalogue } from '../../core/tools';
+import { orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, toFile, type WorkflowFile } from '../../core/workflow/file';
 import { fileNameOf, titleOf } from '../../core/workflow/names';
-import { boundsOf } from '../../core/workflow/graph';
+import { boundsOf, workflows } from '../../core/workflow/graph';
+import { nodesOf } from '../../core/workflow/nodeFiles';
 import { earlierTry } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
-import type { CanvasNode } from '../../core/workflow/types';
+import type { Canvas as CanvasShape, CanvasNode } from '../../core/workflow/types';
 import { ACCEPT, chooseFile, chooseFiles, download, readFiles } from '../../services/files';
 import { openWorkflow } from '../../services/openWorkflow';
 import type { Template } from '../../core/workflow/templates';
@@ -38,6 +39,14 @@ import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
 import { asCanvas, message, showNotices, untouchedStart, useWorkflow } from './useWorkflow';
 import { useRun } from './useRun';
+import { JOIN_TOOLS, joinKindOf } from './join';
+
+// How many nodes the workflow of a block runs on, from the files of its data blocks.
+function nodeCount(canvas: CanvasShape, id: string): number {
+  const members = workflows(canvas).find((ids) => ids.includes(id)) ?? [id];
+  const nodes = nodesOf(canvas, members);
+  return 'count' in nodes ? nodes.count : 0;
+}
 
 // The two widths where the sides of the editor go over the canvas. Below the phone width they
 // take the whole screen.
@@ -301,9 +310,20 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const order = useMemo(() => typesInCatalogue(tools), [tools]);
   const context = chosenNode && given.length ? `Can come after ${chosenNode.data.label}, they take ${given[0]}` : COMMON_STEPS;
 
-  const add = (tool: Tool) => {
+  // The blocks that join what the nodes sent come first when the chosen step runs in several, and
+  // after the others when nothing is chosen. They take from a step only.
+  const chosenType = chosenNode?.type;
+  const runsOnNodes = chosenNode?.type === 'workflowNode' && workflow.testWith === 'files' && nodeCount(asCanvas(nodes, edges), chosenNode.id) > 1;
+  const listedSteps = useMemo(
+    () => (runsOnNodes ? [...JOIN_TOOLS, ...steps] : !chosenType || chosenType === 'workflowNode' ? [...steps, ...JOIN_TOOLS] : steps),
+    [runsOnNodes, steps, chosenType],
+  );
+
+  const add = (tool: ToolSummary) => {
     const after = chosen;
-    Promise.resolve(addTool(tool.name)).then(() => bringIntoView(null, after));
+    const kind = joinKindOf(tool);
+    const added = kind ? Promise.resolve(workflow.addCombine(kind)) : Promise.resolve(addTool(tool.name));
+    added.then(() => bringIntoView(null, after));
     if (listOpen) closeList();
   };
 
@@ -488,7 +508,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
             onKeyDown={(event) => (phone || !withLeft) && event.key === 'Escape' && closeList()}
             className={`box-border flex w-[280px] shrink-0 flex-col border-0 border-r border-solid border-line bg-white ${phone ? 'fixed inset-0 z-30 w-full border-r-0' : withLeft ? '' : 'absolute inset-y-0 left-0 z-[14] shadow-[6px_0_24px_rgba(23,28,27,.14)]'}`}
           >
-            <StepList tools={steps} context={context} add={add} loading={workflow.loading} order={[...given, ...order]} onClose={withLeft && !phone ? undefined : closeList} />
+            <StepList tools={listedSteps} context={context} add={add} loading={workflow.loading} order={[...given, ...order]} onClose={withLeft && !phone ? undefined : closeList} />
           </aside>
         )}
 
