@@ -1,0 +1,103 @@
+import { Handle, Position } from '@xyflow/react';
+import type { EdgeTypes, NodeProps, NodeTypes } from '@xyflow/react';
+import { AlertTriangle, Check, CircleAlert, FileQuestion, Loader } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { blockWidth } from '../../core/workflow/blockWidth';
+import { lacksOf, needsFile } from '../../core/workflow/parameters';
+import type { StepRun } from '../../core/workflow/run';
+import type { CanvasNode, InputNode, ToolNode } from '../../core/workflow/types';
+import { workflowRules } from '../../services/workflowRules';
+import { WorkflowEdge } from './Edge';
+
+export type BlockState = 'Needs a file' | 'Needs a value' | 'Running' | 'Done' | 'Failed';
+
+type Shown = { isRunning?: boolean; run?: StepRun };
+
+// What a block says of itself, in words, so that it reads without its colour.
+export function stateOf(node: CanvasNode): BlockState | null {
+  if (needsFile(node)) return 'Needs a file';
+  if (node.type !== 'workflowNode') return null;
+  const shown = node.data as ToolNode['data'] & Shown;
+  if (shown.isRunning) return 'Running';
+  if (shown.run) return shown.run.failed ? 'Failed' : 'Done';
+  if (lacksOf(workflowRules.toolOf(node.data.label), node.data.paramValues).length > 0) return 'Needs a value';
+  return null;
+}
+
+const STATE_LOOK: Record<BlockState, { className: string; icon: ReactNode }> = {
+  'Needs a file': { className: 'bg-warn-bg text-warn', icon: <FileQuestion aria-hidden="true" size={11} /> },
+  'Needs a value': { className: 'bg-warn-bg text-warn', icon: <AlertTriangle aria-hidden="true" size={11} /> },
+  Running: { className: 'bg-tint text-deep', icon: <Loader aria-hidden="true" size={11} className="animate-spin" /> },
+  Done: { className: 'bg-ok-bg text-ok', icon: <Check aria-hidden="true" size={11} strokeWidth={3} /> },
+  Failed: { className: 'bg-bad-bg text-bad', icon: <CircleAlert aria-hidden="true" size={11} /> },
+};
+
+function State({ state }: { state: BlockState }) {
+  const { className, icon } = STATE_LOOK[state];
+  return (
+    <span className={`absolute -top-2.5 right-2 inline-flex h-[18px] items-center gap-1 rounded-[9px] px-1.5 text-[10px] leading-[18px] font-semibold whitespace-nowrap ${className}`}>
+      {icon}
+      {state}
+    </span>
+  );
+}
+
+const handleStyle = '!size-3 !border !border-solid !border-field !bg-white';
+
+// Ports sit at even intervals along an edge, with their names when there is more than one.
+function Ports({ type, names }: { type: 'source' | 'target'; names: string[] }) {
+  const position = type === 'source' ? Position.Bottom : Position.Top;
+  return names.map((name, index) => {
+    const left = `${((index + 1) / (names.length + 1)) * 100}%`;
+    return (
+      <span key={name}>
+        <Handle id={name} type={type} position={position} className={handleStyle} style={{ left }} />
+        {names.length > 1 && (
+          <span aria-hidden="true" className={`pointer-events-none absolute -translate-x-1/2 text-[8px] leading-[10px] text-muted ${type === 'source' ? 'bottom-1' : 'top-1'}`} style={{ left }}>
+            {name}
+          </span>
+        )}
+      </span>
+    );
+  });
+}
+
+function Box({ width, selected, state, name, sub, children }: { width: number; selected: boolean; state: BlockState | null; name: string; sub: string; children: ReactNode }) {
+  return (
+    <div
+      className={`relative box-border rounded-[10px] border border-solid bg-white px-3 py-3 text-center font-sans ${selected ? 'border-action shadow-[0_0_0_3px_rgba(0,150,136,.18)]' : 'border-line'}`}
+      style={{ width }}
+    >
+      {state && <State state={state} />}
+      <div className="truncate text-[13px] leading-[18px] font-semibold text-ink">{name}</div>
+      {sub && <div className="truncate text-[11px] leading-4 text-muted">{sub}</div>}
+      {children}
+    </div>
+  );
+}
+
+export function DataBlock({ data, selected }: NodeProps) {
+  const node = { type: 'inputWorkflowNode', data } as unknown as InputNode;
+  const sub = node.data.fileName ?? (needsFile(node) ? '' : 'Typed here');
+  return (
+    <Box width={blockWidth([], [])} selected={selected} state={stateOf(node)} name={node.data.label} sub={sub}>
+      <Ports type="source" names={['out']} />
+    </Box>
+  );
+}
+
+export function StepBlock({ data, selected }: NodeProps) {
+  const node = { type: 'workflowNode', data } as unknown as ToolNode;
+  const tool = workflowRules.toolOf(node.data.label);
+  const inputs = tool?.io?.inputs ?? [];
+  const outputs = tool?.io?.outputs ?? [];
+  return (
+    <Box width={blockWidth(inputs, outputs)} selected={selected} state={stateOf(node)} name={node.data.label} sub={node.data.version ?? ''}>
+      <Ports type="target" names={inputs.map((port) => port.name)} />
+      <Ports type="source" names={outputs.map((port) => port.name)} />
+    </Box>
+  );
+}
+
+export const nodeTypes: NodeTypes = { inputWorkflowNode: DataBlock, workflowNode: StepBlock };
+export const edgeTypes: EdgeTypes = { workflowEdge: WorkflowEdge };

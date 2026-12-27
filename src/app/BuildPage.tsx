@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import './reactFlow.css';
 import BuilderPage from '../features/build/BuilderPage';
-import WorkflowPanel, { edgeTypes, nodeTypes } from '../pages/WorkflowPage';
 
 // Here, so that React Flow loads with the Builder and not with the first page.
 // Its look comes after its own styles, or they would undo it.
@@ -27,13 +26,7 @@ export default function BuildPage() {
 
   return (
     <ReactFlowProvider>
-      <BuilderPage
-        toolToAdd={toolToAdd}
-        onToolAdded={onToolAdded}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        panel={(chosen) => <WorkflowPanel selectedId={chosen} />}
-      />
+      <BuilderPage toolToAdd={toolToAdd} onToolAdded={onToolAdded} />
     </ReactFlowProvider>
   );
 }

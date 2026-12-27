@@ -1,5 +1,5 @@
 import { useReactFlow } from '@xyflow/react';
-import type { EdgeTypes, NodeTypes, OnSelectionChangeFunc } from '@xyflow/react';
+import type { NodeChange, OnSelectionChangeFunc } from '@xyflow/react';
 import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -21,7 +21,9 @@ import { Problem } from '../../ui/Problem';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
 import { useWideEnough } from '../../ui/useWideEnough';
+import { edgeTypes, nodeTypes } from './Blocks';
 import { Canvas } from './Canvas';
+import { Panel } from './Panel';
 import { StepList } from './StepList';
 import { asCanvas, showNotices, useWorkflow } from './useWorkflow';
 import { useRun } from './useRun';
@@ -37,10 +39,6 @@ interface BuilderPageProps {
   // /build?tool=<id> asks for this tool on the canvas, once.
   toolToAdd: string | null;
   onToolAdded: () => void;
-  nodeTypes: NodeTypes;
-  edgeTypes: EdgeTypes;
-  // What the panel on the right shows for the chosen block.
-  panel: (chosen: string) => ReactNode;
 }
 
 function Centred({ children }: { children: ReactNode }) {
@@ -69,7 +67,7 @@ export default function BuilderPage(props: BuilderPageProps) {
   return <Builder {...props} tools={catalogue.tools} />;
 }
 
-function Builder({ toolToAdd, onToolAdded, nodeTypes, edgeTypes, panel, tools }: BuilderPageProps & { tools: Tool[] }) {
+function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: Tool[] }) {
   const withLeft = useWideEnough(NO_LEFT + 1);
   const withRight = useWideEnough(NO_RIGHT + 1);
   // Which block is chosen, apart from whether its panel is open: on a phone the panel
@@ -90,10 +88,23 @@ function Builder({ toolToAdd, onToolAdded, nodeTypes, edgeTypes, panel, tools }:
     panelButton.current?.focus();
   };
 
+  // The tab the panel shows, kept when another block is chosen.
+  const [tab, setTab] = useState('parameters');
   const workflow = useWorkflow(chosen);
-  const { nodes, edges, names, opened, openDraft, addTool, show } = workflow;
+  const { nodes, edges, names, opened, openDraft, addTool, show, onNodesChange } = workflow;
   const { getViewport } = useReactFlow();
-  const run = useRun();
+
+  // A failed step, chosen with its Output open.
+  const showStep = useCallback(
+    (id: string) => {
+      onNodesChange(nodes.map((node): NodeChange => ({ type: 'select', id: node.id, selected: node.id === id })));
+      setChosen(id);
+      setTab('output');
+      setPanelOpen(true);
+    },
+    [nodes, onNodesChange],
+  );
+  const run = useRun({ nodes, edges, update: workflow.update, showStep });
 
   useEffect(() => {
     openDraft();
@@ -279,14 +290,7 @@ function Builder({ toolToAdd, onToolAdded, nodeTypes, edgeTypes, panel, tools }:
                 </button>
               </div>
             )}
-            {chosen === null ? (
-              <section className="px-5 pt-5">
-                <h2 className="m-0 text-[17px] leading-6 font-semibold">This canvas</h2>
-                <p className="m-0 mt-1 text-sm leading-5 text-soft">Each box is a workflow. Its play button tests it here in the browser.</p>
-              </section>
-            ) : (
-              panel(chosen)
-            )}
+            <Panel nodes={nodes} edges={edges} names={names} chosen={chosen} tab={tab} setTab={setTab} workflow={workflow} />
           </aside>
         )}
       </div>
