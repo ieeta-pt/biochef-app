@@ -121,11 +121,56 @@ async function aioliReadFileHelper(CLI: Cli, fileName: string): Promise<DataValu
   return makeTextDataValue(new TextDecoder('utf-8').decode(buffer));
 }
 
+// A run stopped by the person. What finished before it stays.
+export class Stopped extends Error {
+  constructor() {
+    super('Stopped');
+    this.name = 'Stopped';
+  }
+}
+
+// Stopping has to end the tool at once. CLI.close() cannot: the worker reads that request only
+// when the tool returns. Worker.terminate() can, and aioli does not give out its worker. The
+// constructor of Aioli creates the worker before it returns, so for that moment Worker is a class
+// that keeps what it creates, and the real one is put back in finally.
+function startAioli(tools: unknown[], config: Record<string, unknown>): { cli: Promise<Cli>; worker: Worker | undefined } {
+  const Real = globalThis.Worker;
+  let worker: Worker | undefined;
+  globalThis.Worker = class extends Real {
+    constructor(url: string | URL, options?: WorkerOptions) {
+      super(url, options);
+      worker = this;
+    }
+  };
+  try {
+    const cli = new Aioli(tools, config) as Promise<Cli>;
+    return { cli, worker };
+  } finally {
+    globalThis.Worker = Real;
+  }
+}
+
+// The work, or Stopped as soon as the signal aborts.
+function untilStopped<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  if (signal.aborted) return Promise.reject(new Stopped());
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new Stopped());
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
 const asBlobOrText = (value: DataValue): string | Blob => (value.kind === 'binary' ? new Blob([value.data as Uint8Array<ArrayBuffer>]) : value.data);
 
 // Runs the invocations in their order. An input in "text" mode holds a DataValue, and one in
-// "output" mode the id of an earlier invocation and the name of its output.
-export async function runTools(toolInvocations: ToolInvocation[], onToolFinished: ToolFinished = () => {}): Promise<{ outputs: Outputs; errors: Messages }> {
+// "output" mode the id of an earlier invocation and the name of its output. When the signal
+// aborts, the tool that runs ends at once and runTools throws Stopped.
+export async function runTools(
+  toolInvocations: ToolInvocation[],
+  onToolFinished: ToolFinished = () => {},
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<{ outputs: Outputs; errors: Messages }> {
   logger.log('[runMultipleTools] Running invocations', toolInvocations);
 
   const outputs: Outputs = {};
@@ -142,6 +187,7 @@ export async function runTools(toolInvocations: ToolInvocation[], onToolFinished
   const toolBlobs: Record<string, { scriptUrl: string; runtimeFiles: Record<string, string> }> = {};
 
   for (const invocation of toolInvocations) {
+    if (signal?.aborted) throw new Stopped();
     // Running on the "" a failed step left behind buries the real failure under
     // the errors of the steps after it.
     const failedSource = Object.values(invocation.inputs).find(({ mode, value }) => mode === 'output' && failed.has((value as string[])[0]));
@@ -153,12 +199,16 @@ export async function runTools(toolInvocations: ToolInvocation[], onToolFinished
       continue;
     }
 
-    toolBlobs[invocation.toolName] ??= await getToolBlobs(invocation.toolName);
+    toolBlobs[invocation.toolName] ??= await untilStopped(getToolBlobs(invocation.toolName), signal);
     const { scriptUrl, runtimeFiles } = toolBlobs[invocation.toolName];
-    const CLI = (await new Aioli(
-      [{ tool: invocation.toolName, scriptUrl, runtimeFiles, loading: 'lazy' }],
-      { printInterleaved: false, debug: false },
-    )) as Cli;
+    const started = startAioli([{ tool: invocation.toolName, scriptUrl, runtimeFiles, loading: 'lazy' }], { printInterleaved: false, debug: false });
+    const end = () => started.worker?.terminate();
+    signal?.addEventListener('abort', end, { once: true });
+    const CLI = await untilStopped(started.cli, signal).catch((error: unknown) => {
+      signal?.removeEventListener('abort', end);
+      end();
+      throw error;
+    });
 
     try {
       // 1. Prepare the inputs
@@ -186,7 +236,7 @@ export async function runTools(toolInvocations: ToolInvocation[], onToolFinished
           const given = value as DataValue;
           if (isMountedInput) {
             inputFileName = resolveInputFileName(invocation.uniqueId, inputDefinition);
-            await CLI.mount({ name: inputFileName, data: asBlobOrText(given) });
+            await untilStopped(CLI.mount({ name: inputFileName, data: asBlobOrText(given) }), signal);
           } else if (inputDefinition.mode === 'stdin') {
             stdinValue = given.data as string;
           }
@@ -198,7 +248,7 @@ export async function runTools(toolInvocations: ToolInvocation[], onToolFinished
           const sourceValue = outputs[source]?.[sourceOutput] ?? makeTextDataValue('');
 
           if (isMountedInput) {
-            await CLI.mount({ name: inputFileName, data: asBlobOrText(sourceValue) });
+            await untilStopped(CLI.mount({ name: inputFileName, data: asBlobOrText(sourceValue) }), signal);
           } else if (inputDefinition.mode === 'stdin') {
             stdinValue = sourceValue.data as string;
           }
@@ -232,7 +282,7 @@ export async function runTools(toolInvocations: ToolInvocation[], onToolFinished
       args = [...args, ...lastArgs];
 
       // 2. Run the tool
-      const { stdout, stderr } = await CLI.exec(invocation.toolName, args);
+      const { stdout, stderr } = await untilStopped(CLI.exec(invocation.toolName, args), signal);
       errors[invocation.uniqueId] = [stderr];
 
       logger.log('[runMultipleTools]', invocation.toolName, { args, stdout, stderr });
@@ -246,7 +296,7 @@ export async function runTools(toolInvocations: ToolInvocation[], onToolFinished
         } else if (outputDefinition.mode === 'file') {
           const fileToRead = outputDefinition.filename ?? `${invocation.uniqueId}-${outputDefinition.name}.txt`;
 
-          result = await aioliReadFileHelper(CLI, fileToRead);
+          result = await untilStopped(aioliReadFileHelper(CLI, fileToRead), signal);
           if (!result) {
             result = makeTextDataValue('');
             errors[invocation.uniqueId].push(`Output "${outputDefinition.name}" did not produce the expected file "${fileToRead}"`);
@@ -257,11 +307,16 @@ export async function runTools(toolInvocations: ToolInvocation[], onToolFinished
         outputs[invocation.uniqueId][outputDefinition.name] = result!;
       }
     } finally {
-      // The worker holds the module and its heap; nothing reads it after this.
-      try {
-        await CLI.close();
-      } catch (err) {
-        logger.warn('[runMultipleTools] Failed to close the Aioli worker', err);
+      signal?.removeEventListener('abort', end);
+      // The worker holds the module and its heap; nothing reads it after this. A stopped worker
+      // is already ended, and would never answer a request to close.
+      if (signal?.aborted) end();
+      else {
+        try {
+          await CLI.close();
+        } catch (err) {
+          logger.warn('[runMultipleTools] Failed to close the Aioli worker', err);
+        }
       }
     }
 

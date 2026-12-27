@@ -207,7 +207,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
     },
     [nodes, onNodesChange, openSide],
   );
-  const run = useRun({ nodes, edges, update: workflow.update, showStep });
+  const { run, stop, running } = useRun({ nodes, edges, update: workflow.update, showStep });
 
   useEffect(() => {
     openDraft();
@@ -507,6 +507,8 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
           onSelectionChange={onSelectionChange}
           onNodeOpen={onNodeOpen}
           run={run}
+          stop={stop}
+          running={running}
           onDropFiles={(files) => void dropFiles(files)}
           overlay={
             chooser &&

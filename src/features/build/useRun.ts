@@ -1,10 +1,10 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { Edge, Node } from '@xyflow/react';
 import { invocationsOf } from '../../core/workflow/invocations';
 import { listed } from '../../core/workflow/notices';
 import { seconds, stepRun, thrownRun, type StepRun } from '../../core/workflow/run';
 import type { CanvasNode } from '../../core/workflow/types';
-import { runTools } from '../../services/browserRuntime';
+import { runTools, Stopped } from '../../services/browserRuntime';
 import { workflowRules } from '../../services/workflowRules';
 import { toast } from '../../ui/Toasts';
 import { asCanvas } from './useWorkflow';
@@ -16,16 +16,18 @@ interface Running {
   showStep: (id: string) => void;
 }
 
-type RunTools = (invocations: unknown[], done: (id: string, outputs: Record<string, unknown>, messages: string[]) => void) => Promise<unknown>;
-const runAll = runTools as unknown as RunTools;
 
 const SEE_OUTPUT = 'Click a block and open Output to see what it gave.';
 
 // Runs one workflow here, in the browser, and says how it went: how long it took, or which step
-// failed, with a way to see it and to run again.
+// failed, with a way to see it and to run again. One workflow runs at a time, and `stop` ends it
+// at once, keeping what had finished.
 export function useRun({ nodes, edges, update, showStep }: Running) {
   const latest = useRef({ nodes, edges });
   latest.current = { nodes, edges };
+  const [running, setRunning] = useState<string[] | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const stop = useCallback(() => controller.current?.abort(), []);
 
   const run = useCallback(
     async (members: string[]) => {
@@ -35,7 +37,14 @@ export function useRun({ nodes, edges, update, showStep }: Running) {
         toast({ title: result.reason, kind: 'error' });
         return;
       }
+      if (controller.current) {
+        toast({ title: 'A workflow is running. Stop it before you test another.', kind: 'error' });
+        return;
+      }
       const { invocations } = result;
+      const aborter = new AbortController();
+      controller.current = aborter;
+      setRunning(members);
       for (const invocation of invocations) update(invocation.uniqueId, { isRunning: true, outputs: {}, run: undefined });
       const started = performance.now();
       const finished = new Set<string>();
@@ -46,12 +55,21 @@ export function useRun({ nodes, edges, update, showStep }: Running) {
         const step = invocations.findIndex((invocation) => invocation.uniqueId === id);
         if (said.failed && !failed) failed = { step: step + 1, id, name: invocations[step]?.toolName ?? id };
       };
+      let stopped = false;
       try {
-        await runAll(invocations, (id, outputs, messages) => done(id, outputs, stepRun(outputs, messages)));
+        await runTools(invocations, (id, outputs, messages) => done(id, outputs, stepRun(outputs, messages)), { signal: aborter.signal });
       } catch (error) {
-        const stopped = invocations.find((invocation) => !finished.has(invocation.uniqueId));
-        if (stopped) done(stopped.uniqueId, {}, thrownRun(error));
+        stopped = error instanceof Stopped;
+        const unfinished = invocations.find((invocation) => !finished.has(invocation.uniqueId));
+        if (unfinished && !stopped) done(unfinished.uniqueId, {}, thrownRun(error));
         for (const invocation of invocations) if (!finished.has(invocation.uniqueId)) update(invocation.uniqueId, { isRunning: false });
+      } finally {
+        controller.current = null;
+        setRunning(null);
+      }
+      if (stopped) {
+        toast({ title: 'Stopped', body: finished.size > 0 ? 'The steps that had finished keep what they gave.' : 'No step had finished.' });
+        return;
       }
       const again = () => run(members);
       const failure = failed as { step: number; id: string; name: string } | null;
@@ -72,5 +90,5 @@ export function useRun({ nodes, edges, update, showStep }: Running) {
     },
     [update, showStep],
   );
-  return run;
+  return { run, stop, running };
 }
