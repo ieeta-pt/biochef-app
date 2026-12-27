@@ -93,3 +93,8 @@
 .react-flow__handle.valid {
   background: #55dd99;
 }
+/* A block reached with Tab shows it, as every other control does. */
+.react-flow__node:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: 2px;
+}
