@@ -50,7 +50,16 @@ export function AppRoutes() {
       <Route path="/explore/tools/:id/try" element={<Screen name="Try a tool"><TryTool /></Screen>} />
       <Route path="/build" element={<Screen name="Builder"><BuildPage /></Screen>} />
       <Route path="/workflow" element={<Navigate to="/build" replace />} />
-      <Route path="/account" element={<Screen name="Account"><RequiresAccount><AccountPage /></RequiresAccount></Screen>} />
+      <Route
+        path="/account"
+        element={
+          <Screen name="Account">
+            <RequiresAccount title="Account" why="Sign in to see your profile and your keys.">
+              <AccountPage />
+            </RequiresAccount>
+          </Screen>
+        }
+      />
       <Route path="/about" element={<Screen name="About"><AboutPage /></Screen>} />
       {UiGallery && <Route path="/ui" element={<Screen name="Components"><UiGallery /></Screen>} />}
       <Route path="*" element={<Screen name="Page not found"><NotFound /></Screen>} />

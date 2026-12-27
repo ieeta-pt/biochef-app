@@ -8,8 +8,9 @@ import { NotificationProvider } from './contexts/NotificationContext';
 import { ValidationErrorsProvider } from './contexts/ValidationErrorsContext';
 import "./ui/theme.css";
 import { TourProvider } from './contexts/TourContext';
-import { finishLogin } from './services/login/login';
+import { comesFromLogin, finishLogin } from './services/login/login';
 import { loadSettings } from './services/settings';
+import { Spinner } from './ui/Spinner';
 
 const theme = createTheme({
   palette: {
@@ -54,8 +55,11 @@ function start() {
   attempt += 1;
   loadSettings().then(
     async (loaded) => {
-      // Coming back from LS Login, the address is cleaned and the login checked before anything is drawn.
-      if (loaded.studies) await finishLogin();
+      // Coming back from LS Login, the address is cleaned and the login checked before the editor is drawn.
+      if (loaded.studies && comesFromLogin()) {
+        root.render(<Spinner label="Signing you in" />);
+        await finishLogin().catch((error) => console.warn(error));
+      }
       root.render(editor());
     },
     // A new key each time, so a failed retry is read out again and does not look like nothing happened.

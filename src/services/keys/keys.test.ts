@@ -154,6 +154,12 @@ describe('the copy', () => {
     expect(state.db.size).toBe(0);
   });
 
+  it('does not read a file that is too large to be a copy', async () => {
+    const huge = { size: 2 ** 31, arrayBuffer: vi.fn() } as unknown as Blob;
+    await expect(keys.restoreKeys(huge, PASSWORD)).rejects.toThrow(KEY_PHRASES.notACopy);
+    expect(huge.arrayBuffer).not.toHaveBeenCalled();
+  });
+
   it('refuses the copy of another person, and keeps the keys that were here', async () => {
     const { copy } = await madeWithCopy();
     state.person = { ...A, sub: 'b@example.org' };
@@ -223,6 +229,30 @@ describe('this browser', () => {
     expect(await keys.keysSupport()).toBe('ok');
     state.failWrites = true;
     expect(await keys.keysSupport()).toBe('no-storage');
+  });
+
+  it('asks the browser not to delete the keys, and does not mind a no', async () => {
+    let asked = 0;
+    // Not a mock of vitest, which would hide a rejection that nobody handles.
+    const persist = async () => {
+      asked += 1;
+      throw new Error('no');
+    };
+    vi.stubGlobal('navigator', { storage: { persist } });
+    await keys.createKeys();
+    expect(asked).toBe(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('warns that WebKit deletes the keys, except on the home screen', () => {
+    const inWindow = (standalone: boolean, more: object) => vi.stubGlobal('window', { matchMedia: () => ({ matches: standalone }), ...more });
+    inWindow(false, {});
+    expect(keys.keysWarning()).toBeNull();
+    inWindow(false, { GestureEvent: class {} });
+    expect(keys.keysWarning()).toBe(KEY_PHRASES.shortLived);
+    inWindow(true, { GestureEvent: class {} });
+    expect(keys.keysWarning()).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it('says when WebCrypto has no X25519', async () => {

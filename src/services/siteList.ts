@@ -49,6 +49,23 @@ async function layerBytes(base: string, mediaType: string, file: string, manifes
   return new Uint8Array(bytes);
 }
 
+// The newest version this browser has used. One that blocks storage remembers none, as a new one.
+function seen(): number {
+  try {
+    return Number(localStorage.getItem(SEEN) ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+function remember(version: number): void {
+  try {
+    localStorage.setItem(SEEN, String(version));
+  } catch {
+    // The list is still good.
+  }
+}
+
 async function fetchList(): Promise<SiteList> {
   const { siteListRegistryUrl, siteListPublicKey } = settings();
   if (!siteListPublicKey) throw new SiteListError('This BioChef has no key for the list of nodes, so it cannot trust one.');
@@ -69,9 +86,8 @@ async function fetchList(): Promise<SiteList> {
     throw new SiteListError(UNREADABLE);
   }
   // An older list may be a good one that someone serves again to bring back a node that left.
-  const seen = Number(localStorage.getItem(SEEN) ?? 0);
-  if (list.version < seen) throw new SiteListError('The list of nodes is older than one this browser has seen, so it was not used.');
-  localStorage.setItem(SEEN, String(list.version));
+  if (list.version < seen()) throw new SiteListError('The list of nodes is older than one this browser has seen, so it was not used.');
+  remember(list.version);
   return list;
 }
 

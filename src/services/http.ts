@@ -12,6 +12,9 @@ export class ApiError extends Error {
 // Whoever calls says what was not there.
 export class NotFound extends ApiError {}
 
+// The services explain these in words.
+const EXPLAINED = new Set([403, 409, 413, 422, 429]);
+
 export const timing = { timeoutMs: 30_000, retryMs: 1_000 };
 const RETRIES = 2;
 
@@ -26,6 +29,12 @@ async function serviceText(response: Response): Promise<{ text?: string; body: u
   }
   const detail = (body as { detail?: unknown })?.detail;
   return { text: typeof detail === 'string' ? detail : undefined, body };
+}
+
+// "the study has ended" becomes "The study has ended."
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  return trimmed[0].toUpperCase() + trimmed.slice(1) + (/[.!?]$/.test(trimmed) ? '' : '.');
 }
 
 function retryAfter(response: Response): string {
@@ -43,7 +52,7 @@ async function failure(service: string, response: Response): Promise<ApiError | 
   if (status === 401) return new NeedsLogin();
   if (status === 404) return new NotFound(`${service} does not have it.`, status, body);
   if (status === 503) return new ApiError(`${service} is not answering. ${retryAfter(response)}`, status, body);
-  if ((status === 409 || status === 422) && text) return new ApiError(text, status, body);
+  if (EXPLAINED.has(status) && text) return new ApiError(sentence(text), status, body);
   return new ApiError(`${service} answered ${status}.`, status, body);
 }
 

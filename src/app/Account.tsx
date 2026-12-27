@@ -1,8 +1,8 @@
 import { Menu } from '@base-ui/react/menu';
 import { LogIn } from 'lucide-react';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { session, signOut, startLogin } from '../services/login/login';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { session, signOut, startLogin, whenSignedOut } from '../services/login/login';
 import type { Person } from '../services/login/login';
 import { settings } from '../services/settings';
 import { focusRing } from '../ui/focus';
@@ -27,9 +27,9 @@ export function signIn(returnTo?: string) {
 }
 
 // The bottom of the bar: Sign in, or who is signed in, with Sign out.
-export function Account({ wide }: { wide: boolean }) {
+export function Account({ wide, side = 'right' }: { wide: boolean; side?: 'right' | 'top' }) {
   const [person, setPerson] = useState(() => session()?.person);
-  const navigate = useNavigate();
+  useEffect(() => whenSignedOut(() => setPerson(undefined)), []);
   if (!settings().studies) return null;
   const look = barItem(wide, false);
 
@@ -58,7 +58,7 @@ export function Account({ wide }: { wide: boolean }) {
         <span className="min-w-0 truncate">{wide ? (person.name ?? 'You') : 'You'}</span>
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Positioner side="right" align="end" sideOffset={8} collisionPadding={8} className="z-40">
+        <Menu.Positioner side={side} align={side === 'top' ? 'start' : 'end'} sideOffset={8} collisionPadding={8} className="z-50">
           <Menu.Popup
             className={`box-border w-[264px] max-w-[calc(100vw-16px)] rounded-xl border border-solid border-line bg-white p-1.5 font-sans text-ink shadow-[0_12px_32px_rgba(23,28,27,.16)] ${focusRing}`}
           >
@@ -66,16 +66,10 @@ export function Account({ wide }: { wide: boolean }) {
               {person.name && <p className="m-0 truncate text-[15px] leading-5 font-semibold">{person.name}</p>}
               {person.email && <p className="m-0 truncate text-sm leading-5 text-muted">{person.email}</p>}
             </div>
-            <Menu.Item className={MENU_ITEM} onClick={() => navigate('/account')}>
+            <Menu.LinkItem closeOnClick className={`${MENU_ITEM} text-ink no-underline`} render={<Link to="/account" />}>
               Account and keys
-            </Menu.Item>
-            <Menu.Item
-              className={MENU_ITEM}
-              onClick={() => {
-                signOut();
-                setPerson(undefined);
-              }}
-            >
+            </Menu.LinkItem>
+            <Menu.Item className={MENU_ITEM} onClick={signOut}>
               Sign out
             </Menu.Item>
           </Menu.Popup>

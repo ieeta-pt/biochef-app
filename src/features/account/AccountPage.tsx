@@ -8,6 +8,7 @@ import {
   currentKeys,
   finishBinding,
   keysSupport,
+  keysWarning,
   passwordProblem,
   restoreKeys,
 } from '../../services/keys';
@@ -66,7 +67,7 @@ function Card({ title, help, children }: { title: string; help?: ReactNode; chil
 
 function Row({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <div className="grid min-h-10 grid-cols-[140px_minmax(0,1fr)] items-center gap-3 border-0 border-b border-solid border-line-soft py-1 text-sm leading-5">
+    <div className="grid min-h-10 grid-cols-[104px_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[140px_minmax(0,1fr)] border-0 border-b border-solid border-line-soft py-1 text-sm leading-5">
       <span className="text-muted">{name}</span>
       <span className="min-w-0 break-words">{children}</span>
     </div>
@@ -198,9 +199,10 @@ function YourKeys() {
       {keys ? (
         <>
           <p className={line}>{keysLine(keys)}</p>
+          {!keys.copySavedAt && keysWarning() && <p className={`${line} text-warn`}>This browser deletes them after seven days without opening BioChef.</p>}
           <div className="mb-3 border-0 border-t border-solid border-line-soft">
             <Row name="Your key code">
-              <b className="font-mono font-medium tracking-[.04em]">{keys.code}</b>
+              <b className="font-mono font-medium whitespace-nowrap sm:tracking-[.04em]">{keys.code}</b>
             </Row>
           </div>
           {!keys.bindingToken && mode === null && (
@@ -213,7 +215,7 @@ function YourKeys() {
           )}
         </>
       ) : (
-        <p className={line}>There are no keys in this browser yet. They are made when you create your first study or accept your first invitation.</p>
+        <p className={line}>There are no keys in this browser yet. They are made when you create your first study or accept your first invitation. If you made them in another browser, bring them from your copy.</p>
       )}
 
       {mode === null && (
@@ -260,6 +262,7 @@ function YourKeys() {
         <KeysChoice
           make={make}
           passwordProblem={passwordProblem}
+          warning={keysWarning()}
           onCancel={() => show(null)}
           onDone={(copy) => bind(copy ? `New keys made, and ${copy.name} saved` : 'New keys made, without a copy')}
         />
