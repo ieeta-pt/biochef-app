@@ -15,6 +15,37 @@ export function typesFit(sourceTypes: string[], targetTypes: string[], { isBinar
   return types.some((type) => targetTypes.includes(type));
 }
 
+// "VCF", "SAM or BAM", "SAM, BAM or CRAM".
+export function eitherOf(types: string[]): string {
+  return types.length > 1 ? `${types.slice(0, -1).join(', ')} or ${types[types.length - 1]}` : types.join('');
+}
+
+// Every type a block gives, from one of its outputs or from all of them.
+export function typesGiven(node: CanvasNode, rules: Pick<Rules, 'toolOf' | 'detectTypes'>, handle?: string | null): string[] {
+  if (node.type === 'inputWorkflowNode') return rules.detectTypes(node.data.outputs?.out);
+  if (node.type !== 'workflowNode') return [];
+  const outputs = rules.toolOf(node.data.label)?.io?.outputs ?? [];
+  const chosen = handle == null ? outputs : outputs.filter((output) => output.name === handle);
+  return [...new Set(chosen.flatMap((output) => output.types))];
+}
+
+// Why a connection cannot be made, said where it was tried, or null when it can.
+export function connectionProblem(
+  source: CanvasNode | undefined,
+  sourceHandle: string | null | undefined,
+  target: CanvasNode | undefined,
+  targetHandle: string | null | undefined,
+  rules: Rules,
+): string | null {
+  if (!source || !target || target.type !== 'workflowNode') return null;
+  if (connectionFits(source, sourceHandle, target, targetHandle, rules)) return null;
+  const takes = rules.toolOf(target.data.label)?.io?.inputs?.find((port) => port.name === targetHandle)?.types ?? [];
+  if (takes.length === 0) return null;
+  const gives = typesGiven(source, rules, sourceHandle);
+  const what = gives.length === 0 ? 'this has no data yet' : `this gives ${eitherOf(gives)}`;
+  return `${target.data.label} takes ${eitherOf(takes)}, and ${what}.`;
+}
+
 export function connectionFits(
   source: CanvasNode | undefined,
   sourceHandle: string | null | undefined,
