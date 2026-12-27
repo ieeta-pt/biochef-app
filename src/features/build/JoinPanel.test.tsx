@@ -92,6 +92,11 @@ describe('The block that joins what the nodes sent', () => {
     expect(screen.getByText('Sum across nodes added nothing up, because Node C sent nothing.')).toBeTruthy();
   });
 
+  it('counts a node that failed as sending nothing, even when the step wrote something before it failed', () => {
+    open([ran('Node A', 40), { ...ran('Node B', 25), run: { failed: true, message: 'It broke', log: '' } }]);
+    expect(screen.getByText('Sum across nodes added nothing up, because Node B sent nothing.')).toBeTruthy();
+  });
+
   it('lets a column of numbers name the row, and offers side by side when it cannot add up', () => {
     open([ran('Node A', 40), ran('Node B', 25)]);
     fireEvent.click(screen.getByRole('tab', { name: 'Parameters' }));
