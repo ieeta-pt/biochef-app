@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { standing } from './decisions';
 import type { AtNode, Subject } from './decisions';
+import { base64url, canonical } from './signed';
 import V from './signed/vectors.json';
 
 const list = JSON.parse(V.site_list.raw);
@@ -41,6 +42,49 @@ describe('standing', () => {
 
   it('shows a node that has not decided as it is', async () => {
     expect(await standing(version([at([], 'pending')]), list)).toEqual([{ node: 'node-a', state: 'pending', signed: false }]);
+  });
+
+  describe('with what the node signed', () => {
+    let nodes: { node: string; signing_key: string }[];
+    let signs: (decision: Record<string, unknown>) => Promise<AtNode['decisions'][number]>;
+    beforeAll(async () => {
+      const pair = (await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])) as CryptoKeyPair;
+      const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+      nodes = [{ node: 'node-a', signing_key: btoa(String.fromCharCode(...spki)) }];
+      signs = async (change) => {
+        const decision = { ...onVersion.decision, ...change };
+        return { decision, signature: base64url(new Uint8Array(await crypto.subtle.sign('Ed25519', pair.privateKey, canonical(decision)))) };
+      };
+    });
+    const state = async (decisions: AtNode['decisions'], says: AtNode['state']) => (await standing(version([at(decisions, says)]), { nodes }))[0].state;
+
+    it('does not believe an approval when the node signed a refusal', async () => {
+      const refusal = await signs({ action: 'refuse', dac_confirmed: null });
+      expect(await state([refusal], 'refused')).toBe('refused');
+      expect(await state([refusal], 'approved')).toBe('not verified');
+    });
+
+    it('goes by the last decision, whatever the order they came in', async () => {
+      const approval = await signs({ at: '2026-12-23T11:00:00Z' });
+      const takenBack = await signs({ at: '2026-12-24T09:00:00+01:00', action: 'withdraw', dac_confirmed: null });
+      expect(await state([approval, takenBack], 'withdrawn')).toBe('withdrawn');
+      expect(await state([takenBack, approval], 'withdrawn')).toBe('withdrawn');
+      expect(await state([approval, takenBack], 'approved')).toBe('not verified');
+      const newer = await signs({ at: '2026-12-25T09:00:00Z', action: 'withdraw', dac_confirmed: null, reason: 'superseded' });
+      expect(await state([approval, newer], 'superseded')).toBe('superseded');
+      expect(await state([approval, newer], 'withdrawn')).toBe('not verified');
+    });
+
+    it('takes only a decision, and not something else the node signed', async () => {
+      expect(await state([await signs({ schema: 'biochef.node-refusal.v1' })], 'approved')).toBe('not verified');
+    });
+  });
+
+  it('has no other state than pending without a decision, and no pending with one', async () => {
+    for (const says of ['approved', 'refused', 'withdrawn', 'superseded'] as const) {
+      expect((await standing(version([at([], says)]), list))[0].state).toBe('not verified');
+    }
+    expect((await standing(version([at([onVersion], 'pending')]), list))[0].state).toBe('not verified');
   });
 
   it('is not verified when one of two decisions does not check', async () => {
