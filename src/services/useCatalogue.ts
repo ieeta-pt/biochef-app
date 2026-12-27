@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getAllTools, loadToolIndex } from '../../services/registry/catalog';
-import type { Tool } from '../../services/registry/types';
+import { getAllTools, loadToolIndex } from './registry/catalog';
+import type { Tool } from './registry/types';
 
 export type Catalogue =
   | { state: 'loading' }
@@ -28,18 +28,4 @@ export function useCatalogue(): { catalogue: Catalogue; retry: () => void } {
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return { catalogue, retry };
-}
-
-export function useWideEnough(width: number): boolean {
-  const query = `(min-width: ${width}px)`;
-  const [matches, setMatches] = useState(() => window.matchMedia?.(query).matches ?? true);
-  useEffect(() => {
-    const list = window.matchMedia?.(query);
-    if (!list) return;
-    const update = () => setMatches(list.matches);
-    update();
-    list.addEventListener('change', update);
-    return () => list.removeEventListener('change', update);
-  }, [query]);
-  return matches;
 }

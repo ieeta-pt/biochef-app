@@ -1,56 +1,27 @@
-import { ArrowRight, ChevronRight, Search, X } from 'lucide-react';
+import { ChevronRight, Search, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { firstType, groupTools, orderTools, searchTools, toolsThatTake, toolsWithType, typesInCatalogue } from '../../core/tools';
+import { groupTools, orderTools, searchTools, toolsThatTake, toolsWithType, typesInCatalogue } from '../../core/tools';
 import type { Tool } from '../../services/registry/types';
 import { settings } from '../../services/settings';
 import { Button } from '../../ui/Button';
+import { Problem } from '../../ui/Problem';
+import { ToolFlow } from '../../ui/ToolFlow';
 import { focusRing } from '../../ui/focus';
 import { Page } from '../../ui/Page';
 import { Tabs } from '../../ui/Tabs';
-import { TypeTag } from '../../ui/TypeTag';
 import { DatasetView } from './DatasetView';
 import { NodesTab } from './NodesTab';
 import { ToolSheet } from './ToolSheet';
-import { useCatalogue, useWideEnough } from './useCatalogue';
+import { useCatalogue } from '../../services/useCatalogue';
+import { useWideEnough } from '../../ui/useWideEnough';
 import { useNodeStatus, useSiteList } from './useSiteList';
 
 const SHOWN = 10;
 const MAIN_TYPES = 8;
 const ASK_FOR_A_TOOL = 'https://github.com/ieeta-pt/biochef-recipes/issues/new';
 const linkStyle = `cursor-pointer border-0 bg-transparent p-0 font-sans text-sm font-medium text-action-dark underline underline-offset-3 hover:text-deep ${focusRing}`;
-
-// The type shown first is the one most tools use, since a list by name starts with AminoAcids.
-function Flow({ tool, chosen, order }: { tool: Tool; chosen: string | null; order: string[] }) {
-  const tag = (types: string[] = [], label: string) => {
-    const first = firstType(types, chosen, order);
-    if (!first) return <span className="text-xs text-muted"><span className="sr-only">{label} </span>nothing</span>;
-    return (
-      // With more than one, the tag is grey.
-      <span title={types.join(', ')} aria-label={`${label}: ${types.join(', ')}`} className="inline-flex">
-        <TypeTag type={first.more > 0 ? `${first.type} +${first.more}` : first.type} />
-      </span>
-    );
-  };
-  return (
-    <span className="flex shrink-0 items-center gap-1.5">
-      {tag(tool.inputTypes, 'Takes')}
-      <ArrowRight aria-hidden="true" size={12} className="text-faint" />
-      {tag(tool.outputTypes, 'Gives')}
-    </span>
-  );
-}
-
-function Problem({ title, detail, retry }: { title: string; detail?: string; retry: () => void }) {
-  return (
-    <div role="alert" className="flex flex-col items-start gap-3 py-6">
-      <p className="m-0 text-[15px] leading-[22px] font-semibold text-ink">{title}</p>
-      {detail && <p className="m-0 font-mono text-[13px] leading-5 break-words text-soft">{detail}</p>}
-      <Button onClick={retry}>Try again</Button>
-    </div>
-  );
-}
 
 function TypeChoice({ types, chosen, choose }: { types: string[]; chosen: string | null; choose: (type: string | null) => void }) {
   const [more, setMore] = useState(chosen !== null && types.indexOf(chosen) >= MAIN_TYPES);
@@ -195,7 +166,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
                       <span className="block truncate text-[13px] leading-5 text-soft">{tool.description}</span>
                     </span>
                     {/* On a phone the types go under the description. */}
-                    <span className="row-start-2 sm:col-start-2 sm:row-start-1"><Flow tool={tool} chosen={chosen} order={types} /></span>
+                    <span className="row-start-2 sm:col-start-2 sm:row-start-1"><ToolFlow tool={tool} chosen={chosen} order={types} /></span>
                     <ChevronRight aria-hidden="true" size={18} className="col-start-2 row-span-2 row-start-1 shrink-0 text-faint sm:col-start-3 sm:row-span-1" />
                   </button>
                 </li>

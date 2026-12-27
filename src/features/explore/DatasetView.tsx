@@ -7,7 +7,7 @@ import { focusRing } from '../../ui/focus';
 import { NodeMark } from '../../ui/NodeMark';
 import { TypeTag } from '../../ui/TypeTag';
 import { ExpiredNotice } from './NodesTab';
-import { useCatalogue } from './useCatalogue';
+import { useCatalogue } from '../../services/useCatalogue';
 
 const ASK_FOR_A_TOOL = 'https://github.com/ieeta-pt/biochef-recipes/issues/new';
 const link = `rounded-sm font-sans font-medium text-action-dark underline underline-offset-3 hover:text-deep ${focusRing}`;
