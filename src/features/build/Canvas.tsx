@@ -1,4 +1,4 @@
-import { Background, BackgroundVariant, ReactFlow, ViewportPortal, useConnection, useReactFlow } from '@xyflow/react';
+import { Background, BackgroundVariant, ReactFlow, useConnection, useReactFlow, useStore } from '@xyflow/react';
 import type { Edge, EdgeTypes, FinalConnectionState, IsValidConnection, Node, NodeTypes, OnSelectionChangeFunc, Viewport, XYPosition } from '@xyflow/react';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -58,6 +58,7 @@ interface CanvasProps {
 }
 
 const nodeOf = (node: Node | undefined) => node as unknown as CanvasNode | undefined;
+const REASON_WIDTH = 288;
 
 export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, run }: CanvasProps) {
   const { getNode, screenToFlowPosition, zoomIn, zoomOut, setCenter, getViewport } = useReactFlow();
@@ -206,11 +207,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
         <Frames canvas={canvas} names={names} setNames={setNames} run={run} />
         <ConnectionReason />
-        {refused && (
-          <ViewportPortal>
-            <Reason text={refused.text} at={refused.at} />
-          </ViewportPortal>
-        )}
+        {refused && <Reason text={refused.text} at={refused.at} />}
       </ReactFlow>
 
       <div className="pointer-events-none absolute right-3 bottom-2.5 left-3 z-[5] flex items-end gap-4 text-xs leading-4 text-muted">
@@ -270,9 +267,21 @@ function Asking({ label, danger = false, children }: { label: string; danger?: b
   );
 }
 
+// Above the blocks, and on the side of the point where the canvas has room for it.
 function Reason({ text, at }: { text: string; at: XYPosition }) {
+  const { flowToScreenPosition } = useReactFlow();
+  const canvas = useStore((state) => state.domNode)?.getBoundingClientRect();
+  if (!canvas) return null;
+  const point = flowToScreenPosition(at);
+  const x = point.x - canvas.left;
+  const y = point.y - canvas.top;
+  const toTheLeft = x > canvas.width - REASON_WIDTH - 28;
   return (
-    <div role="status" className="pointer-events-none absolute max-w-72 rounded-lg bg-toast px-2.5 py-1.5 font-sans text-xs leading-4 text-white shadow-md" style={{ transform: `translate(${at.x + 14}px, ${at.y + 14}px)` }}>
+    <div
+      role="status"
+      className="pointer-events-none absolute z-10 rounded-lg bg-toast px-2.5 py-1.5 font-sans text-xs leading-4 text-white shadow-md"
+      style={{ left: toTheLeft ? undefined : x + 14, right: toTheLeft ? canvas.width - x + 14 : undefined, top: y + 14, maxWidth: REASON_WIDTH }}
+    >
       {text}
     </div>
   );
@@ -290,9 +299,5 @@ function ConnectionReason() {
     : [connection.toNode, connection.toHandle.id, connection.fromNode, connection.fromHandle.id];
   const text = connectionProblem(nodeOf(getNode(source.id)), sourceHandle, nodeOf(getNode(target.id)), targetHandle, workflowRules);
   if (!text) return null;
-  return (
-    <ViewportPortal>
-      <Reason text={text} at={connection.to} />
-    </ViewportPortal>
-  );
+  return <Reason text={text} at={connection.to} />;
 }
