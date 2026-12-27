@@ -195,7 +195,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
           )}
         </div>
 
-        {id && <ToolSheet id={id} tool={selected} onClose={close} canBuild={canBuild} floating={!besideTheList} />}
+        {id && <ToolSheet id={id} tool={selected} tools={tools} onClose={close} canBuild={canBuild} floating={!besideTheList} />}
       </div>
     </>
   );
