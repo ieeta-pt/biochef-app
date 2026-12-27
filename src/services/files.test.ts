@@ -19,3 +19,24 @@ it('keeps the address of a file long enough for the browser to save it', () => {
   vi.advanceTimersByTime(60_000);
   expect(revoke).toHaveBeenCalledWith('blob:one');
 });
+
+it('reads each file of a .zip as chosen, and says which files it cannot read', async () => {
+  const { default: JSZip } = await import('jszip');
+  const { readFiles } = await import('./files');
+  const zip = new JSZip();
+  zip.file('reads/a.fasta', '>a\nACGT\n');
+  zip.file('reads/b.vcf', '##fileformat=VCFv4.2\n');
+  zip.folder('empty');
+  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  const { files, problems } = await readFiles([
+    new File([bytes], 'samples.zip'),
+    new File(['MZ'], 'tool.exe'),
+    new File(['>c\nTT\n'], 'c.fa'),
+  ]);
+  expect(files.map((file) => [file.name, file.size, file.value.kind])).toEqual([
+    ['a.fasta', 8, 'text'],
+    ['b.vcf', 21, 'text'],
+    ['c.fa', 6, 'text'],
+  ]);
+  expect(problems).toEqual(['tool.exe is not a kind of file BioChef reads.']);
+});
