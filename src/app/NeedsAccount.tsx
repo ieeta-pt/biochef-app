@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { openAccountPage } from '../services/login/login';
+import { openAccountPage, whenSignedOut } from '../services/login/login';
 import { Button } from '../ui/Button';
 import { Page } from '../ui/Page';
 import { Spinner } from '../ui/Spinner';
@@ -29,11 +29,17 @@ export function RequiresAccount({ children }: { children: ReactNode }) {
   const [state, setState] = useState<'in' | 'out' | 'leaving' | 'asking'>('asking');
   useEffect(() => {
     let open = true;
-    openAccountPage().then((next) => open && setState(next));
+    const ask = () => openAccountPage().then((next) => open && setState(next));
+    ask();
+    // The back button can bring this page back as it was left, still waiting for LS Login.
+    const back = (event: PageTransitionEvent) => event.persisted && ask();
+    window.addEventListener('pageshow', back);
     return () => {
       open = false;
+      window.removeEventListener('pageshow', back);
     };
   }, []);
+  useEffect(() => whenSignedOut(() => setState('out')), []);
   if (state === 'in') return <>{children}</>;
   if (state === 'out') return <NeedsAccount />;
   return (

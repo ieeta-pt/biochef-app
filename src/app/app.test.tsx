@@ -39,6 +39,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const STUDIES = { studiesUrl: 'https://studies.test', coordinatorUrl: 'https://coordinator.test', loginIssuer: 'https://login.test/', loginClientId: 'biochef-editor' };
+const ana = { person: { issuer: 'https://login.test/', sub: 'a-1', name: 'Ana Maria Silva', email: 'ana@example.org' }, idToken: 'x.y.z', expiresAt: Date.now() + 600_000 };
+
 describe('the addresses', () => {
   it('opens / on the tools', async () => {
     await open('#/');
@@ -137,9 +140,6 @@ describe('the bar', () => {
 });
 
 describe('the account in the bar', () => {
-  const STUDIES = { studiesUrl: 'https://studies.test', coordinatorUrl: 'https://coordinator.test', loginIssuer: 'https://login.test/', loginClientId: 'biochef-editor' };
-  const ana = { person: { issuer: 'https://login.test/', sub: 'a-1', name: 'Ana Maria Silva', email: 'ana@example.org' }, idToken: 'x.y.z', expiresAt: Date.now() + 600_000 };
-
   it('has no Sign in when the server has no studies', async () => {
     await open('#/build');
     expect(screen.queryByText('Sign in')).toBeNull();
@@ -182,5 +182,48 @@ describe('the account in the bar', () => {
     });
     expect(screen.queryByText('The studies')).toBeNull();
     expect(screen.getByRole('button', { name: 'Sign in with LS Login' })).toBeTruthy();
+  });
+
+  it('takes the studies off the page when the person signs out, here or in another tab', async () => {
+    await useSettings(STUDIES);
+    const { RequiresAccount } = await import('./NeedsAccount');
+    const { signOut } = await import('../services/login/login');
+    for (const leave of [
+      signOut,
+      () => window.dispatchEvent(new StorageEvent('storage', { key: 'biochef.signed-in-before', newValue: null })),
+    ]) {
+      sessionStorage.setItem('biochef.login.session', JSON.stringify(ana));
+      localStorage.setItem('biochef.signed-in-before', '1');
+      const { unmount } = render(<RequiresAccount><p>The studies</p></RequiresAccount>);
+      await act(async () => undefined);
+      expect(screen.getByText('The studies')).toBeTruthy();
+      act(() => void leave());
+      expect(screen.queryByText('The studies')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Sign in with LS Login' })).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it('asks again when the back button brings the page back still waiting for LS Login', async () => {
+    await useSettings(STUDIES);
+    const login = await import('../services/login/login');
+    const ask = vi.spyOn(login, 'openAccountPage').mockResolvedValueOnce('leaving').mockResolvedValue('out');
+    const { RequiresAccount } = await import('./NeedsAccount');
+    render(<RequiresAccount><p>The studies</p></RequiresAccount>);
+    await act(async () => undefined);
+    expect(screen.getByText('Checking your sign in')).toBeTruthy();
+    await act(async () => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })));
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Sign in with LS Login' })).toBeTruthy();
+  });
+
+  it('still draws the page and Sign in when the browser blocks storage', async () => {
+    await useSettings(STUDIES);
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+    await open('#/build');
+    expect(screen.getByText('The builder')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
   });
 });

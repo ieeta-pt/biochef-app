@@ -1,7 +1,7 @@
 import { Menu } from '@base-ui/react/menu';
 import { LogIn } from 'lucide-react';
-import { useState } from 'react';
-import { session, signOut, startLogin } from '../services/login/login';
+import { useEffect, useState } from 'react';
+import { session, signOut, startLogin, whenSignedOut } from '../services/login/login';
 import type { Person } from '../services/login/login';
 import { settings } from '../services/settings';
 import { focusRing } from '../ui/focus';
@@ -26,6 +26,7 @@ export function signIn(returnTo?: string) {
 // The bottom of the bar: Sign in, or who is signed in, with Sign out.
 export function Account({ wide }: { wide: boolean }) {
   const [person, setPerson] = useState(() => session()?.person);
+  useEffect(() => whenSignedOut(() => setPerson(undefined)), []);
   if (!settings().studies) return null;
   const look = barItem(wide, false);
 
@@ -64,10 +65,7 @@ export function Account({ wide }: { wide: boolean }) {
             </div>
             <Menu.Item
               className={`flex min-h-11 cursor-pointer items-center rounded-lg px-2.5 text-[15px] leading-5 font-medium outline-0 data-[highlighted]:bg-tint-strong data-[highlighted]:text-deep data-[highlighted]:outline-2 data-[highlighted]:-outline-offset-2 data-[highlighted]:outline-action`}
-              onClick={() => {
-                signOut();
-                setPerson(undefined);
-              }}
+              onClick={signOut}
             >
               Sign out
             </Menu.Item>

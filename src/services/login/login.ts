@@ -9,17 +9,24 @@ export const PHRASES = {
   notAnswering: 'LS Login is not answering. Try again in a moment.',
   closed: 'You closed the sign in before it finished.',
   notChecked: 'The answer from LS Login did not pass the checks, so you are not signed in. Try again.',
+  tookTooLong: 'The sign in took too long. Sign in again.',
+  noStorage: 'This browser blocks storage for this page, and signing in needs it.',
   keepUpToDate: 'Sign in again to keep this page up to date.',
 };
 
 const PENDING = 'biochef.login.pending.';
 const SESSION = 'biochef.login.session';
-const SILENT_FAILED = 'biochef.login.silent-failed';
+// A silent request left this tab, and no login has worked since. Until one does, the tab does not ask
+// again by itself, whatever came back, or nothing. If it did, the page could leave over and over.
+const SILENT_ASKED = 'biochef.login.silent-asked';
 // Only that this browser has signed in before, so a new tab may try a silent request.
 const SIGNED_IN_BEFORE = 'biochef.signed-in-before';
 const PENDING_FOR = 10 * 60_000;
 const RENEW_BEFORE = 5 * 60_000;
 const USABLE_FOR = 60_000;
+const REST = 60_000;
+// The editor is not drawn until the way back from LS Login ends, so it does not wait for ever.
+const patience = { signal: () => AbortSignal.timeout(10_000) };
 // LS Login answers a silent request with one of these when it would have to ask the person something.
 const SILENT_REFUSALS = new Set(['login_required', 'consent_required', 'interaction_required', 'account_selection_required']);
 
@@ -52,7 +59,7 @@ export interface StartOptions {
   nonce?: string;
   scope?: string;
   then?: Then;
-  // A silent request nobody asked for: when it fails, the page says nothing about a session.
+  // Nobody asked for this request, or the page that did says by itself what went wrong.
   quiet?: boolean;
 }
 
@@ -83,6 +90,10 @@ export const browser = {
 
 const returns = new Map<string, Return>();
 let notice: string | undefined;
+// Just back from LS Login, a page does not leave again by itself. What came back lives only in memory,
+// and with a token that lasts little, or a computer with the wrong time, it could leave over and over.
+let cameBack = -Infinity;
+const justCameBack = () => performance.now() - cameBack < REST;
 
 function login() {
   const studies = settings().studies;
@@ -92,7 +103,7 @@ function login() {
 
 async function authorizationServer(): Promise<oauth.AuthorizationServer> {
   const { issuer } = login();
-  return oauth.processDiscoveryResponse(issuer, await oauth.discoveryRequest(issuer, { algorithm: 'oidc' }));
+  return oauth.processDiscoveryResponse(issuer, await oauth.discoveryRequest(issuer, { algorithm: 'oidc', ...patience }));
 }
 
 const redirectUri = () => `${window.location.origin}/`;
@@ -129,71 +140,84 @@ export async function startLogin({ returnTo = place(), silent = false, nonce = l
   url.searchParams.set('code_challenge_method', 'S256');
   // The first login never forces the consent screen, so the person can ask LS Login to remember it.
   if (silent) url.searchParams.set('prompt', 'none');
-  sessionStorage.setItem(PENDING + state, JSON.stringify(pending));
+  try {
+    sessionStorage.setItem(PENDING + state, JSON.stringify(pending));
+    if (silent) sessionStorage.setItem(SILENT_ASKED, '1');
+  } catch (cause) {
+    throw new LoginError(PHRASES.noStorage, { cause });
+  }
   await draftSaved();
   browser.leave(url.href);
 }
 
-function failed(pending: Pending, error: string) {
-  let phrase = PHRASES.notAnswering;
-  if (pending.silent && SILENT_REFUSALS.has(error)) {
-    sessionStorage.setItem(SILENT_FAILED, '1');
-    phrase = PHRASES.ended;
-  } else if (error === 'access_denied') {
-    phrase = PHRASES.closed;
-  }
+// The page that asked hears that it did not work, and so does the person. A quiet request leaves the
+// words to that page, and one that nobody asked for says nothing about a session.
+function failed(pending: Pending, phrase: string) {
   if (pending.then) returns.set(pending.then.kind, { then: pending.then, error: phrase });
-  if (!pending.quiet) notice = phrase;
+  if (!pending.quiet || (!pending.then && phrase !== PHRASES.ended)) notice = phrase;
+}
+
+function phraseFor(pending: Pending, error: string): string {
+  if (pending.silent && SILENT_REFUSALS.has(error)) return PHRASES.ended;
+  return error === 'access_denied' ? PHRASES.closed : PHRASES.notAnswering;
 }
 
 function readPending(state: string): Pending | null {
   const key = PENDING + state;
   const text = sessionStorage.getItem(key);
   sessionStorage.removeItem(key);
-  if (!text) return null;
-  const pending = JSON.parse(text) as Pending;
-  return Date.now() - pending.at > PENDING_FOR ? null : pending;
+  return text ? (JSON.parse(text) as Pending) : null;
 }
+
+const answered = (params: URLSearchParams) => params.has('state') && (params.has('code') || params.has('error'));
+
+export const comesFromLogin = () => answered(new URLSearchParams(window.location.search));
 
 // Runs before the page is drawn when LS Login has just sent the person back here.
 export async function finishLogin(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
-  const state = params.get('state');
-  if (!state || !(params.has('code') || params.has('error'))) return;
+  if (!answered(params)) return;
+  const state = params.get('state')!;
   // The code must not stay in the address, in the history or in a bookmark.
   window.history.replaceState(null, '', window.location.pathname);
 
   const pending = readPending(state);
   if (!pending) {
-    console.warn('LS Login sent back an answer this tab did not ask for, or asked for too long ago. It was ignored.');
+    console.warn('LS Login sent back an answer this tab did not ask for. It was ignored.');
     return;
   }
   window.history.replaceState(null, '', `${window.location.pathname}#${pending.returnTo}`);
+  cameBack = performance.now();
+  if (Date.now() - pending.at > PENDING_FOR) return failed(pending, PHRASES.tookTooLong);
 
   const error = params.get('error');
-  if (error) return failed(pending, error);
+  if (error) return failed(pending, phraseFor(pending, error));
 
   const { client } = login();
   let as: oauth.AuthorizationServer;
-  let response: Response;
   try {
     as = await authorizationServer();
-    const callback = oauth.validateAuthResponse(as, client, params, state);
-    response = await oauth.authorizationCodeGrantRequest(as, client, oauth.None(), callback, redirectUri(), pending.verifier);
   } catch (cause) {
     console.warn(cause);
-    notice = PHRASES.notAnswering;
-    return;
+    return failed(pending, PHRASES.notAnswering);
   }
   try {
+    const callback = oauth.validateAuthResponse(as, client, params, state);
+    const response = await oauth
+      .authorizationCodeGrantRequest(as, client, oauth.None(), callback, redirectUri(), pending.verifier, patience)
+      .catch((cause: unknown) => {
+        throw new LoginError(PHRASES.notAnswering, { cause });
+      });
+    if (response.status >= 500) throw new LoginError(PHRASES.notAnswering);
     const result = await oauth.processAuthorizationCodeResponse(as, client, response, {
       expectedNonce: pending.nonce,
       requireIdToken: true,
     });
     // It must be the same Response, which still has the token in it.
-    await oauth.validateApplicationLevelSignature(as, response);
+    await oauth.validateApplicationLevelSignature(as, response, patience);
     const claims = oauth.getValidatedIdTokenClaims(result)!;
     const idToken = result.id_token!;
+    sessionStorage.removeItem(SILENT_ASKED);
     if (pending.then) returns.set(pending.then.kind, { then: pending.then, idToken, accessToken: result.access_token });
     if (!pending.nonce.startsWith(LOGIN_NONCE_PREFIX)) return;
     const person: Person = {
@@ -204,17 +228,21 @@ export async function finishLogin(): Promise<void> {
     };
     const session: Session = { person, idToken, expiresAt: claims.exp * 1000 };
     sessionStorage.setItem(SESSION, JSON.stringify(session));
-    sessionStorage.removeItem(SILENT_FAILED);
     localStorage.setItem(SIGNED_IN_BEFORE, '1');
   } catch (cause) {
     console.warn(cause);
-    notice = PHRASES.notChecked;
+    failed(pending, cause instanceof LoginError ? cause.message : PHRASES.notChecked);
   }
 }
 
 export function session(): Session | null {
-  const text = sessionStorage.getItem(SESSION);
-  return text ? (JSON.parse(text) as Session) : null;
+  try {
+    const text = sessionStorage.getItem(SESSION);
+    return text ? (JSON.parse(text) as Session) : null;
+  } catch {
+    // A browser that blocks storage has no session. The rest of the editor still works.
+    return null;
+  }
 }
 
 export function idToken(): string {
@@ -237,26 +265,44 @@ export function takeNotice(): string | undefined {
   return value;
 }
 
-export function signOut(): void {
-  sessionStorage.removeItem(SESSION);
-  localStorage.removeItem(SIGNED_IN_BEFORE);
+const listeners = new Set<() => void>();
+
+// What shows a person, or what only a person can see, listens here, so nothing of it stays after Sign out.
+export function whenSignedOut(tell: () => void): () => void {
+  listeners.add(tell);
+  return () => void listeners.delete(tell);
 }
 
-const silentFailed = () => sessionStorage.getItem(SILENT_FAILED) !== null;
+function forget() {
+  sessionStorage.removeItem(SESSION);
+  listeners.forEach((tell) => tell());
+}
+
+export function signOut(): void {
+  localStorage.removeItem(SIGNED_IN_BEFORE);
+  forget();
+}
+
+// Signing out in one tab signs out of them all. The others hear the mark go from localStorage.
+window.addEventListener('storage', ({ key, newValue }) => {
+  if (key === null || (key === SIGNED_IN_BEFORE && newValue === null)) forget();
+});
+
+const silentAsked = () => sessionStorage.getItem(SILENT_ASKED) !== null;
 
 // A page that needs an account asks this when it opens. It may leave the page for a silent
 // request, at most once a tab, and only when it will be needed soon.
 export async function openAccountPage(): Promise<'in' | 'out' | 'leaving'> {
   const current = session();
   const left = current ? current.expiresAt - Date.now() : 0;
-  if (silentFailed()) return left > USABLE_FOR ? 'in' : 'out';
+  if (justCameBack() || silentAsked()) return left > USABLE_FOR ? 'in' : 'out';
   if (current && left > RENEW_BEFORE) return 'in';
   if (!current && localStorage.getItem(SIGNED_IN_BEFORE) === null) return 'out';
   try {
     await startLogin({ silent: true, quiet: !current });
     return 'leaving';
-  } catch (cause) {
-    notice = cause instanceof Error ? cause.message : PHRASES.notAnswering;
+  } catch {
+    // LS Login is not there. The button of the page says so when it is pressed.
     return left > USABLE_FOR ? 'in' : 'out';
   }
 }
@@ -267,7 +313,7 @@ export async function tokenForAction(then: Then): Promise<string | null> {
   try {
     return idToken();
   } catch (error) {
-    if (silentFailed() || !session()) throw error;
+    if (justCameBack() || silentAsked() || !session()) throw error;
   }
   await startLogin({ silent: true, then });
   return null;
