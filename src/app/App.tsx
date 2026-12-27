@@ -27,7 +27,7 @@ function LoginNotice() {
   useEffect(() => {
     const notice = takeNotice();
     if (!notice) return;
-    const again = notice === PHRASES.ended || notice === PHRASES.closed || notice === PHRASES.notChecked;
+    const again = notice !== PHRASES.notAnswering;
     toast({ title: notice, kind: 'error', action: { label: again ? 'Sign in' : 'Try again', onClick: () => signIn() } });
   }, []);
   return null;
