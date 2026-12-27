@@ -41,7 +41,7 @@ export function StepList({ tools, context, add, loading, order, onClose }: StepL
           value={query}
           placeholder="Find a step"
           onChange={(event) => setQuery(event.target.value)}
-          className={`box-border min-h-11 w-full rounded-lg border border-solid border-field bg-white px-3 font-sans text-[15px] leading-[22px] text-ink placeholder:text-faint focus-visible:border-action ${focusRing}`}
+          className={`box-border min-h-11 w-full rounded-lg border border-solid border-field bg-white px-3 font-sans text-[15px] leading-[22px] text-ink placeholder:text-faint narrow:text-base focus-visible:border-action ${focusRing}`}
         />
       </div>
       <p className="m-0 px-4 pt-1.5 pb-2 text-xs leading-4 text-muted">{context}</p>

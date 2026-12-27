@@ -17,7 +17,7 @@ export function Tabs<T extends string>({ label, tabs, value, onValueChange }: Ta
           <BaseTabs.Tab
             key={tab.value}
             value={tab.value}
-            className={`m-0 h-10 cursor-pointer border-0 border-b-2 font-sans border-solid border-transparent bg-transparent p-0 text-sm leading-5 font-medium text-muted hover:text-ink data-active:border-brand data-active:text-ink ${focusRing}`}
+            className={`m-0 h-11 cursor-pointer border-0 border-b-2 font-sans border-solid border-transparent bg-transparent p-0 text-sm leading-5 font-medium text-muted hover:text-ink data-active:border-brand data-active:text-ink ${focusRing}`}
           >
             {tab.label}
           </BaseTabs.Tab>
