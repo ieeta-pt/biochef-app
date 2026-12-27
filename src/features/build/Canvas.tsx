@@ -58,12 +58,16 @@ interface CanvasProps {
   // A block tapped, clicked, or chosen with Enter, which on a phone opens its panel.
   onNodeOpen?: (id: string) => void;
   run: (members: string[]) => void;
+  // Files let go of over the canvas.
+  onDropFiles?: (files: File[]) => void;
+  // What opens over the canvas, such as the start or the templates.
+  overlay?: ReactNode;
 }
 
 const nodeOf = (node: Node | undefined) => node as unknown as CanvasNode | undefined;
 const REASON_WIDTH = 288;
 
-export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run }: CanvasProps) {
+export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run, onDropFiles, overlay }: CanvasProps) {
   const { getNode, screenToFlowPosition, zoomIn, zoomOut, setCenter, getViewport, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
   const phone = useNarrow();
@@ -124,6 +128,11 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
   };
 
   const onDrop = (event: DragEvent) => {
+    if (event.dataTransfer.files.length > 0 && onDropFiles) {
+      event.preventDefault();
+      onDropFiles([...event.dataTransfer.files]);
+      return;
+    }
     const name = event.dataTransfer.getData(TOOL_DRAG_TYPE);
     if (!name) return;
     event.preventDefault();
@@ -159,7 +168,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         const target = event.target as HTMLElement;
         if ((event.key === 'Enter' || event.key === ' ') && target.classList.contains('react-flow__node') && target.dataset.id) onNodeOpen?.(target.dataset.id);
       }}
-      onDragOver={(event) => event.dataTransfer.types.includes(TOOL_DRAG_TYPE) && event.preventDefault()} onDrop={onDrop}>
+      onDragOver={(event) => (event.dataTransfer.types.includes(TOOL_DRAG_TYPE) || (onDropFiles && event.dataTransfer.types.includes('Files'))) && event.preventDefault()} onDrop={onDrop}>
       <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
         {choice ? (
           <Asking label={`Which input of ${choice.tool} takes it?`}>
@@ -272,6 +281,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
           }}
         />
       )}
+      {overlay}
     </div>
   );
 }

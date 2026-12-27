@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
-import { download } from './files';
+import { download, readFiles } from './files';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -39,4 +39,12 @@ it('reads each file of a .zip as chosen, and says which files it cannot read', a
     ['c.fa', 6, 'text'],
   ]);
   expect(problems).toEqual(['tool.exe is not a kind of file BioChef reads.']);
+});
+
+it('says it does not know a picture, and reads the rest', async () => {
+  const picture = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'gel.png');
+  const fasta = new File(['>a\nACGT\n'], 'a.fasta');
+  const { files, problems } = await readFiles([picture, fasta]);
+  expect(problems).toEqual(['gel.png is not a kind of file BioChef reads.']);
+  expect(files.map((file) => file.name)).toEqual(['a.fasta']);
 });

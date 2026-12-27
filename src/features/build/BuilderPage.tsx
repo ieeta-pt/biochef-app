@@ -6,20 +6,25 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { orderTools, toolsThatFit, typesInCatalogue } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
-import { fromFile, hasInputData, toFile } from '../../core/workflow/file';
-import { titleOf } from '../../core/workflow/names';
+import { fromFile, inputsWithData, toFile, type WorkflowFile } from '../../core/workflow/file';
+import { fileNameOf, titleOf } from '../../core/workflow/names';
 import { boundsOf } from '../../core/workflow/graph';
 import { earlierTry } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
 import type { CanvasNode } from '../../core/workflow/types';
-import { chooseFile, download } from '../../services/files';
+import { ACCEPT, chooseFile, chooseFiles, download, readFiles } from '../../services/files';
 import { openWorkflow } from '../../services/openWorkflow';
+import type { Template } from '../../core/workflow/templates';
+import { loadTemplate } from '../../services/templates';
 import type { Tool } from '../../services/registry/types';
 import { useCatalogue } from '../../services/useCatalogue';
 import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
+import { ExportDialog } from './ExportDialog';
+import { Start, type StartView } from './Start';
+import { Templates } from './Templates';
 import { focusRing } from '../../ui/focus';
 import { Menu } from '../../ui/Menu';
 import { Problem } from '../../ui/Problem';
@@ -31,7 +36,7 @@ import { Canvas } from './Canvas';
 import { frameAround } from './Frames';
 import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
-import { asCanvas, showNotices, useWorkflow } from './useWorkflow';
+import { asCanvas, message, showNotices, untouchedStart, useWorkflow } from './useWorkflow';
 import { useRun } from './useRun';
 
 // The two widths where the sides of the editor go over the canvas. Below the phone width they
@@ -52,6 +57,19 @@ export const sideOf = (state: unknown): Side | null => {
 export const blockOf = (state: unknown): string | null => {
   const block = (state as { block?: unknown } | null)?.block;
   return sideOf(state) === 'panel' && typeof block === 'string' ? block : null;
+};
+
+// What a workflow starts from, or the templates, open over the canvas. `depth` is how many entries
+// of the history a phone has for it, so that closing goes back past all of them.
+export interface Chooser {
+  view: StartView | 'templates';
+  template: string | null;
+  depth?: number;
+}
+export const chooserOf = (state: unknown): Chooser | null => {
+  const chooser = (state as { chooser?: Partial<Chooser> } | null)?.chooser;
+  if (!chooser || !['start', 'examples', 'templates'].includes(chooser.view as string)) return null;
+  return { view: chooser.view as Chooser['view'], template: typeof chooser.template === 'string' ? chooser.template : null, depth: typeof chooser.depth === 'number' ? chooser.depth : 0 };
 };
 
 // Always in view at the bottom of a phone: two buttons that share the width, 48 px high.
@@ -93,11 +111,30 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const [panelShown, setPanelShown] = useState(false);
   const [listShown, setListShown] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [chooserShown, setChooserShown] = useState<Chooser | null>(null);
   const [clearing, setClearing] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const side = phone ? sideOf(location.state) : null;
   const listOpen = phone ? side === 'list' : listShown;
+  const chooser = phone ? chooserOf(location.state) : chooserShown;
+  // On a phone the start is one entry of the history and a chosen template one more: the back
+  // button goes from the template to the list, and from there to the canvas.
+  const showChooser = useCallback(
+    (next: Chooser | null) => {
+      if (!phone) return setChooserShown(next);
+      const here = { pathname: location.pathname, search: location.search };
+      const current = chooserOf(location.state);
+      const depth = current?.depth ?? 0;
+      if (!next) return depth > 0 ? navigate(-depth) : current && navigate(here, { replace: true, state: null });
+      if (current && next.template && !current.template) return navigate(here, { state: { chooser: { ...next, depth: depth + 1 } } });
+      if (current?.template && !next.template && depth > 1) return navigate(-1);
+      if (current) return navigate(here, { replace: true, state: { chooser: { ...next, depth } } });
+      navigate(here, { replace: sideOf(location.state) !== null, state: { chooser: { ...next, depth: 1 } } });
+    },
+    [phone, location, navigate],
+  );
+  const openStart = useCallback(() => showChooser({ view: 'start', template: null }), [showChooser]);
   const panelOpen = phone ? side === 'panel' : panelShown;
   const openSide = useCallback(
     (next: Side, block?: string) => {
@@ -134,7 +171,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const [tab, setTab] = useState('parameters');
   const workflow = useWorkflow(chosen);
   const { nodes, edges, names, opened, openDraft, addTool, show, onNodesChange } = workflow;
-  const { getViewport, getNodes, setViewport } = useReactFlow();
+  const { getViewport, getNodes, setViewport, fitView } = useReactFlow();
 
   // On a phone, what was just added comes into view: these blocks, or the chosen ones.
   const bringIntoView = useCallback(
@@ -149,6 +186,15 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
       }, 150);
     },
     [phone, getNodes, setViewport],
+  );
+
+  // What joined the canvas from a file or a template comes into view.
+  const showAdded = useCallback(
+    (ids: string[]) => {
+      if (phone) return bringIntoView(ids);
+      setTimeout(() => void fitView({ nodes: ids.map((id) => ({ id })), duration: 300, maxZoom: 1, padding: 0.2 }), 150);
+    },
+    [phone, bringIntoView, fitView],
   );
 
   // A failed step, chosen with its Output open.
@@ -166,6 +212,15 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   useEffect(() => {
     openDraft();
   }, [openDraft]);
+
+  // A canvas that opens with nothing on it asks what it starts from, once. A tool sent from
+  // Explore goes there instead.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!opened || asked.current) return;
+    asked.current = true;
+    if (!toolToAdd && (nodes.length === 0 || untouchedStart(nodes))) openStart();
+  }, [opened, toolToAdd, nodes, openStart]);
 
   // On a phone only a tap opens the panel. A block that comes chosen, such as a new step, leaves
   // the canvas in view.
@@ -263,26 +318,71 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
       }
     : workflow;
 
-  const importWorkflow = async () => {
-    const file = await chooseFile('application/json');
-    if (!file) return;
-    const read = fromFile(await file.text());
+  // A file, a template or the draft opens with openWorkflow, which says what changed since it was
+  // saved. A file or a template joins the canvas beside what is there.
+  const bring = async (saved: WorkflowFile, name?: string): Promise<boolean> => {
+    const result = await openWorkflow(saved);
+    if ('notLoaded' in result) {
+      toast({ title: `${listed(result.notLoaded)} could not be loaded, so the workflow was not opened. Try again in a moment.`, kind: 'error' });
+      return false;
+    }
+    showAdded(workflow.bring(result.canvas, name));
+    showNotices(result.notices);
+    return true;
+  };
+
+  const importText = async (text: string) => {
+    const read = fromFile(text);
     if ('error' in read) {
       toast({ title: read.error, kind: 'error' });
       return;
     }
-    const result = await openWorkflow(read.canvas);
-    if ('notLoaded' in result) {
-      toast({ title: `${listed(result.notLoaded)} could not be loaded, so the file was not opened. Try again in a moment.`, kind: 'error' });
-      return;
-    }
-    show(result.canvas, true);
-    if (result.notices.length === 0) toast({ title: 'Workflow imported successfully' });
-    showNotices(result.notices);
+    if (await bring(read.canvas)) toast({ title: 'Workflow imported successfully' });
   };
 
-  const exportWorkflow = (withData: boolean) => download('workflow.json', toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names }, { withData, rules: workflowRules }));
-  const askOrExport = () => (hasInputData(asCanvas(nodes, edges)) ? setExporting(true) : exportWorkflow(false));
+  const importWorkflow = async () => {
+    const file = await chooseFile('application/json');
+    if (file) await importText(await file.text());
+  };
+
+  // Data files go into data blocks. What cannot be read is said, one line for each.
+  const takeFiles = async (files: File[]) => {
+    const { files: read, problems } = await readFiles(files);
+    for (const problem of problems) toast({ title: problem, kind: 'error' });
+    workflow.takeFiles(read);
+  };
+
+  // A workflow file let go of over the canvas is imported, and other files become data.
+  const dropFiles = async (files: File[]) => {
+    const isJson = (file: File) => file.name.toLowerCase().endsWith('.json');
+    for (const file of files.filter(isJson)) await importText(await file.text());
+    const data = files.filter((file) => !isJson(file));
+    if (data.length > 0) await takeFiles(data);
+  };
+
+  const putTemplate = async (template: Template) => {
+    try {
+      if (await bring(await loadTemplate(template), template.name)) showChooser(null);
+    } catch (error) {
+      toast({ title: `${template.name} could not be loaded.`, body: message(error), kind: 'error' });
+    }
+  };
+
+  const exportWorkflow = (fileName: string, withData: boolean) => {
+    setExporting(false);
+    download(fileName, toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names }, { withData, rules: workflowRules }));
+  };
+  const askOrExport = () => setExporting(true);
+  const canvasTypes = [...new Set(nodes.flatMap((node) => {
+    const canvasNode = node as unknown as CanvasNode;
+    return canvasNode.type === 'inputWorkflowNode' && inputsWithData({ nodes: [canvasNode], edges: [] }) ? typesGiven(canvasNode, workflowRules).slice(0, 1) : [];
+  }))];
+  const empty = nodes.length === 0 || untouchedStart(nodes) !== null;
+  const clearCanvas = () => {
+    workflow.clear();
+    openStart();
+  };
+  const startWorkflow = { ...workflow, addData: openStart, clear: clearCanvas };
 
   const title = titleOf(asCanvas(nodes, edges), names);
   const time = workflow.savedAt?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -362,7 +462,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
               variant="danger"
               onClick={() => {
                 setClearing(false);
-                workflow.clear();
+                clearCanvas();
               }}
             >
               Clear the canvas
@@ -370,36 +470,14 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
           </>
         }
       />
-      <Dialog
+      <ExportDialog
         open={exporting}
         onOpenChange={setExporting}
-        title="Include your input data?"
-        description="The workflow can be exported with or without the data loaded in its Input nodes. Anyone who opens a file with data can read it."
-        actions={
-          <>
-            <DialogClose>
-              <Button>Cancel</Button>
-            </DialogClose>
-            <Button
-              onClick={() => {
-                setExporting(false);
-                exportWorkflow(true);
-              }}
-            >
-              Export with data
-            </Button>
-            <Button
-              variant="primary"
-              autoFocus
-              onClick={() => {
-                setExporting(false);
-                exportWorkflow(false);
-              }}
-            >
-              Export without data
-            </Button>
-          </>
-        }
+        title={title}
+        fileName={fileNameOf(title)}
+        blocks={nodes.length}
+        withText={inputsWithData(asCanvas(nodes, edges))}
+        onExport={exportWorkflow}
       />
 
       <div className="relative flex min-h-0 flex-1">
@@ -425,10 +503,47 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
           order={order}
           loading={workflow.loading}
           choice={workflow.choice}
-          workflow={workflow}
+          workflow={startWorkflow}
           onSelectionChange={onSelectionChange}
           onNodeOpen={onNodeOpen}
           run={run}
+          onDropFiles={(files) => void dropFiles(files)}
+          overlay={
+            chooser &&
+            (chooser.view === 'templates' ? (
+              <Templates
+                phone={phone}
+                canvasTypes={canvasTypes}
+                chosen={chooser.template}
+                choose={(template) => showChooser({ view: 'templates', template })}
+                onPut={(template) => void putTemplate(template)}
+                onClose={() => showChooser(null)}
+              />
+            ) : (
+              <Start
+                view={chooser.view}
+                setView={(view) => showChooser({ view, template: null })}
+                phone={phone}
+                closeLabel={empty ? 'Start with an empty canvas' : 'Close'}
+                onFile={async () => {
+                  const files = await chooseFiles(ACCEPT);
+                  if (files.length === 0) return;
+                  showChooser(null);
+                  await takeFiles(files);
+                }}
+                onExample={(type) => {
+                  showChooser(null);
+                  workflow.addExample(type);
+                }}
+                onTemplates={() => showChooser({ view: 'templates', template: null })}
+                onImport={() => {
+                  showChooser(null);
+                  void importWorkflow();
+                }}
+                onClose={() => showChooser(null)}
+              />
+            ))
+          }
         />
 
         {showRight && (
@@ -450,7 +565,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
       </div>
       {phone && (
         <div className={dock}>
-          <Button onClick={workflow.addData}>Add data</Button>
+          <Button onClick={openStart}>Add data</Button>
           <Button ref={blocksButton} variant="primary" aria-expanded={listOpen} onClick={() => openSide('list')}>
             <Plus aria-hidden="true" size={18} />
             Add a step

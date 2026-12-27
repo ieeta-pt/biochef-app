@@ -73,10 +73,13 @@ export function toFile(canvas: WorkflowFile, { withData, rules }: { withData: bo
   return JSON.stringify({ nodes, edges: written.edges, viewport: canvas.viewport, names: canvas.names }, null, 2);
 }
 
+// How many data blocks hold text that a file could take.
+export function inputsWithData(canvas: Canvas): number {
+  return canvas.nodes.filter((node) => node.type === 'inputWorkflowNode' && Object.values(node.data.outputs ?? {}).some(isText)).length;
+}
+
 export function hasInputData(canvas: Canvas): boolean {
-  return canvas.nodes.some(
-    (node) => node.type === 'inputWorkflowNode' && Object.values(node.data.outputs ?? {}).some(isText),
-  );
+  return inputsWithData(canvas) > 0;
 }
 
 function readPosition(value: unknown): Position {
