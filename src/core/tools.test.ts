@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COMMON_TOOLS } from './commonTools';
-import { firstType, groupTools, orderTools, searchTools, toolsWithType, typesInCatalogue } from './tools';
+import { firstType, groupTools, orderTools, searchTools, toolsThatTake, toolsWithType, typesInCatalogue } from './tools';
 
 const tool = (id: string, extra: Partial<{ name: string; description: string; category: string | null; inputTypes: string[]; outputTypes: string[] }> = {}) => ({
   id,
@@ -43,6 +43,11 @@ describe('searching', () => {
 });
 
 describe('the type filter', () => {
+  it('keeps only the tools that take the type, for what can start from it', () => {
+    const tools = [{ name: 'a', inputTypes: ['VCF'] }, { name: 'b', outputTypes: ['VCF'] }, { name: 'c' }];
+    expect(toolsThatTake(tools, 'VCF').map((tool) => tool.name)).toEqual(['a']);
+  });
+
   it('keeps the tools that take the type or give it', () => {
     expect(toolsWithType(all, 'SAM').map((t) => t.id)).toEqual(['minimap2.align']);
     expect(toolsWithType(all, 'NUM').map((t) => t.id)).toEqual(['coreutils.seq']);

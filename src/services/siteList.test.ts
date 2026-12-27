@@ -129,6 +129,7 @@ describe('the site list', () => {
     const { readSiteList, currentSiteList, SiteListExpired } = await load();
     expect((await readSiteList()).expired).toBe(true);
     await expect(currentSiteList()).rejects.toBeInstanceOf(SiteListExpired);
+    await expect(currentSiteList()).rejects.toThrow('The list of nodes ended on 31 December 2036.');
   });
 
   it('refuses a layer whose bytes are not its digest', async () => {

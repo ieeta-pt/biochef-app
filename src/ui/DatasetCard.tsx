@@ -11,7 +11,7 @@ export function DatasetCard({ dataset, onOpen }: { dataset: DatasetDescription; 
     <>
       <span className="block text-[15px] leading-[22px] font-semibold break-words text-ink">{dataset.title}</span>
       {dataset.description && <span className="mt-0.5 block truncate text-[13px] leading-5 text-soft">{dataset.description}</span>}
-      <span className="mt-2 flex flex-wrap gap-1.5">
+      <span className="mt-2 flex flex-wrap items-center gap-1.5">
         {dataset.data_type ? <TypeTag type={dataset.data_type} /> : <span className={tag}>Type not given</span>}
         {dataset.references?.map((reference) => <span key={reference} className={tag}>{reference}</span>)}
         {dataset.size && <span className={tag}>{sizeText(dataset.size)}</span>}

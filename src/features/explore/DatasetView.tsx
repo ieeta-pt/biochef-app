@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { nodeLetter, sizeText } from '../../core/siteData';
+import { toolsThatTake } from '../../core/tools';
 import type { SiteList } from '../../services/siteList';
 import { focusRing } from '../../ui/focus';
 import { NodeMark } from '../../ui/NodeMark';
@@ -24,7 +25,7 @@ function ToolsForType({ type }: { type: string }) {
       </p>
     );
   }
-  const count = catalogue.tools.filter((tool) => tool.inputTypes?.includes(type)).length;
+  const count = toolsThatTake(catalogue.tools, type).length;
   if (count === 0) {
     return (
       <p className="m-0 text-sm leading-5">
@@ -38,7 +39,7 @@ function ToolsForType({ type }: { type: string }) {
   return (
     <p className="m-0 text-sm leading-5">
       {count.toLocaleString('en-US')} {count === 1 ? 'tool takes' : 'tools take'} {type}.{' '}
-      <Link to={{ pathname: '/explore/tools', search: `?type=${encodeURIComponent(type)}` }} className={link}>See them</Link>
+      <Link to={{ pathname: '/explore/tools', search: `?takes=${encodeURIComponent(type)}` }} className={link}>See them</Link>
     </p>
   );
 }
@@ -86,11 +87,11 @@ export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteL
       {expired && <ExpiredNotice expiresAt={list.expires_at} />}
       {crumbs}
       <h2 ref={heading} tabIndex={-1} className="m-0 text-[22px] leading-[30px] font-semibold break-words outline-none">{dataset.title}</h2>
-      <p className="m-0 mt-1 max-w-[80ch] text-[15px] leading-[22px] break-words text-soft">
-        {dataset.description && <>{dataset.description} </>}
-        {node.node} published this description. The data stays in the node.
+      {dataset.description && <p className="m-0 mt-1 max-w-[80ch] text-[15px] leading-[22px] break-words text-soft">{dataset.description}</p>}
+      <p className="m-0 mt-1 text-sm leading-5 break-words text-muted">
+        {node.node} published {dataset.description ? 'this description' : 'it without a description'}. The data stays in the node.
       </p>
-      <p className="m-0 mt-2.5 flex flex-wrap gap-1.5">
+      <p className="m-0 mt-2.5 flex flex-wrap items-center gap-1.5">
         {dataset.data_type ? <TypeTag type={dataset.data_type} /> : <span className={tag}>Type not given</span>}
         {dataset.references?.map((reference) => <span key={reference} className={tag}>{reference}</span>)}
         {dataset.size && <span className={tag}>{sizeText(dataset.size)}</span>}

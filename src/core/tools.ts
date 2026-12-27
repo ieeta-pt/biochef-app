@@ -28,6 +28,11 @@ export function toolsWithType<T extends ToolSummary>(tools: T[], type: string | 
   return tools.filter((tool) => tool.inputTypes?.includes(type) || tool.outputTypes?.includes(type));
 }
 
+// The tools that can start from it.
+export function toolsThatTake<T extends ToolSummary>(tools: T[], type: string): T[] {
+  return tools.filter((tool) => tool.inputTypes?.includes(type));
+}
+
 // The common ones first, in the order of their list, then the rest by name.
 export function orderTools<T extends ToolSummary>(tools: T[]): T[] {
   const rank = (tool: T) => {

@@ -10,6 +10,7 @@ const world = vi.hoisted(() => ({
   key: 'spki' as string | undefined,
   read: (): Promise<{ list: unknown; expired: boolean }> => Promise.reject(new Error('not set')),
   token: false,
+  signOut: () => {},
   sites: vi.fn(async () => ({ data: [] as { node: string; status: string }[] })),
   tools: [] as unknown[],
   toolsLoad: (): Promise<boolean> => Promise.resolve(true),
@@ -24,6 +25,10 @@ vi.mock('../../services/login/login', () => ({
   idToken: () => {
     if (!world.token) throw new Error('signed out');
     return 'id-token';
+  },
+  whenSignedOut: (tell: () => void) => {
+    world.signOut = tell;
+    return () => undefined;
   },
 }));
 vi.mock('../../services/coordinator', () => ({ coordinator: () => ({ GET: world.sites }) }));
@@ -222,6 +227,11 @@ describe('whether a node answers', () => {
     expect(world.sites).toHaveBeenCalledWith('/api/v1/sites');
     const badge = (name: string) => within(screen.getByRole('heading', { name }).closest('header')!).queryByText(/Online|Having trouble|Not answering/)?.textContent;
     expect([badge('silo-a'), badge('silo-b'), badge('silo-c')]).toEqual(['Online', 'Having trouble', 'Not answering']);
+    // Nothing is broken for the person when a node does not answer, so it is not red.
+    expect(screen.getByText('Not answering').className).toContain('text-warn');
+    // Only someone signed in sees it.
+    act(() => world.signOut());
+    expect(screen.queryByText('Online')).toBeNull();
   });
 });
 
@@ -229,14 +239,22 @@ describe('one dataset', () => {
   it('says who published it, where its type comes from, how it may be used, and the tools that take it', async () => {
     await open('/explore/data/silo-a/silo-a-exomes');
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Exome variants, adults');
-    expect(screen.getByText('Whole exomes of adults silo-a published this description. The data stays in the node.')).toBeTruthy();
+    expect(screen.getByText('Whole exomes of adults')).toBeTruthy();
+    expect(screen.getByText('silo-a published this description. The data stays in the node.')).toBeTruthy();
     expect(screen.getByText('silo-a gave this type.')).toBeTruthy();
     const use = screen.getByRole('region', { name: 'How you may use it' });
     expect(within(use).getByText('General research use')).toBeTruthy();
     expect(within(use).getByText('DUO:0000042')).toBeTruthy();
     expect(screen.getByText(/2 tools take VCF\./)).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: 'See them' }));
+    expect(where).toBe('/explore/tools?takes=VCF');
+    await settle();
+    // The list has the same tools that were counted, and not the ones that only give the type.
+    expect(screen.getByText('2 tools take VCF')).toBeTruthy();
+    expect(document.querySelectorAll('[data-tool]')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'VCF' }));
     expect(where).toBe('/explore/tools?type=VCF');
+    expect(screen.getByText('3 tools use VCF')).toBeTruthy();
   });
 
   it('says no tool takes a type, with where to ask for one', async () => {
@@ -248,7 +266,7 @@ describe('one dataset', () => {
 
   it('shows only the title and the type for a dataset with nothing else', async () => {
     await open('/explore/data/silo-b/silo-b-reads');
-    expect(screen.getByText('silo-b published this description. The data stays in the node.')).toBeTruthy();
+    expect(screen.getByText('silo-b published it without a description. The data stays in the node.')).toBeTruthy();
     expect(screen.getAllByText('Type not given').length).toBeGreaterThan(0);
     expect(screen.queryByRole('region', { name: 'How you may use it' })).toBeNull();
     expect(screen.queryByText(/tools? takes?/)).toBeNull();

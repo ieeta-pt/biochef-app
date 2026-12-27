@@ -2,7 +2,7 @@ import { ArrowRight, ChevronRight, Search, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { firstType, groupTools, orderTools, searchTools, toolsWithType, typesInCatalogue } from '../../core/tools';
+import { firstType, groupTools, orderTools, searchTools, toolsThatTake, toolsWithType, typesInCatalogue } from '../../core/tools';
 import type { Tool } from '../../services/registry/types';
 import { settings } from '../../services/settings';
 import { Button } from '../../ui/Button';
@@ -83,7 +83,9 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   const location = useLocation();
   const id = useParams()['*'] || null;
   const [params, setParams] = useSearchParams();
-  const chosen = params.get('type');
+  // From a dataset the list has only the tools that take its type. The filter has the ones that give it too.
+  const takes = params.get('takes');
+  const chosen = takes ?? params.get('type');
   const [query, setQuery] = useState('');
   const [filterOpen, setFilterOpen] = useState(chosen !== null);
   const [view, setView] = useState<'common' | 'groups' | string>('common');
@@ -92,7 +94,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   const canBuild = useWideEnough(900);
 
   const types = useMemo(() => typesInCatalogue(tools), [tools]);
-  const ofType = useMemo(() => orderTools(toolsWithType(tools, chosen)), [tools, chosen]);
+  const ofType = useMemo(() => orderTools(takes ? toolsThatTake(tools, takes) : toolsWithType(tools, chosen)), [tools, takes, chosen]);
   const found = searchTools(ofType, query);
   const groups = useMemo(() => groupTools(ofType), [ofType]);
   const searching = query.trim() !== '';
@@ -103,6 +105,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
 
   const choose = (type: string | null) => {
     const next = new URLSearchParams(params);
+    next.delete('takes');
     if (type) next.set('type', type);
     else next.delete('type');
     setParams(next);
@@ -115,9 +118,10 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   };
 
   const one = ofType.length === 1;
+  const verb = `${takes ? 'take' : 'use'}${one || ofType.length === 0 ? 's' : ''}`;
   const count = chosen && ofType.length === 0
-    ? `No tool in the catalogue uses ${chosen}.`
-    : `${searching ? `${found.length} of ` : ''}${ofType.length} ${one ? 'tool' : 'tools'}${chosen ? ` ${one ? 'uses' : 'use'} ${chosen}` : ''}`;
+    ? `No tool in the catalogue ${verb} ${chosen}.`
+    : `${searching ? `${found.length} of ` : ''}${ofType.length} ${one ? 'tool' : 'tools'}${chosen ? ` ${verb} ${chosen}` : ''}`;
 
   return (
     <>

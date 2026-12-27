@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { coordinator } from '../../services/coordinator';
-import { idToken } from '../../services/login/login';
+import { idToken, whenSignedOut } from '../../services/login/login';
 import { readSiteList, SiteListError } from '../../services/siteList';
 import type { SiteList } from '../../services/siteList';
 
@@ -50,8 +50,13 @@ export function useNodeStatus(): Map<string, NodeStatus> {
       ({ data }) => current && data && setStatuses(new Map(data.map((site) => [site.node, site.status]))),
       (error: unknown) => console.warn('The status of the nodes was not shown', error),
     );
+    const stop = whenSignedOut(() => {
+      current = false;
+      setStatuses(new Map());
+    });
     return () => {
       current = false;
+      stop();
     };
   }, []);
   return statuses;

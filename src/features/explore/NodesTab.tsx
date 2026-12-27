@@ -14,7 +14,7 @@ const SHOWN = 5;
 const STATUS: Record<NodeStatus, { tone: BadgeTone; text: string }> = {
   online: { tone: 'ok', text: 'Online' },
   degraded: { tone: 'warn', text: 'Having trouble' },
-  offline: { tone: 'bad', text: 'Not answering' },
+  offline: { tone: 'warn', text: 'Not answering' },
 };
 const linkStyle = `cursor-pointer border-0 bg-transparent p-0 font-sans text-sm font-medium text-action-dark underline underline-offset-3 hover:text-deep ${focusRing}`;
 
