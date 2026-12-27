@@ -11,6 +11,7 @@ const svc = vi.hoisted(() => ({
   create: vi.fn(async (_o: { copyPassword?: string }) => ({ copy: null as null | { name: string; bytes: Uint8Array } })),
   bind: vi.fn(async (_note: string) => undefined),
   back: null as null | { problem: string | null; note: string },
+  warning: null as string | null,
   toasts: [] as unknown[],
   downloads: [] as string[],
 }));
@@ -26,6 +27,7 @@ vi.mock('../../services/keys', () => ({
   createKeys: (o: { copyPassword?: string }) => svc.create(o),
   bindKeys: (note: string) => svc.bind(note),
   finishBinding: async () => svc.back,
+  keysWarning: () => svc.warning,
   passwordProblem: (a: string, b: string) => (a.length < 12 ? 'The password needs 12 characters or more.' : a !== b ? 'The two passwords are not the same.' : null),
 }));
 vi.mock('../../services/login/login', () => ({
@@ -57,6 +59,7 @@ beforeEach(() => {
   svc.support = 'ok';
   svc.keys = null;
   svc.back = null;
+  svc.warning = null;
   svc.toasts = [];
   svc.downloads = [];
   svc.restore.mockReset().mockResolvedValue(undefined);
@@ -78,7 +81,7 @@ describe('the account page', () => {
 
   it('without keys, says when they are made and offers the copy', async () => {
     await open();
-    expect(screen.getByText(/There are no keys in this browser yet/)).toBeTruthy();
+    expect(screen.getByText(/There are no keys in this browser yet.*If you made them in another browser, bring them from your copy\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Bring my keys from a copy' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Make new keys' })).toBeNull();
   });
@@ -97,6 +100,20 @@ describe('the account page', () => {
     expect(screen.getByText(/You didn’t save a copy, so they are only here\./)).toBeTruthy();
     click('Tie them to me');
     expect(svc.bind).toHaveBeenCalledWith('Your keys are tied to you');
+  });
+
+  it('says that a browser deletes keys without a copy, only where it does', async () => {
+    svc.warning = 'So save a copy.';
+    svc.keys = { ...KEYS, copySavedAt: null };
+    await open();
+    expect(screen.getByText('This browser deletes them after seven days without opening BioChef.')).toBeTruthy();
+    click('Make new keys');
+    click('Make new keys');
+    expect(screen.getByText('So save a copy.')).toBeTruthy();
+    cleanup();
+    svc.keys = KEYS;
+    await open();
+    expect(screen.queryByText(/deletes them after seven days/)).toBeNull();
   });
 
   it.each([

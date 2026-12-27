@@ -1,7 +1,7 @@
 import { Menu } from '@base-ui/react/menu';
 import { LogIn } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { session, signOut, startLogin, whenSignedOut } from '../services/login/login';
 import type { Person } from '../services/login/login';
 import { settings } from '../services/settings';
@@ -29,7 +29,6 @@ export function signIn(returnTo?: string) {
 // The bottom of the bar: Sign in, or who is signed in, with Sign out.
 export function Account({ wide, side = 'right' }: { wide: boolean; side?: 'right' | 'top' }) {
   const [person, setPerson] = useState(() => session()?.person);
-  const navigate = useNavigate();
   useEffect(() => whenSignedOut(() => setPerson(undefined)), []);
   if (!settings().studies) return null;
   const look = barItem(wide, false);
@@ -67,9 +66,9 @@ export function Account({ wide, side = 'right' }: { wide: boolean; side?: 'right
               {person.name && <p className="m-0 truncate text-[15px] leading-5 font-semibold">{person.name}</p>}
               {person.email && <p className="m-0 truncate text-sm leading-5 text-muted">{person.email}</p>}
             </div>
-            <Menu.Item className={MENU_ITEM} onClick={() => navigate('/account')}>
+            <Menu.LinkItem closeOnClick className={`${MENU_ITEM} text-ink no-underline`} render={<Link to="/account" />}>
               Account and keys
-            </Menu.Item>
+            </Menu.LinkItem>
             <Menu.Item className={MENU_ITEM} onClick={signOut}>
               Sign out
             </Menu.Item>

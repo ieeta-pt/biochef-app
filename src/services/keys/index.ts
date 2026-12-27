@@ -8,6 +8,8 @@ import type { StoredKeys } from './store';
 
 export const MIN_PASSWORD = 12;
 const COPY = 'biochef.key-copy.v1';
+// A copy has less than 1 KB. A larger file is not one, and is not read.
+const COPY_LIMIT = 64 * 1024;
 const BIND = 'bind-keys';
 const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const;
 const X25519 = { name: 'X25519' } as const;
@@ -20,6 +22,7 @@ export const KEY_PHRASES = {
   different: 'The two passwords are not the same.',
   notKept: 'This browser did not keep the keys, so nothing changed. Try again.',
   none: 'There are no keys in this browser.',
+  shortLived: 'This browser deletes your keys after seven days without opening BioChef, so save a copy.',
   notBound: 'LS Login answered for other keys or another person, so the keys are not tied to you yet. Try again.',
 };
 
@@ -77,6 +80,13 @@ export async function keysSupport(): Promise<Support> {
   return 'ok';
 }
 
+// Safari, and every browser on an iPhone or an iPad, deletes what a site keeps after seven days of use
+// without opening it. Only WebKit has gesture events, and a site on the home screen is left alone.
+export function keysWarning(): string | null {
+  const webkit = 'GestureEvent' in window;
+  return webkit && !window.matchMedia?.('(display-mode: standalone)').matches ? KEY_PHRASES.shortLived : null;
+}
+
 const publicOf = (jwk: JsonWebKey): MemberKey => ({ kty: 'EC', crv: 'P-256', x: jwk.x!, y: jwk.y! });
 
 // Imported again with extractable false: from here on the browser will not hand them out.
@@ -101,6 +111,8 @@ async function keep(signing: JsonWebKey, result: JsonWebKey, person: string, mad
     console.warn('The keys could not be written to IndexedDB:', cause instanceof Error ? cause.name : 'unknown error');
     throw new KeysError(KEY_PHRASES.notKept);
   }
+  // Asks the browser not to delete them when it needs room. It may say no, and nothing else changes.
+  void navigator.storage?.persist?.().catch(() => undefined);
   return stored;
 }
 
@@ -153,6 +165,7 @@ async function readCopy(bytes: Uint8Array, password: string): Promise<CopyFile> 
 
 export async function restoreKeys(file: Blob, password: string): Promise<void> {
   const person = me();
+  if (file.size > COPY_LIMIT) throw new KeysError(KEY_PHRASES.notACopy);
   const copy = await readCopy(new Uint8Array(await file.arrayBuffer()), password);
   if (personId(copy.person) !== personId(person)) throw new KeysError(KEY_PHRASES.otherAccount);
   try {

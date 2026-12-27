@@ -6,26 +6,32 @@ import { Page } from '../ui/Page';
 import { Spinner } from '../ui/Spinner';
 import { signIn } from './Account';
 
-// What a page of studies shows to someone who has not signed in.
-export function NeedsAccount() {
+interface NeedsAccountProps {
+  title?: string;
+  // Why to sign in, on a page that is not about studies.
+  why?: string;
+}
+
+// What a page of studies, or another that needs an account, shows to someone who has not signed in.
+export function NeedsAccount({ title = 'Studies', why }: NeedsAccountProps) {
   return (
-    <Page title="Studies">
+    <Page title={title}>
       <div className="flex max-w-[560px] flex-col items-start gap-3">
         <p className="m-0 text-soft">
-          Studies are where you run workflows in the nodes, with other researchers. Sign in to see the ones you made or
-          joined, and what needs you in each.
+          {why ??
+            'Studies are where you run workflows in the nodes, with other researchers. Sign in to see the ones you made or joined, and what needs you in each.'}
         </p>
         <Button variant="primary" onClick={() => signIn()}>
           Sign in with LS Login
         </Button>
-        <p className="m-0 text-sm leading-5 text-muted">LS Login brings you back to your studies.</p>
+        <p className="m-0 text-sm leading-5 text-muted">LS Login brings you back {why ? 'here' : 'to your studies'}.</p>
       </div>
     </Page>
   );
 }
 
 // A page that needs an account. It renews the login first when it is about to end.
-export function RequiresAccount({ children }: { children: ReactNode }) {
+export function RequiresAccount({ children, ...signedOut }: NeedsAccountProps & { children: ReactNode }) {
   const [state, setState] = useState<'in' | 'out' | 'leaving' | 'asking'>('asking');
   useEffect(() => {
     let open = true;
@@ -41,7 +47,7 @@ export function RequiresAccount({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => whenSignedOut(() => setState('out')), []);
   if (state === 'in') return <>{children}</>;
-  if (state === 'out') return <NeedsAccount />;
+  if (state === 'out') return <NeedsAccount {...signedOut} />;
   return (
     <div className="flex h-[var(--page-height)] items-center justify-center">
       <Spinner label="Checking your sign in" />

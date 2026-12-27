@@ -16,12 +16,14 @@ export interface KeysChoiceProps {
   make: (copyPassword?: string) => Promise<KeysCopy | null>;
   // What is wrong with the password and the one typed again, or null.
   passwordProblem: (password: string, again: string) => string | null;
+  // Why a copy matters more in this browser, or null.
+  warning: string | null;
   onDone: (copy: KeysCopy | null) => void;
   onCancel: () => void;
 }
 
 // Asks about the copy before any key is made, because it can only be saved then.
-export function KeysChoice({ make, passwordProblem, onDone, onCancel }: KeysChoiceProps) {
+export function KeysChoice({ make, passwordProblem, warning, onDone, onCancel }: KeysChoiceProps) {
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [busy, setBusy] = useState<'copy' | 'none' | null>(null);
@@ -75,6 +77,7 @@ export function KeysChoice({ make, passwordProblem, onDone, onCancel }: KeysChoi
         made. You need it if you change computer or clear this browser’s data. It is a file locked with a password you
         choose, and without that password nobody can open it, you included.
       </p>
+      {warning && <p className="m-0 font-semibold text-warn">{warning}</p>}
       <Field
         label="A password for the copy, with 12 characters or more"
         help="Whoever has the file can try passwords without limit, so a long phrase is better."
@@ -105,7 +108,7 @@ export function KeysChoice({ make, passwordProblem, onDone, onCancel }: KeysChoi
 }
 
 // The same choice in a window, for where keys are made away from the account page.
-// It does not close by itself while a copy waits to be confirmed.
+// It does not close by itself while the keys are being made, or while a copy waits to be confirmed.
 export function KeysDialog({ open, ...props }: KeysChoiceProps & { open: boolean }) {
   const [waiting, setWaiting] = useState(false);
   return (
@@ -118,9 +121,14 @@ export function KeysDialog({ open, ...props }: KeysChoiceProps & { open: boolean
       <KeysChoice
         {...props}
         make={async (password) => {
-          const copy = await props.make(password);
-          setWaiting(copy !== null);
-          return copy;
+          setWaiting(true);
+          let copy: KeysCopy | null = null;
+          try {
+            copy = await props.make(password);
+            return copy;
+          } finally {
+            setWaiting(copy !== null);
+          }
         }}
         onDone={(copy) => {
           setWaiting(false);
