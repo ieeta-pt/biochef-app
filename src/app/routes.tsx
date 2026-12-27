@@ -4,11 +4,13 @@ import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { focusRing } from '../ui/focus';
 import { Page } from '../ui/Page';
 import { Spinner } from '../ui/Spinner';
+import { RequiresAccount } from './NeedsAccount';
 
 const ExplorePage = lazy(() => import('../features/explore/ExplorePage'));
 const TryTool = lazy(() => import('./TryTool'));
 const BuildPage = lazy(() => import('./BuildPage'));
 const AboutPage = lazy(() => import('../pages/AboutPage'));
+const AccountPage = lazy(() => import('../features/account/AccountPage'));
 const UiGallery = process.env.NODE_ENV === 'production' ? null : lazy(() => import('./UiGallery'));
 
 // Names the tab, and waits for the page to load.
@@ -47,6 +49,7 @@ export function AppRoutes() {
       <Route path="/explore/tools/:id/try" element={<Screen name="Try a tool"><TryTool /></Screen>} />
       <Route path="/build" element={<Screen name="Builder"><BuildPage /></Screen>} />
       <Route path="/workflow" element={<Navigate to="/build" replace />} />
+      <Route path="/account" element={<Screen name="Account"><RequiresAccount><AccountPage /></RequiresAccount></Screen>} />
       <Route path="/about" element={<Screen name="About"><AboutPage /></Screen>} />
       {UiGallery && <Route path="/ui" element={<Screen name="Components"><UiGallery /></Screen>} />}
       <Route path="*" element={<Screen name="Page not found"><NotFound /></Screen>} />
