@@ -1,9 +1,10 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import './reactFlow.css';
-import WorkflowPage from '../pages/WorkflowPage';
+import BuilderPage from '../features/build/BuilderPage';
+import WorkflowPanel, { edgeTypes, nodeTypes } from '../pages/WorkflowPage';
 
 // Here, so that React Flow loads with the Builder and not with the first page.
 // Its look comes after its own styles, or they would undo it.
@@ -22,9 +23,17 @@ export default function BuildPage() {
     setParams(rest, { replace: true });
   }, [params, setParams]);
 
+  const onToolAdded = useCallback(() => setToolToAdd(null), []);
+
   return (
     <ReactFlowProvider>
-      <WorkflowPage toolToAdd={toolToAdd} onToolAdded={() => setToolToAdd(null)} />
+      <BuilderPage
+        toolToAdd={toolToAdd}
+        onToolAdded={onToolAdded}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        panel={(chosen) => <WorkflowPanel selectedId={chosen} />}
+      />
     </ReactFlowProvider>
   );
 }

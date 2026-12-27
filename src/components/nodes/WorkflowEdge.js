@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { BaseEdge, getBezierPath, useNodesData, useReactFlow } from '@xyflow/react';
 import { connectionFits } from '../../core/workflow/connections';
 import { workflowRules } from '../../services/workflowRules';
-import { getDefaultEdgeColor, getEdgeColor } from '../../utils/typeDefinitions';
+import { getDefaultEdgeColor } from '../../utils/typeDefinitions';
+import { typeColours } from '../../ui/typeColours';
 import { getTool, getToolInputByName, getToolOutputByName } from '../../services/registry/catalog';
 import { detectAllDataTypes } from '../../utils/detectDataType';
 
@@ -89,7 +90,8 @@ export function WorkflowEdge(props) {
     //   throw `connection between "${sourceNode.data.label}-${sourceHandleId}" and "${targetNode.data.label}-${targetHandleId}" somehow has now matching types`
     // }
 
-    setEdgeColor(getEdgeColor(matchingTypes[0]));
+    // The colours of the legend under the canvas.
+    setEdgeColor(`var(--color-${typeColours(matchingTypes[0] ?? '').line})`);
     setEdgeLabel(matchingTypes.join(", "));
   }, [
     sourceHandleData.data.outputs,
