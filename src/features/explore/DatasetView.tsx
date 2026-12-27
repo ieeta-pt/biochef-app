@@ -1,0 +1,122 @@
+import { Link, useLocation } from 'react-router-dom';
+import { nodeLetter, sizeText } from '../../core/siteData';
+import type { SiteList } from '../../services/siteList';
+import { focusRing } from '../../ui/focus';
+import { NodeMark } from '../../ui/NodeMark';
+import { TypeTag } from '../../ui/TypeTag';
+import { ExpiredNotice } from './NodesTab';
+import { useCatalogue } from './useCatalogue';
+
+const ASK_FOR_A_TOOL = 'https://github.com/ieeta-pt/biochef-recipes/issues/new';
+const link = `rounded-sm font-sans font-medium text-action-dark underline underline-offset-3 hover:text-deep ${focusRing}`;
+const tag = 'box-border inline-flex h-[22px] items-center rounded-md bg-line-soft px-2 text-xs leading-[22px] text-soft whitespace-nowrap';
+const box = 'box-border flex min-w-0 flex-col gap-2 rounded-2xl bg-rail p-[18px]';
+
+function ToolsForType({ type }: { type: string }) {
+  const { catalogue, retry } = useCatalogue();
+  if (catalogue.state === 'loading') return <p className="m-0 text-sm leading-5 text-soft">Counting the tools that take {type}…</p>;
+  if (catalogue.state !== 'ready') {
+    return (
+      <p role="alert" className="m-0 text-sm leading-5 text-soft">
+        The list of tools could not be loaded, so they are not counted.{' '}
+        <button type="button" onClick={retry} className={`cursor-pointer border-0 bg-transparent p-0 text-sm ${link}`}>Try again</button>
+      </p>
+    );
+  }
+  const count = catalogue.tools.filter((tool) => tool.inputTypes?.includes(type)).length;
+  if (count === 0) {
+    return (
+      <p className="m-0 text-sm leading-5">
+        No tool takes this type yet.{' '}
+        <a href={ASK_FOR_A_TOOL} target="_blank" rel="noreferrer" className={link}>
+          Ask for one<span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      </p>
+    );
+  }
+  return (
+    <p className="m-0 text-sm leading-5">
+      {count.toLocaleString('en-US')} {count === 1 ? 'tool takes' : 'tools take'} {type}.{' '}
+      <Link to={{ pathname: '/explore/tools', search: `?type=${encodeURIComponent(type)}` }} className={link}>See them</Link>
+    </p>
+  );
+}
+
+export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteList; expired: boolean; node: string; id: string }) {
+  const location = useLocation();
+  const back = { pathname: '/explore/data', search: location.search };
+  const index = list.nodes.findIndex((candidate) => candidate.node === nodeName);
+  const node = list.nodes[index];
+  const dataset = node?.datasets.find((candidate) => candidate.id === id);
+
+  const crumbs = (
+    <nav aria-label="Where you are" className="mb-3 flex flex-wrap items-center gap-2 text-sm leading-5">
+      <Link to={back} className={link}>All nodes</Link>
+      {node && (
+        <>
+          <span aria-hidden="true" className="text-faint">/</span>
+          <span className="inline-flex items-center gap-1.5">
+            <NodeMark index={index} letter={nodeLetter(node.node)} name={node.node} nameShown size="small" />
+            {node.node}
+          </span>
+        </>
+      )}
+    </nav>
+  );
+
+  if (!dataset) {
+    return (
+      <>
+        {crumbs}
+        <h2 className="m-0 text-[22px] leading-[30px] font-semibold">This dataset is not in the list of nodes</h2>
+        <p className="m-0 mt-1 text-[15px] leading-[22px] text-soft">
+          {node ? `${node.node} no longer publishes it.` : `${nodeName} is not in the list of nodes.`} The list may have changed since the link was made.
+        </p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {expired && <ExpiredNotice expiresAt={list.expires_at} />}
+      {crumbs}
+      <h2 className="m-0 text-[22px] leading-[30px] font-semibold break-words">{dataset.title}</h2>
+      <p className="m-0 mt-1 max-w-[80ch] text-[15px] leading-[22px] break-words text-soft">
+        {dataset.description && <>{dataset.description} </>}
+        {node.node} published this description. The data stays in the node.
+      </p>
+      <p className="m-0 mt-2.5 flex flex-wrap gap-1.5">
+        {dataset.data_type ? <TypeTag type={dataset.data_type} /> : <span className={tag}>Type not given</span>}
+        {dataset.references?.map((reference) => <span key={reference} className={tag}>{reference}</span>)}
+        {dataset.size && <span className={tag}>{sizeText(dataset.size)}</span>}
+      </p>
+
+      <div className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] items-start gap-4">
+        <section aria-labelledby="dataset-type" className={box}>
+          <h3 id="dataset-type" className="m-0 text-[15px] leading-[22px] font-semibold">Its type</h3>
+          {dataset.data_type ? (
+            <>
+              <p className="m-0 text-sm leading-5">{node.node} gave this type.</p>
+              <ToolsForType type={dataset.data_type} />
+            </>
+          ) : (
+            <p className="m-0 text-sm leading-5 text-soft">Type not given</p>
+          )}
+        </section>
+        {dataset.use_conditions && dataset.use_conditions.length > 0 && (
+          <section aria-labelledby="dataset-use" className={box}>
+            <h3 id="dataset-use" className="m-0 text-[15px] leading-[22px] font-semibold">How you may use it</h3>
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              {dataset.use_conditions.map((condition) => (
+                <li key={`${condition.label}\n${condition.code ?? ''}`}>
+                  <span className="block text-[15px] leading-[22px] font-semibold break-words">{condition.label}</span>
+                  {condition.code && <span className="block font-mono text-xs leading-[18px] break-words text-soft">{condition.code}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+    </>
+  );
+}
