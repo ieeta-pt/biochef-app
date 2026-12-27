@@ -135,7 +135,19 @@ describe('trying a tool', () => {
     expect(added.map((node) => node.data.label)).toEqual(['Example FASTA', 'Example FASTA', 'Align (minimap2)']);
     expect(workflow.edges.filter((edge) => edge.target === tried!.step).map((edge) => edge.targetHandle)).toEqual(['ref', 'reads']);
     expect(Object.values(workflow.names)).toContain('Try Align (minimap2)');
-    expect(workflow.nodes.find((node) => node.id === 'input-1')).toBeTruthy();
+    // The empty data block of a new canvas gave way to it.
+    expect(workflow.nodes.map((node) => node.data.label)).toEqual(['Example FASTA', 'Example FASTA', 'Align (minimap2)']);
+  });
+
+  it('leaves a data block that holds something', async () => {
+    act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>a\nACGT' } } }));
+    await act(async () => {
+      const pending = workflow.addTry('Align (minimap2)');
+      await settle();
+      registry.loads.forEach((load) => load(true));
+      await pending;
+    });
+    expect(workflow.nodes.map((node) => node.data.label)).toEqual(['Input', 'Example FASTA', 'Example FASTA', 'Align (minimap2)']);
   });
 
   it('says why when an input has no example, and adds nothing', async () => {

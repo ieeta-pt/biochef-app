@@ -48,6 +48,12 @@ export function showNotices(notices: Notice[]) {
 
 const sameNames = (a: Names, b: Names) => JSON.stringify(a) === JSON.stringify(b);
 
+// Whether a data block holds anything, typed or read from a file.
+const textIn = (value: unknown) => {
+  const data = (value as { data?: unknown } | undefined)?.data;
+  return typeof data === 'string' ? data.length > 0 : data instanceof Uint8Array ? data.length > 0 : false;
+};
+
 // The canvas, its names and its draft, and the ways to change them. `chosen` is the block the
 // person chose last, kept apart from whether a panel shows it.
 export function useWorkflow(chosen: string | null) {
@@ -219,30 +225,34 @@ export function useWorkflow(chosen: string | null) {
         toast({ title: `${tool.name} has no example data for each of its inputs, so it cannot be tried here.`, kind: 'error' });
         return null;
       }
-      const { nodes: current, edges: currentEdges } = latest.current;
+      // The empty data block a new canvas starts with gives way to the try.
+      const start = latest.current.nodes as unknown as CanvasNode[];
+      const untouched = start.length === 1 && start[0].type === 'inputWorkflowNode' && !start[0].data.fileName && !textIn(start[0].data.outputs?.out);
+      const current = untouched ? [] : latest.current.nodes;
+      const currentEdges = untouched ? [] : latest.current.edges;
       const width = Math.max(examples.length, 1) * (BLOCK_WIDTH + 40);
-      const start = besideWorkflows(asCanvas(current, currentEdges), { ...centre(), width, height: BLOCK_HEIGHT * 4 }, FRAME_ROOM);
-      const taken = ids();
+      const place = besideWorkflows(asCanvas(current, currentEdges), { ...centre(), width, height: BLOCK_HEIGHT * 4 }, FRAME_ROOM);
+      const taken = current.map((node) => node.id);
       const data: CanvasNode[] = examples.map((example, index) => {
         const id = newId('input', taken);
         taken.push(id);
         return {
           id,
           type: 'inputWorkflowNode',
-          position: { x: start.x + index * (BLOCK_WIDTH + 40), y: start.y },
+          position: { x: place.x + index * (BLOCK_WIDTH + 40), y: place.y },
           data: { label: `Example ${example.type}`, outputs: { out: { kind: 'text', data: example.text } }, readAs: example.type },
         };
       });
       const step = {
         id: newId(tool.id ?? tool.name, taken),
         type: 'workflowNode',
-        position: { x: start.x, y: start.y + (examples.length ? BLOCK_HEIGHT * 3 : 0) },
+        position: { x: place.x, y: place.y + (examples.length ? BLOCK_HEIGHT * 3 : 0) },
         data: { label: tool.name, outputs: {}, repo: toolReferenceOf(tool), version: tool.version, paramValues: startingValues(tool) },
       } as CanvasNode;
       const joins = examples.map((example, index) => ({ id: `${data[index].id}-${step.id}-${example.input}`, type: 'workflowEdge', source: data[index].id, sourceHandle: 'out', target: step.id, targetHandle: example.input }) as Edge);
       const added = [...data, step];
-      setNodes((previous) => [...previous.map((node) => ({ ...node, selected: false })), ...asNodes(added)]);
-      setEdges((previous) => [...previous, ...joins]);
+      setNodes((previous) => [...(untouched ? [] : previous.map((node) => ({ ...node, selected: false }))), ...asNodes(added)]);
+      setEdges((previous) => [...(untouched ? [] : previous), ...joins]);
       setNames((previous) => ({ ...previous, [added[0].id]: tryName(tool.name) }));
       return { step: step.id, members: added.map((node) => node.id) };
     } catch (error) {
