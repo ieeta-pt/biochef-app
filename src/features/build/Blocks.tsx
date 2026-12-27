@@ -69,7 +69,7 @@ function Box({ width, selected, state, name, sub, children }: { width: number; s
       style={{ width }}
     >
       {state && <State state={state} />}
-      <div className="truncate text-[13px] leading-[18px] font-semibold text-ink">{name}</div>
+      <div className="line-clamp-2 text-[13px] leading-[18px] font-semibold break-words text-ink">{name}</div>
       {sub && <div className="truncate text-[11px] leading-4 text-muted">{sub}</div>}
       {children}
     </div>
