@@ -91,6 +91,16 @@ describe('the site list', () => {
     await expect(readSiteList()).rejects.toThrow('older than one this browser has seen');
   });
 
+  it('still reads the list in a browser that blocks storage', async () => {
+    vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+    await serve(V.site_list.raw, V.site_list.signature);
+    const { readSiteList } = await load();
+    expect((await readSiteList()).list.nodes).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
+
   it('shows a list past its date, but does not let it be used', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2037-01-01T00:00:00Z'));

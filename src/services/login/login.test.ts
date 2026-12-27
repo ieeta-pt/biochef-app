@@ -19,7 +19,7 @@ vi.mock('../blobStore', () => ({
 const { loadSettings } = await import('../settings');
 const { saveDraft } = await import('../drafts');
 const login = await import('./login');
-const { PHRASES, browser, finishLogin, idToken, openAccountPage, session, signOut, startLogin, takeNotice, takeReturn } = login;
+const { PHRASES, browser, finishLogin, idToken, openAccountPage, session, signOut, startLogin, takeNotice, takeReturn, whenSignedOut } = login;
 
 const ISSUER = 'https://login.test/oidc/';
 const CLIENT = 'biochef-editor';
@@ -48,9 +48,17 @@ async function sign(claims: Record<string, unknown>, with_ = key.privateKey) {
 let change: (claims: Record<string, unknown>) => Record<string, unknown> = (claims) => claims;
 let signer = key.privateKey;
 let nonceAsked = '';
+let tokens: 'answers' | 'does not answer' | 'is down' = 'answers';
+const patient: boolean[] = [];
+// The clock of the page, which does not follow the time of the computer.
+let ticks = 0;
+const aLittleLater = () => void (ticks += 2 * 60_000);
 
 async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = String(input instanceof Request ? input.url : input);
+  patient.push(init?.signal instanceof AbortSignal);
+  if (url === `${ISSUER}token` && tokens === 'does not answer') throw new TypeError('Failed to fetch');
+  if (url === `${ISSUER}token` && tokens === 'is down') return new Response('Down', { status: 503 });
   const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
   if (url === `${ISSUER}.well-known/openid-configuration`) {
     return json({
@@ -86,11 +94,15 @@ async function goAndComeBack(answer: Record<string, string> = { code: 'the-code'
 }
 
 beforeEach(async () => {
+  aLittleLater();
+  vi.spyOn(performance, 'now').mockImplementation(() => ticks);
   localStorage.clear();
   sessionStorage.clear();
   left.length = 0;
   change = (claims) => claims;
   signer = key.privateKey;
+  tokens = 'answers';
+  patient.length = 0;
   writes.done = false;
   vi.spyOn(browser, 'leave').mockImplementation((url) => void left.push(url));
   vi.stubGlobal('fetch', async () =>
@@ -152,22 +164,57 @@ describe('signing in', () => {
     expect(takeNotice()).toBe(PHRASES.notChecked);
   });
 
-  it('ignores a state it does not know, and one older than ten minutes', async () => {
+  it('ignores a state it does not know', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await startLogin();
     window.history.pushState(null, '', '/?code=the-code&state=not-mine');
     await finishLogin();
     expect(window.location.search).toBe('');
     expect(session()).toBeNull();
+    expect(takeNotice()).toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
 
-    const state = new URL(left[0]).searchParams.get('state')!;
-    nonceAsked = new URL(left[0]).searchParams.get('nonce')!;
+  it('makes no session when it took more than ten minutes, goes back to where it was and says so', async () => {
+    await startLogin({ returnTo: '/studies/s-1' });
+    const asked = new URL(left[0]).searchParams;
+    nonceAsked = asked.get('nonce')!;
     const now = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(now + 11 * 60_000);
-    window.history.pushState(null, '', `/?code=the-code&state=${state}`);
+    window.history.pushState(null, '', `/?code=the-code&state=${asked.get('state')}`);
     await finishLogin();
     expect(session()).toBeNull();
-    expect(warn).toHaveBeenCalledTimes(2);
+    expect(window.location.hash).toBe('#/studies/s-1');
+    expect(takeNotice()).toBe(PHRASES.tookTooLong);
+  });
+
+  it('waits for LS Login only so long, in every request', async () => {
+    await goAndComeBack();
+    expect(patient.length).toBeGreaterThanOrEqual(4);
+    expect(patient).not.toContain(false);
+  });
+
+  it.each(['does not answer', 'is down'] as const)('tells the page that asked when LS Login %s for the token', async (how) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    tokens = how;
+    await goAndComeBack({ code: 'the-code' }, { nonce: 'a-key-nonce', then: { kind: 'keys' } });
+    expect(takeReturn('keys')).toEqual({ then: { kind: 'keys' }, error: PHRASES.notAnswering });
+    expect(takeNotice()).toBe(PHRASES.notAnswering);
+  });
+
+  it('leaves the words to the page that asked, when the request is quiet', async () => {
+    await goAndComeBack({ error: 'access_denied' }, { quiet: true, nonce: 'a-key-nonce', then: { kind: 'keys' } });
+    expect(takeReturn('keys')).toEqual({ then: { kind: 'keys' }, error: PHRASES.closed });
+    expect(takeNotice()).toBeUndefined();
+  });
+
+  it('has no session in a browser that blocks storage, and says why when it is asked to sign in', async () => {
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+    expect(session()).toBeNull();
+    await expect(startLogin()).rejects.toThrow(PHRASES.noStorage);
+    expect(left).toHaveLength(0);
   });
 
   it('makes no session from a token whose nonce binds keys, and gives it to who asked, once', async () => {
@@ -226,6 +273,7 @@ describe('renewing without bother', () => {
     const current = session()!;
     sessionStorage.setItem('biochef.login.session', JSON.stringify({ ...current, expiresAt: Date.now() + milliseconds }));
     left.length = 0;
+    aLittleLater();
   }
 
   it('does nothing on a page that needs an account while the login has time left', async () => {
@@ -247,6 +295,7 @@ describe('renewing without bother', () => {
       expect(window.location.hash).toBe('#/studies/s-1');
       expect(takeNotice()).toBe(PHRASES.ended);
 
+      aLittleLater();
       expect(await openAccountPage()).toBe('in');
       expect(left).toHaveLength(1);
     },
@@ -256,19 +305,75 @@ describe('renewing without bother', () => {
     await goAndComeBack();
     sessionStorage.clear();
     left.length = 0;
+    aLittleLater();
     expect(await openAccountPage()).toBe('leaving');
     const asked = new URL(left[0]);
     window.history.pushState(null, '', `/?${new URLSearchParams({ state: asked.searchParams.get('state')!, error: 'login_required' })}`);
     await finishLogin();
     expect(takeNotice()).toBeUndefined();
+    aLittleLater();
     expect(await openAccountPage()).toBe('out');
     expect(left).toHaveLength(1);
+  });
+
+  it('does not leave again in the first minute, whatever the token or the time of the computer say', async () => {
+    change = (claims) => ({ ...claims, exp: Math.floor(Date.now() / 1000) + 120 });
+    await goAndComeBack();
+    expect(await openAccountPage()).toBe('in');
+    vi.spyOn(Date, 'now').mockReturnValue(session()!.expiresAt - 30_000);
+    expect(await openAccountPage()).toBe('out');
+    await expect(login.tokenForAction({ kind: 'send' })).rejects.toThrow(login.NeedsLogin);
+    expect(left).toHaveLength(1);
+    aLittleLater();
+    expect(await openAccountPage()).toBe('leaving');
+  });
+
+  it.each([
+    ['another error', { error: 'server_error' }, () => {}],
+    ['a code whose token does not come', { code: 'the-code' }, () => void (tokens = 'does not answer')],
+    ['a token that does not pass the checks', { code: 'the-code' }, () => void (signer = otherKey.privateKey)],
+    ['the back button, with no answer at all', null, () => {}],
+  ])('leaves only once, whatever comes back, with %s', async (_, answer, spoil) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    localStorage.setItem('biochef.signed-in-before', '1');
+    spoil();
+    expect(await openAccountPage()).toBe('leaving');
+    const asked = new URL(left[0]).searchParams;
+    nonceAsked = asked.get('nonce')!;
+    window.history.pushState(null, '', answer ? `/?${new URLSearchParams({ state: asked.get('state')!, ...answer })}` : '/#/studies');
+    await finishLogin();
+    aLittleLater();
+    expect(await openAccountPage()).toBe('out');
+    expect(left).toHaveLength(1);
+
+    // Signing in by hand works again, and with it the silent request.
+    signer = key.privateKey;
+    tokens = 'answers';
+    await goAndComeBack();
+    aLittleLater();
+    expect(await openAccountPage()).toBe('in');
+    sessionStorage.removeItem('biochef.login.session');
+    expect(await openAccountPage()).toBe('leaving');
+  });
+
+  it('signs out of the other tabs too', async () => {
+    await goAndComeBack();
+    const told = vi.fn();
+    const stop = whenSignedOut(told);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'biochef.bar', newValue: null }));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'biochef.signed-in-before', newValue: '1' }));
+    expect(session()).not.toBeNull();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'biochef.signed-in-before', newValue: null }));
+    expect(session()).toBeNull();
+    expect(told).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it('does not sign in by itself after Sign out', async () => {
     await goAndComeBack();
     signOut();
     left.length = 0;
+    aLittleLater();
     expect(session()).toBeNull();
     expect(await openAccountPage()).toBe('out');
     expect(left).toEqual([]);
@@ -282,6 +387,7 @@ describe('renewing without bother', () => {
     window.history.pushState(null, '', `/?${new URLSearchParams({ state: asked.searchParams.get('state')!, error: 'consent_required' })}`);
     await finishLogin();
     expect(takeReturn('send')?.error).toBe(PHRASES.ended);
+    aLittleLater();
     await expect(login.tokenForAction({ kind: 'send' })).rejects.toThrow(login.NeedsLogin);
     expect(left).toHaveLength(1);
   });

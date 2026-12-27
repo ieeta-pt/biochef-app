@@ -56,7 +56,7 @@ describe('the coordinator', () => {
   it('turns a problem into a phrase', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ title: 'Conflict', status: 409, detail: 'another job has this request_id' }), { status: 409 }));
     const { coordinator } = await import('.');
-    await expect(coordinator().POST('/api/v1/studies/{study_id}/jobs', { params: { path: { study_id: 'sha256:x' } }, body: { request_id: 'r', tasks: [] } })).rejects.toThrow('another job has this request_id');
+    await expect(coordinator().POST('/api/v1/studies/{study_id}/jobs', { params: { path: { study_id: 'sha256:x' } }, body: { request_id: 'r', tasks: [] } })).rejects.toThrow('Another job has this request_id.');
   });
 });
 

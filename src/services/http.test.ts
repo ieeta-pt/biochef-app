@@ -51,14 +51,17 @@ describe('send', () => {
     await expect(sendJson(SERVICE, URL_)).rejects.toBeInstanceOf(NotFound);
   });
 
-  it.each([409, 422])('gives the phrase of the service on a %i', async (status) => {
-    fetchMock.mockResolvedValue(answer(status, { detail: 'the study has ended' }));
-    await expect(sendJson(SERVICE, URL_, 'POST', {})).rejects.toThrow('the study has ended');
+  it.each([403, 409, 413, 422, 429])('gives the phrase of the service on a %i, as a sentence', async (status) => {
+    for (const detail of ['the study has ended', ' The study has ended. ']) {
+      fetchMock.mockResolvedValue(answer(status, { detail }));
+      const error = (await sendJson(SERVICE, URL_, 'POST', {}).catch((e: unknown) => e)) as Error;
+      expect(error.message).toBe('The study has ended.');
+    }
   });
 
   it('gives the phrase of a problem from the coordinator', async () => {
     fetchMock.mockResolvedValue(answer(409, { title: 'Conflict', status: 409, detail: 'another job has this request_id' }, { 'Content-Type': 'application/problem+json' }));
-    await expect(sendJson('The coordinator', URL_, 'POST', {})).rejects.toThrow('another job has this request_id');
+    await expect(sendJson('The coordinator', URL_, 'POST', {})).rejects.toThrow('Another job has this request_id.');
   });
 
   it('does not show a 422 whose detail is a list, and says who answered', async () => {

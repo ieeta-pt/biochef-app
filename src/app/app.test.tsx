@@ -39,6 +39,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const STUDIES = { studiesUrl: 'https://studies.test', coordinatorUrl: 'https://coordinator.test', loginIssuer: 'https://login.test/', loginClientId: 'biochef-editor' };
+const ana = { person: { issuer: 'https://login.test/', sub: 'a-1', name: 'Ana Maria Silva', email: 'ana@example.org' }, idToken: 'x.y.z', expiresAt: Date.now() + 600_000 };
+
 describe('the addresses', () => {
   it('opens / on the tools', async () => {
     await open('#/');
@@ -120,12 +123,62 @@ describe('the bar', () => {
     expect(barWidth()).toBe('264px');
   });
 
-  it('takes no width on a narrow screen, where it is a row at the top', async () => {
-    const narrow = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined };
-    vi.spyOn(window, 'matchMedia').mockReturnValue(narrow as unknown as MediaQueryList);
-    await open('#/build');
-    expect(barWidth()).toBe('0px');
-    expect(screen.queryByRole('button', { name: 'Expand the menu' })).toBeNull();
+  describe('on a narrow screen', () => {
+    beforeEach(() => {
+      const narrow = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined };
+      vi.spyOn(window, 'matchMedia').mockReturnValue(narrow as unknown as MediaQueryList);
+    });
+    const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+
+    it('is one row that says where you are, and takes no width', async () => {
+      await open('#/build');
+      expect(barWidth()).toBe('0px');
+      expect(document.documentElement.style.getPropertyValue('--page-height')).toBe('calc(100dvh - 56px)');
+      expect(screen.getByText('Builder')).toBeTruthy();
+      expect(screen.queryByRole('link', { name: 'Explore' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Expand the menu' })).toBeNull();
+    });
+
+    it('opens the places over the page, and closes when you choose one, or the one where you are', async () => {
+      await open('#/build');
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      await settle();
+      expect(screen.getByRole('link', { name: 'Workflow Builder' }).getAttribute('aria-current')).toBe('page');
+      fireEvent.click(screen.getByRole('link', { name: 'Workflow Builder' }));
+      await settle();
+      expect(screen.queryByRole('link', { name: 'Explore' })).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      await settle();
+      fireEvent.click(screen.getByRole('link', { name: 'Explore' }));
+      await settle();
+      expect(window.location.hash).toBe('#/explore/tools');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }));
+    });
+
+    it('opens the account menu above its button, because beside it there is no room', async () => {
+      await useSettings(STUDIES);
+      sessionStorage.setItem('biochef.login.session', JSON.stringify(ana));
+      await open('#/build');
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+      await settle();
+      expect(screen.getByRole('menu').getAttribute('data-side')).toBe('top');
+    });
+
+    it('closes when the back button changes the page under it', async () => {
+      await open('#/build');
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      await settle();
+      act(() => {
+        window.location.hash = '#/nowhere';
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await settle();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('skips to the page without changing the address', async () => {
@@ -137,9 +190,6 @@ describe('the bar', () => {
 });
 
 describe('the account in the bar', () => {
-  const STUDIES = { studiesUrl: 'https://studies.test', coordinatorUrl: 'https://coordinator.test', loginIssuer: 'https://login.test/', loginClientId: 'biochef-editor' };
-  const ana = { person: { issuer: 'https://login.test/', sub: 'a-1', name: 'Ana Maria Silva', email: 'ana@example.org' }, idToken: 'x.y.z', expiresAt: Date.now() + 600_000 };
-
   it('has no Sign in when the server has no studies', async () => {
     await open('#/build');
     expect(screen.queryByText('Sign in')).toBeNull();
@@ -182,5 +232,48 @@ describe('the account in the bar', () => {
     });
     expect(screen.queryByText('The studies')).toBeNull();
     expect(screen.getByRole('button', { name: 'Sign in with LS Login' })).toBeTruthy();
+  });
+
+  it('takes the studies off the page when the person signs out, here or in another tab', async () => {
+    await useSettings(STUDIES);
+    const { RequiresAccount } = await import('./NeedsAccount');
+    const { signOut } = await import('../services/login/login');
+    for (const leave of [
+      signOut,
+      () => window.dispatchEvent(new StorageEvent('storage', { key: 'biochef.signed-in-before', newValue: null })),
+    ]) {
+      sessionStorage.setItem('biochef.login.session', JSON.stringify(ana));
+      localStorage.setItem('biochef.signed-in-before', '1');
+      const { unmount } = render(<RequiresAccount><p>The studies</p></RequiresAccount>);
+      await act(async () => undefined);
+      expect(screen.getByText('The studies')).toBeTruthy();
+      act(() => void leave());
+      expect(screen.queryByText('The studies')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Sign in with LS Login' })).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it('asks again when the back button brings the page back still waiting for LS Login', async () => {
+    await useSettings(STUDIES);
+    const login = await import('../services/login/login');
+    const ask = vi.spyOn(login, 'openAccountPage').mockResolvedValueOnce('leaving').mockResolvedValue('out');
+    const { RequiresAccount } = await import('./NeedsAccount');
+    render(<RequiresAccount><p>The studies</p></RequiresAccount>);
+    await act(async () => undefined);
+    expect(screen.getByText('Checking your sign in')).toBeTruthy();
+    await act(async () => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })));
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Sign in with LS Login' })).toBeTruthy();
+  });
+
+  it('still draws the page and Sign in when the browser blocks storage', async () => {
+    await useSettings(STUDIES);
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+    await open('#/build');
+    expect(screen.getByText('The builder')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
   });
 });
