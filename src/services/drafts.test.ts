@@ -94,4 +94,29 @@ describe('the draft in the browser', () => {
     });
     expect(() => saveDraft(canvas({}))).toThrow('full');
   });
+
+  it('saves, closes and opens three files of 5 MB, one per node, with the big ones out of localStorage', async () => {
+    const file = (letter: string) => ({ fileName: `reads_${letter}.fastq`, out: { kind: 'text', data: letter.repeat(5_000_000) } });
+    const [first, ...more] = ['A', 'B', 'C'].map(file);
+    const saved = canvas({ out: first.out });
+    const input = saved.nodes[0];
+    if (input.type !== 'inputWorkflowNode') throw new Error('no input');
+    input.data = { ...input.data, fileName: first.fileName, moreFiles: more };
+    saveDraft({ ...saved, testWith: 'files' });
+    await flush();
+    expect(localStorage.getItem('workflow')!.length).toBeLessThan(3000);
+    expect([...blobs.keys()].sort()).toEqual(['inmore0', 'inmore1', 'inout']);
+
+    const read = await loadDraft();
+    if (!read || !('canvas' in read)) throw new Error('not read');
+    expect(read.canvas.testWith).toBe('files');
+    const back = read.canvas.nodes[0];
+    if (back.type !== 'inputWorkflowNode') throw new Error('no input');
+    expect(back.data.fileName).toBe('reads_A.fastq');
+    expect((back.data.outputs!.out as { data: string }).data).toHaveLength(5_000_000);
+    expect(back.data.moreFiles!.map((each) => [each.fileName, (each.out as { data: string }).data.slice(0, 3), (each.out as { data: string }).data.length])).toEqual([
+      ['reads_B.fastq', 'BBB', 5_000_000],
+      ['reads_C.fastq', 'CCC', 5_000_000],
+    ]);
+  });
 });

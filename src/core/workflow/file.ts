@@ -1,4 +1,5 @@
 import type { Names } from './names';
+import type { TestWith } from './nodeFiles';
 import { withResultNodes } from './results';
 import type { Canvas, CanvasEdge, CanvasNode, ParameterValue, Position, Rules } from './types';
 
@@ -11,6 +12,8 @@ export interface Viewport {
 export interface WorkflowFile extends Canvas {
   viewport?: Viewport;
   names?: Names;
+  // Left out when a test runs on the data in each block.
+  testWith?: TestWith;
 }
 
 export type Read = { canvas: WorkflowFile } | { error: string };
@@ -46,7 +49,8 @@ function splitReference(reference: string | undefined): { repo?: string; digest?
 const EMPTY_RUN = { outputs: {}, output: {}, toolMessages: {}, isRunning: false, runCalled: false };
 
 // What a node keeps when it is written down: no run results, no messages, and of the
-// input data only what keepValue returns.
+// input data only what keepValue returns. The files a data block holds for the other nodes are
+// asked for as "more0", "more1" and on.
 export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, node: string, key: string) => unknown): CanvasNode[] {
   return nodes.map((node) => {
     const outputs: Plain = {};
@@ -59,6 +63,14 @@ export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, no
     // What a run said stays on the canvas: a log can be long, and it is not part of the workflow.
     const { run: _run, ...kept } = node.data as Plain;
     const data: Plain = { ...kept, ...EMPTY_RUN, outputs };
+    delete data.moreFiles;
+    if (node.type === 'inputWorkflowNode') {
+      const more = (node.data.moreFiles ?? []).flatMap((file, index) => {
+        const value = keepValue(file.out, node.id, `more${index}`);
+        return value === undefined ? [] : [{ ...(file.fileName ? { fileName: file.fileName } : {}), out: value }];
+      });
+      if (more.length > 0) data.moreFiles = more;
+    }
     return { ...node, data } as CanvasNode;
   });
 }
@@ -70,8 +82,11 @@ const isText = (value: unknown) => isPlain(value) && value.kind === 'text' && ty
 export function toFile(canvas: WorkflowFile, { withData, rules }: { withData: boolean; rules: Pick<Rules, 'toolOf'> }): string {
   const written = withResultNodes(canvas, rules);
   const nodes = writtenNodes(written.nodes, (value) => (withData && isText(value) ? value : undefined));
-  return JSON.stringify({ nodes, edges: written.edges, viewport: canvas.viewport, names: canvas.names }, null, 2);
+  return JSON.stringify({ nodes, edges: written.edges, viewport: canvas.viewport, names: canvas.names, ...testWithOf(canvas) }, null, 2);
 }
+
+// Written only when it is not the usual.
+export const testWithOf = (canvas: WorkflowFile): Pick<WorkflowFile, 'testWith'> => (canvas.testWith === 'files' ? { testWith: 'files' } : {});
 
 // How many data blocks hold text that a file could take.
 export function inputsWithData(canvas: Canvas): number {
@@ -109,6 +124,20 @@ function readOutputs(value: unknown, references: boolean): Plain {
   return outputs;
 }
 
+// A data block holds at most this many files, one for each node.
+export const MOST_NODES = 100;
+
+function readMoreFiles(value: unknown, references: boolean): { moreFiles?: { fileName?: string; out: unknown }[] } {
+  if (!Array.isArray(value)) return {};
+  const more = value.slice(0, MOST_NODES - 1).flatMap((file) => {
+    if (!isPlain(file)) return [];
+    const out = readOutputs({ out: file.out }, references).out;
+    if (out === undefined) return [];
+    return [{ ...(text(file.fileName) ? { fileName: (file.fileName as string).slice(0, NAME_LENGTH) } : {}), out }];
+  });
+  return more.length > 0 ? { moreFiles: more } : {};
+}
+
 function readNode(value: unknown, references: boolean): CanvasNode | string {
   if (!isPlain(value) || !text(value.id) || !NODE_TYPES.includes(value.type as string)) return NOT_A_WORKFLOW;
   const id = value.id as string;
@@ -124,6 +153,7 @@ function readNode(value: unknown, references: boolean): CanvasNode | string {
         outputs: readOutputs(data.outputs, references),
         ...(text(data.fileName) ? { fileName: (data.fileName as string).slice(0, NAME_LENGTH) } : {}),
         ...(text(data.readAs) ? { readAs: data.readAs as string } : {}),
+        ...readMoreFiles(data.moreFiles, references),
       },
     };
   }
@@ -211,6 +241,7 @@ export function fromFile(fileText: string, { references = false }: { references?
   }
   const names = readNames(raw.names, ids);
   if (names) canvas.names = names;
+  if (raw.testWith === 'files') canvas.testWith = 'files';
   return { canvas };
 }
 

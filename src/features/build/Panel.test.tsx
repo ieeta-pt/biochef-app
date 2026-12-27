@@ -198,3 +198,57 @@ describe('What a step gave', () => {
     expect(saved.files).toEqual([['sort.txt', 'chrom\tdepth\nchr1\t3\nchr2\t4\n', 'text/plain']]);
   });
 });
+
+describe('Test with', () => {
+  const file = (name: string) => ({ name, value: { kind: 'text', data: `${name}\n` } }) as never;
+
+  it('gives each file of a data block a node, and the first stays where the block keeps it', () => {
+    open('none', [{ source: 'i', sourceHandle: 'out', target: 'j', targetHandle: 'left' }]);
+    expect(screen.getByRole('radio', { name: /Example data/ }).getAttribute('aria-checked')).toBe('true');
+    act(() => fireEvent.click(screen.getByRole('radio', { name: /My files, one per node/ })));
+    expect(workflow.testWith).toBe('files');
+    act(() => workflow.addNodeFiles('i', [file('reads_B.fastq'), file('reads_C.fastq')]));
+    const list = screen.getByRole('list', { name: 'Files of Notes' });
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      expect.stringContaining('as Node A'),
+      expect.stringContaining('reads_B.fastqLIST, 14 Bas Node B'),
+      expect.stringContaining('reads_C.fastqLIST, 14 Bas Node C'),
+    ]);
+    const input = workflow.nodes.find((node) => node.id === 'i')!.data as { outputs?: unknown; moreFiles?: { fileName: string }[] };
+    expect((input.outputs as { out: { data: string } }).out.data).toBe('some words\nand more words\n');
+    expect(input.moreFiles?.map((each) => each.fileName)).toEqual(['reads_B.fastq', 'reads_C.fastq']);
+
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Remove reads_B.fastq, Node B' })));
+    expect(within(screen.getByRole('list', { name: 'Files of Notes' })).getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('shows the pairs of two inputs, and says which one lacks a file', () => {
+    open('none');
+    act(() => {
+      workflow.show(
+        {
+          nodes: [
+            { id: 'r', type: 'inputWorkflowNode', position: at, data: { label: 'Reads', outputs: {} } },
+            { id: 'v', type: 'inputWorkflowNode', position: at, data: { label: 'Variants', outputs: {} } },
+            nodes[3],
+          ],
+          edges: [
+            { source: 'r', sourceHandle: 'out', target: 'j', targetHandle: 'left' },
+            { source: 'v', sourceHandle: 'out', target: 'j', targetHandle: 'right' },
+          ],
+          testWith: 'files',
+        },
+        true,
+      );
+    });
+    act(() => workflow.addNodeFiles('r', [file('reads_A.fastq'), file('reads_B.fastq'), file('reads_C.fastq')]));
+    act(() => workflow.addNodeFiles('v', [file('calls_A.vcf'), file('calls_B.vcf')]));
+    expect(screen.getByRole('alert').textContent).toBe('Each data block needs one file for each node, and there are 3 nodes. Variants needs 1 more file.');
+    act(() => workflow.addNodeFiles('v', [file('calls_C.vcf')]));
+    expect(within(screen.getByRole('list', { name: 'Files of each node' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Node A: reads_A.fastq and calls_A.vcf',
+      'Node B: reads_B.fastq and calls_B.vcf',
+      'Node C: reads_C.fastq and calls_C.vcf',
+    ]);
+  });
+});

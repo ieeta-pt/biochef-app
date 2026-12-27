@@ -25,9 +25,10 @@ import { TextArea } from '../../ui/TextArea';
 import { toast } from '../../ui/Toasts';
 import { TypeTag } from '../../ui/TypeTag';
 import { getDefaultExtension } from '../../utils/typeDefinitions';
+import { NodeFiles, TestWith, type TestWithWorkflow } from './TestWith';
 import { asCanvas } from './useWorkflow';
 
-export interface PanelWorkflow {
+export interface PanelWorkflow extends TestWithWorkflow {
   update: (id: string, patch: Record<string, unknown>) => void;
   remove: (id: string) => void;
   setInput: (step: string, input: string, source: { node: string; handle: string } | null) => void;
@@ -141,7 +142,7 @@ const TIPS = [
   'Pull the dot under a block to an empty spot. You only see steps that take what it gives.',
 ];
 
-function CanvasPanel({ nodes, edges, names, phone }: PanelProps) {
+function CanvasPanel({ nodes, edges, names, phone, workflow }: PanelProps) {
   const canvas = asCanvas(nodes, edges);
   const all = workflows(canvas);
   return (
@@ -176,6 +177,7 @@ function CanvasPanel({ nodes, edges, names, phone }: PanelProps) {
           })}
         </ul>
       )}
+      <TestWith nodes={nodes} edges={edges} names={names} workflow={workflow} />
       <ol className="m-0 mt-5 flex list-none flex-col gap-3 p-0 text-[13px] leading-[18px] text-muted">
         {TIPS.map((tip, index) => (
           <li key={tip} className="flex gap-2.5">
@@ -433,7 +435,16 @@ function DataPanel(props: DataProps) {
           <p className="m-0 mt-1.5 text-[13px] leading-[18px] text-muted">Its content fits more than one type. The steps after it read it as this one.</p>
         </div>
       )}
-      <Button onClick={choose}>{empty ? 'Choose a file' : 'Replace the file'}</Button>
+      {workflow.testWith === 'files' ? (
+        <section aria-labelledby={`node-files-${node.id}`} className="flex flex-col gap-1">
+          <h3 id={`node-files-${node.id}`} className="m-0 text-[13px] leading-[18px] font-semibold text-soft">
+            Files, one per node
+          </h3>
+          <NodeFiles node={node} workflow={workflow} />
+        </section>
+      ) : (
+        <Button onClick={choose}>{empty ? 'Choose a file' : 'Replace the file'}</Button>
+      )}
       {!node.data.fileName && (text !== null || empty) && (text ?? '').length <= TYPING_LIMIT && (
         <Field label={empty ? 'Or type it here' : 'Typed here'}>
           <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined })} />

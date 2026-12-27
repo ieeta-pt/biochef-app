@@ -78,7 +78,8 @@ function Box({ width, selected, state, name, sub, children }: { width: number; s
 
 export function DataBlock({ data, selected }: NodeProps) {
   const node = { type: 'inputWorkflowNode', data } as unknown as InputNode;
-  const sub = node.data.fileName ?? (needsFile(node) ? '' : 'Typed here');
+  const more = node.data.moreFiles?.length ?? 0;
+  const sub = more > 0 ? `${more + 1} files, one per node` : node.data.fileName ?? (needsFile(node) ? '' : 'Typed here');
   return (
     <Box width={blockWidth([], [])} selected={selected} state={stateOf(node)} name={node.data.label} sub={sub}>
       <Ports type="source" names={['out']} />

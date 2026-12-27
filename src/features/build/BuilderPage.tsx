@@ -370,7 +370,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
 
   const exportWorkflow = (fileName: string, withData: boolean) => {
     setExporting(false);
-    download(fileName, toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names }, { withData, rules: workflowRules }));
+    download(fileName, toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names, testWith: workflow.testWith }, { withData, rules: workflowRules }));
   };
   const askOrExport = () => setExporting(true);
   const canvasTypes = [...new Set(nodes.flatMap((node) => {
