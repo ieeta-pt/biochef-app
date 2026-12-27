@@ -8,6 +8,8 @@ export interface ToastOptions {
   // An error stays until it is closed. Anything else goes after seven seconds.
   kind?: 'info' | 'error';
   action?: { label: string; onClick: () => void };
+  // More than one thing to do from the notice. Each closes it.
+  actions?: { label: string; onClick: () => void }[];
 }
 
 const manager = Toast.createToastManager();
@@ -15,15 +17,18 @@ const manager = Toast.createToastManager();
 // Shows a notice at the bottom left, next to the bar. Works from anywhere, inside React or not.
 // Every notice is read out politely: with a high priority Base UI hides the
 // toast from screen readers, and then nobody could reach the close of an error.
-export function toast({ title, body, kind = 'info', action }: ToastOptions): string {
+export function toast({ title, body, kind = 'info', action, actions }: ToastOptions): string {
   return manager.add({
     title,
     description: body,
     type: kind,
     timeout: kind === 'error' ? 0 : 7000,
     actionProps: action && { children: action.label, onClick: action.onClick },
+    data: { actions: actions ?? [] },
   });
 }
+
+const actionStyle = `m-0 inline-flex min-h-8 cursor-pointer items-center self-start border-0 bg-transparent p-0 font-sans text-[15px] font-semibold text-toast-accent underline-offset-3 hover:underline ${focusRingOnDark}`;
 
 function ToastList() {
   const { toasts } = Toast.useToastManager();
@@ -42,11 +47,24 @@ function ToastList() {
       <Toast.Content className="flex min-w-0 grow flex-col gap-1">
         <Toast.Title className="m-0 text-[15px] leading-[22px] font-semibold" />
         <Toast.Description className="m-0 text-sm leading-5 text-line" />
-        {item.actionProps && (
-          <Toast.Action
-            className={`m-0 inline-flex min-h-8 cursor-pointer items-center self-start border-0 bg-transparent p-0 font-sans text-[15px] font-semibold text-toast-accent underline-offset-3 hover:underline ${focusRingOnDark}`}
-          />
-        )}
+        {item.actionProps && <Toast.Action className={actionStyle} />}
+        {(item.data as { actions?: ToastOptions['actions'] } | undefined)?.actions?.length ? (
+          <span className="flex flex-wrap gap-x-4">
+            {(item.data as { actions: NonNullable<ToastOptions['actions']> }).actions.map((choice) => (
+              <button
+                key={choice.label}
+                type="button"
+                className={actionStyle}
+                onClick={() => {
+                  manager.close(item.id);
+                  choice.onClick();
+                }}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </span>
+        ) : null}
       </Toast.Content>
       <Toast.Close
         aria-label="Dismiss"
