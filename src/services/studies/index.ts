@@ -67,8 +67,8 @@ export const studies = {
   declineInvitation: (id: string, secret: string) => call<void>('POST', at(id, 'invitations', 'decline'), { secret }),
   myInvitations: () => call<MyInvitation[]>('GET', '/invitations'),
 
-  join: (id: string, join_request: JoinRequest, secret?: string) =>
-    call<{ digest: string }>('POST', at(id, 'join-requests'), secret === undefined ? { join_request } : { join_request, secret }),
+  // Without the secret it serves only whoever already has a request in the study.
+  join: (id: string, join_request: JoinRequest, secret?: string) => call<{ digest: string }>('POST', at(id, 'join-requests'), { join_request, secret }),
   joinRequests: (id: string) => call<StoredJoinRequest[]>('GET', at(id, 'join-requests')),
   withdrawJoinRequest: (id: string) => call<void>('DELETE', at(id, 'join-requests', 'mine')),
   acceptJoinRequest: (id: string, digest: string) => call<void>('POST', at(id, 'join-requests', digest, 'accept')),

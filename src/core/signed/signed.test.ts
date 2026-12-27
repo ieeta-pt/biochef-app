@@ -123,12 +123,13 @@ describe('canonical', () => {
   });
 
   it.each([
-    ['a number with decimals', { a: 0.05 }],
-    ['undefined', { a: undefined }],
-    ['NaN', { a: [Number.NaN] }],
-    ['an infinite number', { a: Infinity }],
-  ])('refuses %s', (_name, doc) => {
+    ['a number with decimals', { a: 0.05 }, 'the document.a has decimals. Send it as text.'],
+    ['undefined', { a: undefined }, 'the document.a is undefined.'],
+    ['NaN', { a: [Number.NaN] }, 'the document.a[0] is not a finite number.'],
+    ['an infinite number', { a: Infinity }, 'the document.a is not a finite number.'],
+  ])('refuses %s', (_name, doc, message) => {
     expect(() => canonical(doc)).toThrow(NotCanonical);
+    expect(() => canonical(doc)).toThrow(message);
   });
 
   it('leaves out only the signature', () => {
