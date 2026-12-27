@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { nodeLetter, sizeText } from '../../core/siteData';
 import type { SiteList } from '../../services/siteList';
@@ -45,13 +46,17 @@ function ToolsForType({ type }: { type: string }) {
 export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteList; expired: boolean; node: string; id: string }) {
   const location = useLocation();
   const back = { pathname: '/explore/data', search: location.search };
+  // The list puts the focus back on the dataset that was opened.
+  const backState = { opened: `${nodeName}\n${id}` };
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [nodeName, id]);
   const index = list.nodes.findIndex((candidate) => candidate.node === nodeName);
   const node = list.nodes[index];
   const dataset = node?.datasets.find((candidate) => candidate.id === id);
 
   const crumbs = (
     <nav aria-label="Where you are" className="mb-3 flex flex-wrap items-center gap-2 text-sm leading-5">
-      <Link to={back} className={link}>All nodes</Link>
+      <Link to={back} state={backState} className={link}>All nodes</Link>
       {node && (
         <>
           <span aria-hidden="true" className="text-faint">/</span>
@@ -68,7 +73,7 @@ export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteL
     return (
       <>
         {crumbs}
-        <h2 className="m-0 text-[22px] leading-[30px] font-semibold">This dataset is not in the list of nodes</h2>
+        <h2 ref={heading} tabIndex={-1} className="m-0 text-[22px] leading-[30px] font-semibold outline-none">This dataset is not in the list of nodes</h2>
         <p className="m-0 mt-1 text-[15px] leading-[22px] text-soft">
           {node ? `${node.node} no longer publishes it.` : `${nodeName} is not in the list of nodes.`} The list may have changed since the link was made.
         </p>
@@ -80,7 +85,7 @@ export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteL
     <>
       {expired && <ExpiredNotice expiresAt={list.expires_at} />}
       {crumbs}
-      <h2 className="m-0 text-[22px] leading-[30px] font-semibold break-words">{dataset.title}</h2>
+      <h2 ref={heading} tabIndex={-1} className="m-0 text-[22px] leading-[30px] font-semibold break-words outline-none">{dataset.title}</h2>
       <p className="m-0 mt-1 max-w-[80ch] text-[15px] leading-[22px] break-words text-soft">
         {dataset.description && <>{dataset.description} </>}
         {node.node} published this description. The data stays in the node.

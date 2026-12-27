@@ -124,6 +124,19 @@ describe('the nodes', () => {
     expect(screen.getByText('1 dataset in 1 node')).toBeTruthy();
   });
 
+  it('puts the focus on the title of a dataset, and back on its card in the list', async () => {
+    const forty = Array.from({ length: 40 }, (_, n) => ({ id: `d-${n}`, title: `Dataset ${n}` }));
+    showing(list([node('big', forty)]));
+    await open('/explore/data');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the other 35' }));
+    fireEvent.click(screen.getByRole('button', { name: /Dataset 30/ }));
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Dataset 30' }));
+    fireEvent.click(screen.getByRole('link', { name: 'All nodes' }));
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Dataset 30/ }));
+  });
+
   it('says when nothing matches', async () => {
     await open('/explore/data?q=nothing-like-this');
     expect(screen.getByText('0 datasets in 0 nodes')).toBeTruthy();

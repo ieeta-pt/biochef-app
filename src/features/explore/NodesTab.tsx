@@ -1,5 +1,5 @@
 import { Search, ShieldCheck, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { countText, dayText, nodeLetter, searchNodes } from '../../core/siteData';
 import type { SiteList, SiteNode } from '../../services/siteList';
@@ -30,10 +30,11 @@ export function ExpiredNotice({ expiresAt }: { expiresAt: string }) {
   );
 }
 
-function NodeCard({ node, index, status, searching }: { node: SiteNode; index: number; status?: NodeStatus; searching: boolean }) {
+function NodeCard({ node, index, status, searching, opened }: { node: SiteNode; index: number; status?: NodeStatus; searching: boolean; opened?: string }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [all, setAll] = useState(false);
+  // Coming back from a dataset past the first ones shows them all, so the focus can go back to it.
+  const [all, setAll] = useState(() => node.datasets.findIndex((dataset) => `${node.node}\n${dataset.id}` === opened) >= SHOWN);
   const shown = searching || all ? node.datasets : node.datasets.slice(0, SHOWN);
   return (
     <section aria-labelledby={`node-${index}`} className="box-border flex min-w-0 flex-col gap-3 rounded-2xl border border-solid border-line bg-white p-[18px]">
@@ -47,7 +48,7 @@ function NodeCard({ node, index, status, searching }: { node: SiteNode; index: n
       ) : (
         <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
           {shown.map((dataset) => (
-            <li key={dataset.id}>
+            <li key={dataset.id} data-dataset={`${node.node}\n${dataset.id}`}>
               <DatasetCard dataset={dataset} onOpen={() => navigate({ pathname: datasetAddress(node.node, dataset.id), search: location.search })} />
             </li>
           ))}
@@ -79,6 +80,11 @@ export function NodesTab({ list, expired, statuses }: { list: SiteList; expired:
   const searching = query.trim() !== '';
   const nodes = searchNodes(list.nodes, query);
   const datasets = nodes.reduce((sum, node) => sum + node.datasets.length, 0);
+  const opened = (useLocation().state as { opened?: string } | null)?.opened;
+  const grid = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (opened) grid.current?.querySelector<HTMLElement>(`[data-dataset="${CSS.escape(opened)}"] button`)?.focus();
+  }, [opened]);
   // The colour of a node comes from where it is in the whole list, so a search does not change it.
   const place = new Map(list.nodes.map((node, index) => [node.node, index]));
 
@@ -110,9 +116,9 @@ export function NodesTab({ list, expired, statuses }: { list: SiteList; expired:
         </p>
       </div>
       {searching && nodes.length === 0 && <p className="m-0 text-[13px] leading-5 text-soft">Nothing matches "{query.trim()}".</p>}
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] items-start gap-5">
+      <div ref={grid} className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,340px),1fr))] items-start gap-5">
         {nodes.map((node) => (
-          <NodeCard key={node.node} node={node} index={place.get(node.node) ?? 0} status={statuses.get(node.node)} searching={searching} />
+          <NodeCard key={node.node} node={node} index={place.get(node.node) ?? 0} status={statuses.get(node.node)} searching={searching} opened={opened} />
         ))}
       </div>
     </>
