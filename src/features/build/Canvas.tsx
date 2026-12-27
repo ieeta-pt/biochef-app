@@ -1,0 +1,298 @@
+import { Background, BackgroundVariant, ReactFlow, ViewportPortal, useConnection, useReactFlow } from '@xyflow/react';
+import type { Edge, EdgeTypes, FinalConnectionState, IsValidConnection, Node, NodeTypes, OnSelectionChangeFunc, Viewport, XYPosition } from '@xyflow/react';
+import { LocateFixed, Minus, Plus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { DragEvent, ReactNode } from 'react';
+import { toolsThatFit } from '../../core/tools';
+import { connectionFits, connectionProblem, typeOnEdge, typesGiven } from '../../core/workflow/connections';
+import { boundsOf } from '../../core/workflow/graph';
+import type { Names } from '../../core/workflow/names';
+import type { CanvasNode } from '../../core/workflow/types';
+import type { Tool } from '../../services/registry/types';
+import { workflowRules } from '../../services/workflowRules';
+import { focusRing } from '../../ui/focus';
+import { typeColours } from '../../ui/typeColours';
+import { Frames } from './Frames';
+import { StepPicker } from './StepPicker';
+import { TOOL_DRAG_TYPE } from './Steps';
+import { asCanvas, type Choice } from './useWorkflow';
+
+const barButton = `m-0 inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-solid border-line bg-white px-3 font-sans text-[13px] leading-[18px] font-medium text-ink hover:bg-hover disabled:cursor-default disabled:text-faint disabled:hover:bg-white ${focusRing}`;
+const iconButton = `m-0 inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border border-solid border-line bg-white p-0 text-soft hover:bg-hover ${focusRing}`;
+
+interface Picking {
+  node: string;
+  handle: string;
+  types: string[];
+  left: number;
+  top: number;
+  position: XYPosition;
+}
+
+interface CanvasProps {
+  nodes: Node[];
+  edges: Edge[];
+  names: Names;
+  setNames: (names: Names) => void;
+  nodeTypes: NodeTypes;
+  edgeTypes: EdgeTypes;
+  startViewport?: Viewport;
+  tools: Tool[];
+  // The types of the catalogue, the most used first.
+  order: string[];
+  loading: string[];
+  choice: Choice | null;
+  workflow: {
+    onNodesChange: Parameters<typeof ReactFlow>[0]['onNodesChange'];
+    onEdgesChange: Parameters<typeof ReactFlow>[0]['onEdgesChange'];
+    settle: () => void;
+    connect: (edge: { source: string; sourceHandle: string | null; target: string; targetHandle: string | null }) => void;
+    addTool: (name: string, where?: { position?: XYPosition; from?: { node: string; handle: string } }) => void;
+    addData: () => void;
+    addOutput: () => void;
+    clear: () => void;
+    choose: (input: string | null) => void;
+  };
+  onSelectionChange: OnSelectionChangeFunc;
+  run: (members: string[]) => void;
+}
+
+const nodeOf = (node: Node | undefined) => node as unknown as CanvasNode | undefined;
+
+export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, run }: CanvasProps) {
+  const { getNode, screenToFlowPosition, zoomIn, zoomOut, setCenter, getViewport } = useReactFlow();
+  const box = useRef<HTMLDivElement>(null);
+  const [asking, setAsking] = useState(false);
+  const [picking, setPicking] = useState<Picking | null>(null);
+  // The reason a connection was refused, left where it was tried for a moment.
+  const [refused, setRefused] = useState<{ text: string; at: XYPosition } | null>(null);
+  useEffect(() => {
+    if (!refused) return;
+    const timer = setTimeout(() => setRefused(null), 4000);
+    return () => clearTimeout(timer);
+  }, [refused]);
+
+  const canvas = asCanvas(nodes, edges);
+  const empty = nodes.length === 0;
+
+  const isValidConnection: IsValidConnection = (connection) =>
+    connectionFits(nodeOf(getNode(connection.source)), connection.sourceHandle, nodeOf(getNode(connection.target)), connection.targetHandle, workflowRules);
+
+  const onConnectEnd = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+    const point = 'changedTouches' in event ? event.changedTouches[0] : event;
+    if (state.isValid === false && state.toHandle && state.fromHandle && state.toNode && state.fromNode) {
+      if (state.toHandle.type === state.fromHandle.type) return;
+      const forward = state.fromHandle.type === 'source';
+      const [source, sourceHandle, target, targetHandle] = forward
+        ? [state.fromNode, state.fromHandle.id, state.toNode, state.toHandle.id]
+        : [state.toNode, state.toHandle.id, state.fromNode, state.fromHandle.id];
+      const text = connectionProblem(nodeOf(getNode(source.id)), sourceHandle, nodeOf(getNode(target.id)), targetHandle, workflowRules);
+      if (text) setRefused({ text, at: screenToFlowPosition({ x: point.clientX, y: point.clientY }) });
+      return;
+    }
+    // Let go of an output dot away from any block: the steps that take what it gives.
+    if (state.toNode || !state.fromNode || state.fromHandle?.type !== 'source' || !box.current) return;
+    const from = nodeOf(getNode(state.fromNode.id));
+    if (!from) return;
+    const handle = state.fromHandle.id ?? 'out';
+    const rect = box.current.getBoundingClientRect();
+    setPicking({
+      node: from.id,
+      handle,
+      types: typesGiven(from, workflowRules, handle),
+      left: point.clientX - rect.left,
+      top: point.clientY - rect.top,
+      position: screenToFlowPosition({ x: point.clientX, y: point.clientY }),
+    });
+  };
+
+  const onDrop = (event: DragEvent) => {
+    const name = event.dataTransfer.getData(TOOL_DRAG_TYPE);
+    if (!name) return;
+    event.preventDefault();
+    workflow.addTool(name, { position: screenToFlowPosition({ x: event.clientX, y: event.clientY }) });
+  };
+
+  const centre = () => {
+    if (empty) return;
+    const { x, y, width, height } = boundsOf(canvas.nodes);
+    setCenter(x + width / 2, y + height / 2, { zoom: getViewport().zoom, duration: 300 });
+  };
+
+  // Each type that the blocks give or the edges carry, in the colours of the edges.
+  const types = [
+    ...new Set([
+      ...canvas.edges.flatMap((edge) => {
+        const source = canvas.nodes.find((node) => node.id === edge.source);
+        const target = canvas.nodes.find((node) => node.id === edge.target);
+        const type = source && target && typeOnEdge(source, edge.sourceHandle, target, edge.targetHandle, workflowRules);
+        return type ? [type] : [];
+      }),
+      ...canvas.nodes.flatMap((node) => typesGiven(node, workflowRules).slice(0, 1)),
+    ]),
+  ];
+
+  const rect = box.current?.getBoundingClientRect();
+
+  return (
+    <div ref={box} className="relative min-w-0 flex-1 overflow-hidden bg-[#f7f9fb]" onDragOver={(event) => event.dataTransfer.types.includes(TOOL_DRAG_TYPE) && event.preventDefault()} onDrop={onDrop}>
+      <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
+        {choice ? (
+          <Asking label={`Which input of ${choice.tool} takes it?`}>
+            {choice.inputs.map((input, index) => (
+              <button key={input} type="button" autoFocus={index === 0} className={barButton} onClick={() => workflow.choose(input)}>
+                {input}
+              </button>
+            ))}
+            <button type="button" className={barButton} onClick={() => workflow.choose(null)}>
+              Leave it unconnected
+            </button>
+          </Asking>
+        ) : asking ? (
+          <Asking label="Take every block off the canvas? You can’t undo it." danger>
+            <button
+              type="button"
+              autoFocus
+              className={`${barButton} border-bad-line text-bad`}
+              onClick={() => {
+                workflow.clear();
+                setAsking(false);
+              }}
+            >
+              Clear the canvas
+            </button>
+            <button type="button" className={barButton} onClick={() => setAsking(false)}>
+              Keep it
+            </button>
+          </Asking>
+        ) : (
+          <>
+            <button type="button" className={`${barButton} pointer-events-auto`} onClick={workflow.addData}>
+              Add data
+            </button>
+            <button type="button" className={`${barButton} pointer-events-auto`} onClick={workflow.addOutput}>
+              Add output
+            </button>
+            <button type="button" className={`${barButton} pointer-events-auto`} disabled={empty} onClick={() => setAsking(true)}>
+              Clear
+            </button>
+            <button type="button" className={`${barButton} pointer-events-auto`} disabled={empty} onClick={() => setAsking(true)}>
+              Start over
+            </button>
+          </>
+        )}
+      </div>
+
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        onNodesChange={workflow.onNodesChange}
+        onEdgesChange={workflow.onEdgesChange}
+        onConnect={(connection) => workflow.connect(connection)}
+        onConnectStart={() => {
+          setPicking(null);
+          setRefused(null);
+        }}
+        onConnectEnd={onConnectEnd}
+        onNodeDragStop={workflow.settle}
+        onSelectionChange={onSelectionChange}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        isValidConnection={isValidConnection}
+        defaultViewport={startViewport}
+        fitView={!startViewport}
+        fitViewOptions={{ maxZoom: 1 }}
+      >
+        <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
+        <Frames canvas={canvas} names={names} setNames={setNames} run={run} />
+        <ConnectionReason />
+        {refused && (
+          <ViewportPortal>
+            <Reason text={refused.text} at={refused.at} />
+          </ViewportPortal>
+        )}
+      </ReactFlow>
+
+      <div className="pointer-events-none absolute right-3 bottom-2.5 left-3 z-[5] flex items-end gap-4 text-xs leading-4 text-muted">
+        <ul aria-label="Types on the canvas" className="m-0 flex list-none flex-wrap items-center gap-x-4 gap-y-1 p-0">
+          {types.map((type) => (
+            <li key={type} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <i aria-hidden="true" className="inline-block w-4 border-0 border-t-2 border-dashed" style={{ borderColor: `var(--color-${typeColours(type).line})` }} />
+              {type}
+            </li>
+          ))}
+        </ul>
+        <span className="min-w-0 flex-1 truncate text-right max-[900px]:invisible">Pull the dot under a block to add the next step.</span>
+        <div className="pointer-events-auto flex flex-col gap-1">
+          <button type="button" aria-label="Zoom in" className={iconButton} onClick={() => zoomIn({ duration: 200 })}>
+            <Plus aria-hidden="true" size={16} />
+          </button>
+          <button type="button" aria-label="Zoom out" className={iconButton} onClick={() => zoomOut({ duration: 200 })}>
+            <Minus aria-hidden="true" size={16} />
+          </button>
+          <button type="button" aria-label="Centre the canvas" className={iconButton} disabled={empty} onClick={centre}>
+            <LocateFixed aria-hidden="true" size={16} />
+          </button>
+        </div>
+      </div>
+
+      {picking && rect && (
+        <StepPicker
+          left={picking.left}
+          top={picking.top}
+          canvasWidth={rect.width}
+          canvasHeight={rect.height}
+          types={picking.types}
+          tools={toolsThatFit(tools, picking.types, workflowRules.isBinaryType)}
+          loading={loading}
+          order={order}
+          close={() => setPicking(null)}
+          add={(tool) => {
+            workflow.addTool(tool.name, { position: picking.position, from: { node: picking.node, handle: picking.handle } });
+            setPicking(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Asking({ label, danger = false, children }: { label: string; danger?: boolean; children: ReactNode }) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={`pointer-events-auto flex flex-wrap items-center gap-2 rounded-[10px] border border-solid py-1.5 pr-1.5 pl-3 text-[13px] leading-[18px] text-ink ${danger ? 'border-bad-line bg-bad-bg' : 'border-line bg-white'}`}
+    >
+      <span>{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function Reason({ text, at }: { text: string; at: XYPosition }) {
+  return (
+    <div role="status" className="pointer-events-none absolute max-w-72 rounded-lg bg-toast px-2.5 py-1.5 font-sans text-xs leading-4 text-white shadow-md" style={{ transform: `translate(${at.x + 14}px, ${at.y + 14}px)` }}>
+      {text}
+    </div>
+  );
+}
+
+// While a connection is pulled over a dot that does not take it, why not, beside it.
+function ConnectionReason() {
+  const connection = useConnection();
+  const { getNode } = useReactFlow();
+  if (!connection.inProgress || connection.isValid !== false || !connection.toHandle || !connection.toNode) return null;
+  if (connection.toHandle.type === connection.fromHandle.type) return null;
+  const forward = connection.fromHandle.type === 'source';
+  const [source, sourceHandle, target, targetHandle] = forward
+    ? [connection.fromNode, connection.fromHandle.id, connection.toNode, connection.toHandle.id]
+    : [connection.toNode, connection.toHandle.id, connection.fromNode, connection.fromHandle.id];
+  const text = connectionProblem(nodeOf(getNode(source.id)), sourceHandle, nodeOf(getNode(target.id)), targetHandle, workflowRules);
+  if (!text) return null;
+  return (
+    <ViewportPortal>
+      <Reason text={text} at={connection.to} />
+    </ViewportPortal>
+  );
+}
