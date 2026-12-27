@@ -24,7 +24,7 @@ export function signIn(returnTo?: string) {
 }
 
 // The bottom of the bar: Sign in, or who is signed in, with Sign out.
-export function Account({ wide }: { wide: boolean }) {
+export function Account({ wide, side = 'right' }: { wide: boolean; side?: 'right' | 'top' }) {
   const [person, setPerson] = useState(() => session()?.person);
   useEffect(() => whenSignedOut(() => setPerson(undefined)), []);
   if (!settings().studies) return null;
@@ -55,7 +55,7 @@ export function Account({ wide }: { wide: boolean }) {
         <span className="min-w-0 truncate">{wide ? (person.name ?? 'You') : 'You'}</span>
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Positioner side="right" align="end" sideOffset={8} collisionPadding={8} className="z-40">
+        <Menu.Positioner side={side} align={side === 'top' ? 'start' : 'end'} sideOffset={8} collisionPadding={8} className="z-50">
           <Menu.Popup
             className={`box-border w-[264px] max-w-[calc(100vw-16px)] rounded-xl border border-solid border-line bg-white p-1.5 font-sans text-ink shadow-[0_12px_32px_rgba(23,28,27,.16)] ${focusRing}`}
           >

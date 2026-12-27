@@ -123,12 +123,62 @@ describe('the bar', () => {
     expect(barWidth()).toBe('264px');
   });
 
-  it('takes no width on a narrow screen, where it is a row at the top', async () => {
-    const narrow = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined };
-    vi.spyOn(window, 'matchMedia').mockReturnValue(narrow as unknown as MediaQueryList);
-    await open('#/build');
-    expect(barWidth()).toBe('0px');
-    expect(screen.queryByRole('button', { name: 'Expand the menu' })).toBeNull();
+  describe('on a narrow screen', () => {
+    beforeEach(() => {
+      const narrow = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined };
+      vi.spyOn(window, 'matchMedia').mockReturnValue(narrow as unknown as MediaQueryList);
+    });
+    const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+
+    it('is one row that says where you are, and takes no width', async () => {
+      await open('#/build');
+      expect(barWidth()).toBe('0px');
+      expect(document.documentElement.style.getPropertyValue('--page-height')).toBe('calc(100dvh - 56px)');
+      expect(screen.getByText('Builder')).toBeTruthy();
+      expect(screen.queryByRole('link', { name: 'Explore' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Expand the menu' })).toBeNull();
+    });
+
+    it('opens the places over the page, and closes when you choose one, or the one where you are', async () => {
+      await open('#/build');
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      await settle();
+      expect(screen.getByRole('link', { name: 'Workflow Builder' }).getAttribute('aria-current')).toBe('page');
+      fireEvent.click(screen.getByRole('link', { name: 'Workflow Builder' }));
+      await settle();
+      expect(screen.queryByRole('link', { name: 'Explore' })).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      await settle();
+      fireEvent.click(screen.getByRole('link', { name: 'Explore' }));
+      await settle();
+      expect(window.location.hash).toBe('#/explore/tools');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Menu' }));
+    });
+
+    it('opens the account menu above its button, because beside it there is no room', async () => {
+      await useSettings(STUDIES);
+      sessionStorage.setItem('biochef.login.session', JSON.stringify(ana));
+      await open('#/build');
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+      await settle();
+      expect(screen.getByRole('menu').getAttribute('data-side')).toBe('top');
+    });
+
+    it('closes when the back button changes the page under it', async () => {
+      await open('#/build');
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+      await settle();
+      act(() => {
+        window.location.hash = '#/nowhere';
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await settle();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('skips to the page without changing the address', async () => {
