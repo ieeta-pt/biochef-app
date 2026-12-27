@@ -114,9 +114,9 @@ describe('the panel of a step', () => {
   it('says the state of a block in words', () => {
     expect(stateOf(nodes[1])).toBe('Needs a value');
     expect(stateOf(nodes[2])).toBeNull();
-    expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, isRunning: true } } as CanvasNode)).toBe('Running');
-    expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, run: { failed: true, message: 'x', log: '' } } } as CanvasNode)).toBe('Failed');
-    expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, run: { failed: false, message: '', log: '' } } } as CanvasNode)).toBe('Done');
+    expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, isRunning: true } } as unknown as CanvasNode)).toBe('Running');
+    expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, run: { failed: true, message: 'x', log: '' } } } as unknown as CanvasNode)).toBe('Failed');
+    expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, run: { failed: false, message: '', log: '' } } } as unknown as CanvasNode)).toBe('Done');
     expect(stateOf({ id: 'e', type: 'inputWorkflowNode', position: at, data: { label: 'Empty' } })).toBe('Needs a file');
   });
 

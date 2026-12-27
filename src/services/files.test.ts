@@ -27,7 +27,7 @@ it('reads each file of a .zip as chosen, and says which files it cannot read', a
   zip.file('reads/a.fasta', '>a\nACGT\n');
   zip.file('reads/b.vcf', '##fileformat=VCFv4.2\n');
   zip.folder('empty');
-  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  const bytes = await zip.generateAsync({ type: 'arraybuffer' });
   const { files, problems } = await readFiles([
     new File([bytes], 'samples.zip'),
     new File(['MZ'], 'tool.exe'),
