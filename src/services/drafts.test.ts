@@ -33,6 +33,12 @@ beforeEach(() => {
 });
 
 describe('the draft in the browser', () => {
+  it('keeps the names of the workflows', async () => {
+    saveDraft({ ...canvas({}), names: { step: 'Allele frequency' } });
+    const read = await loadDraft();
+    expect(read && 'canvas' in read && read.canvas.names).toEqual({ step: 'Allele frequency' });
+  });
+
   it('is nothing before anything is saved', async () => {
     expect(await loadDraft()).toBeNull();
   });
