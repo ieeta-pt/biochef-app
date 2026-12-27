@@ -53,7 +53,7 @@ const opened = (text: string) => {
 };
 
 const EXAMPLES = ['annotation-analysis', 'fasta-roundtrip', 'mas-tree', 'phylogenetics', 'secondary-analysis'];
-const example = (name: string) => readFileSync(new URL(`./testdata/${name}.json`, import.meta.url), 'utf8');
+const example = (name: string) => readFileSync(new URL(`../../../examples/workflows/${name}.json`, import.meta.url), 'utf8');
 
 describe('a workflow file', () => {
   it('gives back the same canvas when it is exported and imported, with its results as Output blocks', () => {
