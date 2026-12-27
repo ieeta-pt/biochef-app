@@ -3,6 +3,7 @@ import { ExternalLink, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-rea
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { focusRing } from '../ui/focus';
+import { useNarrow } from '../ui/screen';
 import mark from './logo/BioChefMark.svg';
 import logo from './logo/BioChefTeal.svg';
 import { Account } from './Account';
@@ -13,7 +14,6 @@ import type { Place } from './places';
 export const PAGE_ID = 'page';
 
 const STORED = 'biochef.bar';
-const NARROW = '(max-width: 760px)';
 
 function storedOpen(): boolean {
   try {
@@ -29,18 +29,6 @@ function storeOpen(open: boolean) {
   } catch {
     // Without storage the bar still opens and closes. It only forgets.
   }
-}
-
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => window.matchMedia?.(NARROW).matches ?? false);
-  useEffect(() => {
-    const query = window.matchMedia?.(NARROW);
-    if (!query) return;
-    const update = () => setNarrow(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
-  return narrow;
 }
 
 function isHere(place: Place, pathname: string): boolean {

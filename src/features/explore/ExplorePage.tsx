@@ -15,7 +15,7 @@ import { DatasetView } from './DatasetView';
 import { NodesTab } from './NodesTab';
 import { ToolSheet } from './ToolSheet';
 import { useCatalogue } from '../../services/useCatalogue';
-import { useWideEnough } from '../../ui/useWideEnough';
+import { useWideEnough } from '../../ui/screen';
 import { useNodeStatus, useSiteList } from './useSiteList';
 
 const SHOWN = 10;

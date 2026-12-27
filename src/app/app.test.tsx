@@ -125,8 +125,16 @@ describe('the bar', () => {
 
   describe('on a narrow screen', () => {
     beforeEach(() => {
-      const narrow = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined };
-      vi.spyOn(window, 'matchMedia').mockReturnValue(narrow as unknown as MediaQueryList);
+      // A phone 390 px wide.
+      const width = 390;
+      vi.spyOn(window, 'matchMedia').mockImplementation(
+        (query) =>
+          ({
+            matches: Number(/min-width: (\d+)px/.exec(query)?.[1] ?? 0) <= width && Number(/max-width: (\d+)px/.exec(query)?.[1] ?? Infinity) >= width,
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+          }) as unknown as MediaQueryList,
+      );
     });
     const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
 

@@ -20,7 +20,7 @@ import { focusRing } from '../../ui/focus';
 import { Problem } from '../../ui/Problem';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
-import { useWideEnough } from '../../ui/useWideEnough';
+import { useNarrow, useWideEnough } from '../../ui/screen';
 import { edgeTypes, nodeTypes } from './Blocks';
 import { Canvas } from './Canvas';
 import { Panel } from './Panel';
@@ -29,7 +29,6 @@ import { asCanvas, showNotices, useWorkflow } from './useWorkflow';
 import { useRun } from './useRun';
 
 // The one width where the editor changes for a phone, and the two where its sides go over the canvas.
-const NARROW = 760;
 const NO_LEFT = 1100;
 const NO_RIGHT = 900;
 
@@ -46,7 +45,7 @@ function Centred({ children }: { children: ReactNode }) {
 }
 
 export default function BuilderPage(props: BuilderPageProps) {
-  const wide = useWideEnough(NARROW + 1);
+  const wide = !useNarrow();
   const { catalogue, retry } = useCatalogue();
 
   if (!wide) {

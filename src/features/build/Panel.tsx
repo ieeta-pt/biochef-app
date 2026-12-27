@@ -217,7 +217,7 @@ function InputTab({ node, nodes, edges, workflow }: StepProps) {
                 const [source, handle] = event.target.value.split('\n');
                 workflow.setInput(node.id, input.name, event.target.value === NOTHING ? null : { node: source, handle });
               }}
-              className={`${controlStyle} mt-1.5 cursor-pointer max-[760px]:text-base`}
+              className={`${controlStyle} mt-1.5 cursor-pointer narrow:text-base`}
             >
               <option value={NOTHING}>Nothing yet</option>
               {sources.map((source) => (
@@ -381,7 +381,7 @@ function DataPanel(props: DataProps) {
             id={`read-as-${node.id}`}
             value={node.data.readAs && types.includes(node.data.readAs) ? node.data.readAs : types[0]}
             onChange={(event) => workflow.update(node.id, { readAs: event.target.value })}
-            className={`${controlStyle} mt-1.5 cursor-pointer max-[760px]:text-base`}
+            className={`${controlStyle} mt-1.5 cursor-pointer narrow:text-base`}
           >
             {types.map((type) => (
               <option key={type} value={type}>

@@ -13,6 +13,9 @@
 @source "../services";
 @source "../ui";
 
+/* The width of a phone, the same as NARROW_WIDTH in screen.ts. */
+@custom-variant narrow (@media (max-width: 760px));
+
 @theme {
   --color-*: initial;
   --color-white: #ffffff;
