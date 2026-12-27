@@ -274,5 +274,4 @@ describe('Output of each node', () => {
     expect(screen.getByRole('region', { name: 'Node A, test_A.vcf' }).textContent).toContain('a');
     expect(screen.getByRole('region', { name: 'Node C, test_C.vcf' }).textContent).not.toContain('It failed');
   });
-
 });

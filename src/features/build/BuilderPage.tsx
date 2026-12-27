@@ -426,6 +426,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
               </button>
             }
             items={[
+              { label: 'Test with', onClick: () => openSide('panel') },
               { label: 'Import', onClick: importWorkflow },
               { label: 'Export', onClick: askOrExport, disabled: nodes.length === 0 },
               { label: 'Clear the canvas', onClick: () => setClearing(true), disabled: nodes.length === 0, apart: true },
@@ -561,7 +562,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
                 </button>
               </div>
             )}
-            <Panel nodes={nodes} edges={edges} names={names} chosen={chosen} tab={tab} setTab={setTab} workflow={panelWorkflow} phone={phone ? { back: closePanel, run } : undefined} />
+            <Panel nodes={nodes} edges={edges} names={names} chosen={phone ? entryBlock : chosen} tab={tab} setTab={setTab} workflow={panelWorkflow} phone={phone ? { back: closePanel, run } : undefined} />
           </aside>
         )}
       </div>

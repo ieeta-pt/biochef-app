@@ -151,7 +151,7 @@ function CanvasPanel({ nodes, edges, names, phone, workflow }: PanelProps) {
     <section className={`px-5 pb-5 ${phone ? 'pt-2' : 'pt-5'}`}>
       <div className="flex items-center gap-1">
         {phone && <Back back={phone.back} />}
-        <h2 className="m-0 text-[17px] leading-6 font-semibold">This canvas</h2>
+        <h2 className="m-0 text-[17px] leading-6 font-semibold">{phone ? 'Test with' : 'This canvas'}</h2>
       </div>
       <p className="m-0 mt-1 text-sm leading-5 text-soft">Each box is a workflow. Its play button tests it here in the browser.</p>
       {all.length === 0 ? (
