@@ -1,5 +1,5 @@
 import { Background, BackgroundVariant, ReactFlow, useConnection, useNodesInitialized, useReactFlow, useStore } from '@xyflow/react';
-import type { Edge, EdgeTypes, FinalConnectionState, IsValidConnection, Node, NodeMouseHandler, NodeTypes, OnSelectionChangeFunc, Viewport, XYPosition } from '@xyflow/react';
+import type { Edge, EdgeTypes, FinalConnectionState, IsValidConnection, Node, NodeTypes, OnSelectionChangeFunc, Viewport, XYPosition } from '@xyflow/react';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
@@ -55,15 +55,15 @@ interface CanvasProps {
     choose: (input: string | null) => void;
   };
   onSelectionChange: OnSelectionChangeFunc;
-  // A block tapped or clicked, which on a phone opens its panel.
-  onNodeClick?: NodeMouseHandler;
+  // A block tapped, clicked, or chosen with Enter, which on a phone opens its panel.
+  onNodeOpen?: (id: string) => void;
   run: (members: string[]) => void;
 }
 
 const nodeOf = (node: Node | undefined) => node as unknown as CanvasNode | undefined;
 const REASON_WIDTH = 288;
 
-export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeClick, run }: CanvasProps) {
+export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run }: CanvasProps) {
   const { getNode, screenToFlowPosition, zoomIn, zoomOut, setCenter, getViewport, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
   const phone = useNarrow();
@@ -152,7 +152,14 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
   const rect = box.current?.getBoundingClientRect();
 
   return (
-    <div ref={box} className="relative min-w-0 flex-1 overflow-hidden bg-[#f7f9fb]" onDragOver={(event) => event.dataTransfer.types.includes(TOOL_DRAG_TYPE) && event.preventDefault()} onDrop={onDrop}>
+    <div
+      ref={box}
+      className="relative min-w-0 flex-1 overflow-hidden bg-[#f7f9fb]"
+      onKeyDown={(event) => {
+        const target = event.target as HTMLElement;
+        if ((event.key === 'Enter' || event.key === ' ') && target.classList.contains('react-flow__node') && target.dataset.id) onNodeOpen?.(target.dataset.id);
+      }}
+      onDragOver={(event) => event.dataTransfer.types.includes(TOOL_DRAG_TYPE) && event.preventDefault()} onDrop={onDrop}>
       <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
         {choice ? (
           <Asking label={`Which input of ${choice.tool} takes it?`}>
@@ -210,7 +217,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         onConnectEnd={onConnectEnd}
         onNodeDragStop={workflow.settle}
         onSelectionChange={onSelectionChange}
-        onNodeClick={onNodeClick}
+        onNodeClick={(_, node) => onNodeOpen?.(node.id)}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         isValidConnection={isValidConnection}

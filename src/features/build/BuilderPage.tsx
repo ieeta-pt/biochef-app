@@ -1,5 +1,5 @@
 import { useReactFlow } from '@xyflow/react';
-import type { NodeChange, NodeMouseHandler, OnSelectionChangeFunc } from '@xyflow/react';
+import type { NodeChange, OnSelectionChangeFunc } from '@xyflow/react';
 import { ArrowLeft, Ellipsis, Plus } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -177,11 +177,11 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
     },
     [phone],
   );
-  const onNodeClick: NodeMouseHandler = useCallback(
-    (_, node) => {
+  const onNodeOpen = useCallback(
+    (id: string) => {
       if (!phone) return;
-      setChosen(node.id);
-      openSide('panel', node.id);
+      setChosen(id);
+      openSide('panel', id);
     },
     [phone, openSide],
   );
@@ -427,7 +427,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
           choice={workflow.choice}
           workflow={workflow}
           onSelectionChange={onSelectionChange}
-          onNodeClick={onNodeClick}
+          onNodeOpen={onNodeOpen}
           run={run}
         />
 
