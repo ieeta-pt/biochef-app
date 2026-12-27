@@ -2,6 +2,7 @@ import { addEdge, applyEdgeChanges, applyNodeChanges, useReactFlow, useStoreApi 
 import type { Edge, EdgeChange, Node, NodeChange, Viewport, XYPosition } from '@xyflow/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { resolveCollisions } from '../../core/workflow/collisions';
+import { besideWorkflows } from '../../core/workflow/graph';
 import { joinWhenAdded } from '../../core/workflow/connections';
 import type { WorkflowFile } from '../../core/workflow/file';
 import { newId } from '../../core/workflow/ids';
@@ -17,6 +18,8 @@ import { toast } from '../../ui/Toasts';
 
 const BLOCK_WIDTH = 150;
 const BLOCK_HEIGHT = 40;
+// Enough for two frames side by side, the head of one and the edge of the other.
+const FRAME_ROOM = 80;
 
 // React Flow keeps its own node type, with the same fields the workflow rules read.
 export const asCanvas = (nodes: Node[], edges: Edge[]): Canvas => ({ nodes: nodes as unknown as CanvasNode[], edges: edges as CanvasEdge[] });
@@ -154,7 +157,8 @@ export function useWorkflow(chosen: string | null) {
       const sourceId = from?.node ?? (position ? undefined : chosenId ?? undefined);
       const source = current.find((candidate) => candidate.id === sourceId) as unknown as CanvasNode | undefined;
       const under = source && node.type !== 'inputWorkflowNode' ? { x: source.position.x, y: source.position.y + BLOCK_HEIGHT * 2 } : undefined;
-      const placed = { ...node, position: position ?? under ?? centre(), selected: choose } as CanvasNode;
+      const alone = position ?? under ?? besideWorkflows({ nodes: current as unknown as CanvasNode[], edges: currentEdges as CanvasEdge[] }, { ...centre(), width: BLOCK_WIDTH, height: BLOCK_HEIGHT }, FRAME_ROOM);
+      const placed = { ...node, position: alone, selected: choose } as CanvasNode;
       setNodes((previous) =>
         resolveCollisions([...(choose ? previous.map((other) => ({ ...other, selected: false })) : previous), placed as unknown as Node], {
           maxIterations: 100,

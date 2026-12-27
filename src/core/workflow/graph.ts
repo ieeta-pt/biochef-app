@@ -55,3 +55,21 @@ export function boundsOf(nodes: CanvasNode[]): Bounds {
   const maxY = Math.max(...nodes.map((node) => node.position.y + (node.measured?.height || 0)));
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
+
+const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+// Where a block that joins nothing can go, so that its frame does not land inside another workflow's:
+// to the right of each workflow it would fall in, keeping its height.
+export function besideWorkflows(canvas: Canvas, block: Bounds, margin: number): { x: number; y: number } {
+  const boxes = workflows(canvas).map((ids) => {
+    const bounds = boundsOf(canvas.nodes.filter((node) => ids.includes(node.id)));
+    return { x: bounds.x - margin, y: bounds.y - margin, width: bounds.width + margin * 2, height: bounds.height + margin * 2 };
+  });
+  const placed = { ...block };
+  for (let moves = 0; moves <= boxes.length; moves++) {
+    const inTheWay = boxes.find((box) => overlaps(placed, box));
+    if (!inTheWay) break;
+    placed.x = inTheWay.x + inTheWay.width;
+  }
+  return { x: placed.x, y: placed.y };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundsOf, workflows } from './graph';
+import { besideWorkflows, boundsOf, workflows } from './graph';
 import { connectionFits, edgeWhenAdded, handlesOf, typesFit } from './connections';
 import { invocationsOf, parameterArguments } from './invocations';
 import type { CanvasEdge, CanvasNode, InputNode, OutputNode, Rules, ToolNode, ToolShape } from './types';
@@ -68,6 +68,25 @@ describe('boundsOf', () => {
     const a = { ...input('a'), position: { x: 10, y: 20 }, measured: { width: 100, height: 40 } };
     const b = { ...output('b'), position: { x: -30, y: 100 } };
     expect(boundsOf([a, b])).toEqual({ x: -30, y: 20, width: 140, height: 80 });
+  });
+});
+
+describe('besideWorkflows', () => {
+  const drawn = (node: CanvasNode, x: number, y: number) => ({ ...node, position: { x, y }, measured: { width: 150, height: 40 } });
+  const block = { width: 150, height: 40 };
+
+  it('leaves a block where it was asked for when no workflow is there', () => {
+    expect(besideWorkflows({ nodes: [drawn(input('a'), 0, 0)], edges: [] }, { ...block, x: 0, y: 400 }, 80)).toEqual({ x: 0, y: 400 });
+  });
+
+  it('puts it to the right of the workflow it would fall in, at the same height', () => {
+    const canvas = { nodes: [drawn(input('a'), 0, 0), drawn(tool('b', 'B'), 0, 100)], edges: [edge('a', 'out', 'b', 'in')] };
+    expect(besideWorkflows(canvas, { ...block, x: 0, y: 50 }, 80)).toEqual({ x: 230, y: 50 });
+  });
+
+  it('goes past a second workflow that is in the way there too', () => {
+    const canvas = { nodes: [drawn(input('a'), 0, 0), drawn(input('c'), 250, 0)], edges: [] };
+    expect(besideWorkflows(canvas, { ...block, x: 0, y: 0 }, 80)).toEqual({ x: 480, y: 0 });
   });
 });
 
