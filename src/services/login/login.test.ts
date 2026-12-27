@@ -161,6 +161,7 @@ describe('signing in', () => {
     expect(session()).toBeNull();
 
     const state = new URL(left[0]).searchParams.get('state')!;
+    nonceAsked = new URL(left[0]).searchParams.get('nonce')!;
     const now = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(now + 11 * 60_000);
     window.history.pushState(null, '', `/?code=the-code&state=${state}`);
