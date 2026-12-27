@@ -7,7 +7,6 @@ import {
   missingTool,
   NOT_A_WORKFLOW,
   NOT_JSON,
-  otherVersionNotice,
   toFile,
   toolReference,
   type CatalogueTool,
@@ -157,9 +156,6 @@ describe('the tools of a file and the catalogue', () => {
     const now = [{ ...catalogue[0], version: '1.24-bc.1', digest: NEWER }];
     const { canvas: matched, matches } = matchTools(canvas, now);
     expect(matches).toEqual([{ step: 'bcftools.view-2', tool: 'bcftools view', state: 'other version', was: '1.21-bc.1', now: '1.24-bc.1' }]);
-    expect(otherVersionNotice(matches[0] as Extract<(typeof matches)[0], { state: 'other version' }>)).toBe(
-      'bcftools view was 1.21-bc.1 in this file. The catalogue now has 1.24-bc.1, which is what will run.',
-    );
     expect(matched.nodes[1].data).toMatchObject({ repo: `biochef-plugins-bcftools.view@${NEWER}`, version: '1.24-bc.1' });
   });
 

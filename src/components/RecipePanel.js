@@ -1,17 +1,19 @@
 import React, { useEffect, useContext, useCallback, useImperativeHandle, forwardRef, useState, useRef } from 'react';
 import { ReactFlow, useStoreApi, useReactFlow, useNodesState, useEdgesState, applyNodeChanges, applyEdgeChanges, addEdge, Background, BackgroundVariant, ViewportPortal, Panel } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Paper, Button, Box, CircularProgress, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
+import { Paper, Button, Box, CircularProgress, Dialog, DialogTitle, DialogContent, DialogActions, Typography } from '@mui/material';
 import { WorkflowNode } from './nodes/WorkflowNode';
 import { OutputWorkflowNode } from './nodes/OutputWorkflowNode';
 import { InputWorkflowNode } from './nodes/InputWorkflowNode';
 import { WorkflowEdge } from './nodes/WorkflowEdge';
-import { catalogueTools, loadTool, toolHasNoInputs, toolReferenceOf } from '../services/registry/catalog';
+import { toolHasNoInputs, toolReferenceOf } from '../services/registry/catalog';
 import { runTools } from '../utils/toolUtils';
 import { NotificationContext } from '../contexts/NotificationContext';
-import { fromFile, hasInputData, matchTools, otherVersionNotice, toFile } from '../core/workflow/file';
+import { fromFile, hasInputData, toFile } from '../core/workflow/file';
+import { listed } from '../core/workflow/notices';
 import { chooseFile, download } from '../services/files';
 import { loadDraft, saveDraft } from '../services/drafts';
+import { openWorkflow } from '../services/openWorkflow';
 import { boundsOf, workflows } from '../core/workflow/graph';
 import { connectionFits, edgeWhenAdded } from '../core/workflow/connections';
 import { invocationsOf } from '../core/workflow/invocations';
@@ -35,59 +37,48 @@ const RecipePanel = forwardRef(({ selectedNode, setSelectedNode, indexLoaded }, 
   const [workflowLoaded, setWorkflowLoaded] = useState(false);
   const saveFailureShown = useRef(false);
 
-  // Each tool takes the build the catalogue has now, and a step whose tool is gone stays out.
-  const openCanvas = useCallback(async (canvas) => {
-    const { canvas: matched, matches } = matchTools(canvas, catalogueTools());
-    const missing = new Set(matches.filter((match) => match.state === 'missing').map((match) => match.step));
-    for (const node of matched.nodes) {
-      if (node.type === 'workflowNode' && !(await loadTool(node.data.label))) missing.add(node.id);
+  // The tools of the draft that are in the catalogue and did not load.
+  const [notLoaded, setNotLoaded] = useState([]);
+
+  const openDraft = async (without = []) => {
+    setNotLoaded([]);
+    const draft = await loadDraft();
+    if (draft && 'error' in draft) {
+      showNotification(`The workflow saved in this browser could not be opened. ${draft.error}`, "error");
     }
-    for (const match of matches) {
-      if (missing.has(match.step)) showNotification(`Tool "${match.tool}" from imported workflow not available`, "error");
-      else if (match.state === 'other version') showNotification(otherVersionNotice(match), "info");
+
+    if (draft?.canvas) {
+      const opened = await openWorkflow(draft.canvas, without);
+      // The canvas stays closed, because opening it would save the draft without those steps.
+      if ('notLoaded' in opened) {
+        setNotLoaded([...without, ...opened.notLoaded]);
+        return;
+      }
+      setNodes(opened.canvas.nodes);
+      setEdges(opened.canvas.edges);
+      if (opened.canvas.viewport) setViewport(opened.canvas.viewport);
+      for (const { text, severity } of opened.notices) showNotification(text, severity);
     }
-    return {
-      nodes: matched.nodes.filter((node) => !missing.has(node.id)),
-      edges: matched.edges.filter((edge) => !missing.has(edge.source) && !missing.has(edge.target)),
-      viewport: matched.viewport,
-      missing: missing.size,
-    };
-  }, [showNotification]);
+
+    // add an initial input node if the workflow was empty
+    if (!draft?.canvas || draft.canvas.nodes.length == 0) {
+      setNodes([{
+        id: `input-${Date.now()}`,
+        type: 'inputWorkflowNode',
+        data: { label: "Input" },
+        position: {
+          x: 0,
+          y: 200,
+        },
+        selected: true
+      }])
+    }
+
+    setWorkflowLoaded(true);
+  };
 
   useEffect(() => {
-    if (!indexLoaded) return;
-
-    const fetchWorkflow = async () => {
-      const draft = await loadDraft();
-      if (draft && 'error' in draft) {
-        showNotification(`The workflow saved in this browser could not be opened. ${draft.error}`, "error");
-      }
-
-      if (draft?.canvas) {
-        const { nodes: savedNodes, edges: savedEdges, viewport } = await openCanvas(draft.canvas);
-        setNodes(savedNodes);
-        setEdges(savedEdges);
-        if (viewport) setViewport(viewport);
-      }
-
-      // add an initial input node if the worklow was empty
-      if (!draft?.canvas || draft.canvas.nodes.length == 0) {
-        setNodes([{
-          id: `input-${Date.now()}`,
-          type: 'inputWorkflowNode',
-          data: { label: "Input" },
-          position: {
-            x: 0,
-            y: 200,
-          },
-          selected: true
-        }])
-      }
-
-      setWorkflowLoaded(true);
-    };
-
-    fetchWorkflow()
+    if (indexLoaded) openDraft();
   }, [indexLoaded])
 
   // TODO(andrade)
@@ -312,16 +303,17 @@ const RecipePanel = forwardRef(({ selectedNode, setSelectedNode, indexLoaded }, 
       return;
     }
 
-    const { nodes: importedNodes, edges: importedEdges, viewport, missing } = await openCanvas(read.canvas);
-    if (missing === 0) {
-      showNotification("Workflow imported successfully", "info");
-    } else {
-      showNotification(`Workflow imported with ${missing} missing tools`, "info");
+    const opened = await openWorkflow(read.canvas);
+    if ('notLoaded' in opened) {
+      showNotification(`${listed(opened.notLoaded)} could not be loaded, so the file was not opened. Try again in a moment.`, "error");
+      return;
     }
-    setNodes(importedNodes);
-    setEdges(importedEdges);
-    if (viewport) setViewport(viewport);
-  }, [openCanvas, setNodes, setEdges, setViewport, showNotification]);
+    setNodes(opened.canvas.nodes);
+    setEdges(opened.canvas.edges);
+    if (opened.canvas.viewport) setViewport(opened.canvas.viewport);
+    if (opened.notices.length === 0) showNotification("Workflow imported successfully", "info");
+    for (const { text, severity } of opened.notices) showNotification(text, severity);
+  }, [setNodes, setEdges, setViewport, showNotification]);
 
   useImperativeHandle(ref, () => ({
     addWorkflowNode,
@@ -426,7 +418,17 @@ const RecipePanel = forwardRef(({ selectedNode, setSelectedNode, indexLoaded }, 
           height: 'var(--page-height)',
         }}
       >
-        <CircularProgress />
+        {notLoaded.length === 0 ? <CircularProgress /> : (
+          <Box role="alert" sx={{ maxWidth: 460, px: 3 }}>
+            <Typography>
+              {listed(notLoaded)} could not be loaded, and your workflow uses {notLoaded.length === 1 ? 'it' : 'them'}. The workflow is still saved in this browser.
+            </Typography>
+            <Box sx={{ display: 'flex', gap: 1, mt: 2 }}>
+              <Button variant="contained" disableElevation onClick={() => openDraft()}>Try again</Button>
+              <Button onClick={() => openDraft(notLoaded)}>Open it without {notLoaded.length === 1 ? 'that step' : 'those steps'}</Button>
+            </Box>
+          </Box>
+        )}
       </Box>
     );
   }

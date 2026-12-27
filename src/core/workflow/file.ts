@@ -179,6 +179,15 @@ export type Match =
   | { step: string; tool: string; state: 'other version'; was?: string; now?: string }
   | { step: string; tool: string; state: 'missing' };
 
+// The canvas without some of its steps, nor the edges that go to them or come from them.
+export function withoutSteps(canvas: WorkflowFile, gone: Set<string>): WorkflowFile {
+  return {
+    ...canvas,
+    nodes: canvas.nodes.filter((node) => !gone.has(node.id)),
+    edges: canvas.edges.filter((edge) => !gone.has(edge.source) && !gone.has(edge.target)),
+  };
+}
+
 // Each tool is looked up by its package, and in files made before they named it, by its name.
 // A step whose tool is gone leaves the canvas with its edges. The others take the build the
 // catalogue has now, because that is the one that runs.
@@ -188,14 +197,14 @@ export function matchTools(canvas: WorkflowFile, catalogue: CatalogueTool[]): { 
   const matches: Match[] = [];
   const gone = new Set<string>();
 
-  const nodes = canvas.nodes.flatMap((node): CanvasNode[] => {
-    if (node.type !== 'workflowNode') return [node];
+  const nodes = canvas.nodes.map((node): CanvasNode => {
+    if (node.type !== 'workflowNode') return node;
     const { repo, digest } = splitReference(node.data.repo);
     const tool = (repo && byRepo.get(repo)) || byName.get(node.data.label);
     if (!tool) {
       matches.push({ step: node.id, tool: node.data.label || repo || node.id, state: 'missing' });
       gone.add(node.id);
-      return [];
+      return node;
     }
     const otherDigest = digest && tool.digest && digest !== tool.digest;
     const otherVersion = node.data.version && tool.version && node.data.version !== tool.version;
@@ -207,15 +216,8 @@ export function matchTools(canvas: WorkflowFile, catalogue: CatalogueTool[]): { 
     const data = { ...node.data, label: tool.name, repo: toolReference(tool.repo, tool.digest) };
     if (tool.version) data.version = tool.version;
     else delete data.version;
-    return [{ ...node, data }];
+    return { ...node, data };
   });
 
-  const edges = canvas.edges.filter((edge) => !gone.has(edge.source) && !gone.has(edge.target));
-  return { canvas: { ...canvas, nodes, edges }, matches };
-}
-
-export function otherVersionNotice(match: Extract<Match, { state: 'other version' }>): string {
-  const was = match.was ? `was ${match.was}` : 'was another build';
-  const now = match.now ?? 'another build';
-  return `${match.tool} ${was} in this file. The catalogue now has ${now}, which is what will run.`;
+  return { canvas: withoutSteps({ ...canvas, nodes }, gone), matches };
 }
