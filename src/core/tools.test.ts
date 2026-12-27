@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COMMON_TOOLS } from './commonTools';
 import { firstType, groupTools, orderTools, searchTools, toolsThatFit, toolsThatTake, toolsWithType, typesInCatalogue } from './tools';
-import { connectionProblem, typesGiven } from './workflow/connections';
+import { connectionProblem, joinWhenAdded, typeOnEdge, typesGiven } from './workflow/connections';
 import type { CanvasNode, Rules } from './workflow/types';
 
 const tool = (id: string, extra: Partial<{ name: string; description: string; category: string | null; inputTypes: string[]; outputTypes: string[] }> = {}) => ({
@@ -152,5 +152,22 @@ describe('what can come next', () => {
     expect(connectionProblem(node('v', 'View (BCFtools)'), 'out', node('s', 'Sort'), 'in', rules)).toBe('Sort takes SAM or BAM, and this gives VCF.');
     expect(connectionProblem(input, 'out', node('s', 'Sort'), 'in', rules)).toBe('Sort takes SAM or BAM, and this has no data yet.');
     expect(connectionProblem(node('v', 'View (BCFtools)'), 'out', node('w', 'View (BCFtools)'), 'in', rules)).toBeNull();
+    // Two outputs, or two inputs, are no connection to explain.
+    expect(connectionProblem(node('v', 'View (BCFtools)'), 'out', node('s', 'Sort'), 'out', rules)).toBeNull();
+    expect(connectionProblem(node('v', 'View (BCFtools)'), 'in', node('s', 'Sort'), 'in', rules)).toBeNull();
+  });
+
+  it('a step added after a block joins it by itself only when one input fits', () => {
+    const io: Record<string, { inputs: { name: string; types: string[] }[]; outputs: { name: string; types: string[] }[] }> = {
+      'Align (minimap2)': { inputs: [{ name: 'ref', types: ['FASTA', 'MMI'] }, { name: 'reads', types: ['FASTA', 'FASTQ'] }], outputs: [{ name: 'out', types: ['SAM', 'TEXT'] }] },
+      'Sort (samtools)': { inputs: [{ name: 'in', types: ['SAM', 'BAM', 'CRAM'] }, { name: 'fasta_ref', types: ['FASTA'] }], outputs: [{ name: 'out', types: ['SAM', 'BAM', 'CRAM'] }] },
+    };
+    const rules: Rules = { toolOf: (name) => ({ io: io[name] }), detectTypes: () => ['FASTA'], isBinaryType: isBinary };
+    const input: CanvasNode = { id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input' } };
+    const align: CanvasNode = { id: 'minimap2.align-1', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Align (minimap2)' } };
+    const sort: CanvasNode = { id: 'samtools.sort-1', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Sort (samtools)' } };
+    expect(joinWhenAdded(input, align, [], rules)).toEqual({ choose: { sourceHandle: 'out', inputs: ['ref', 'reads'] } });
+    expect(joinWhenAdded(align, sort, [], rules)).toEqual({ edge: { source: 'minimap2.align-1', sourceHandle: 'out', target: 'samtools.sort-1', targetHandle: 'in' } });
+    expect(typeOnEdge(align, 'out', sort, 'in', rules)).toBe('SAM');
   });
 });

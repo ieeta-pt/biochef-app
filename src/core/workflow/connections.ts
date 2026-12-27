@@ -38,11 +38,16 @@ export function connectionProblem(
   rules: Rules,
 ): string | null {
   if (!source || !target || target.type !== 'workflowNode') return null;
-  if (connectionFits(source, sourceHandle, target, targetHandle, rules)) return null;
+  // A dot that is not an input of the target, or an output of the source, is no connection at all.
   const takes = rules.toolOf(target.data.label)?.io?.inputs?.find((port) => port.name === targetHandle)?.types ?? [];
   if (takes.length === 0) return null;
+  const outputs = source.type === 'workflowNode' ? rules.toolOf(source.data.label)?.io?.outputs ?? [] : [];
+  if (source.type === 'workflowNode' && !outputs.some((port) => port.name === sourceHandle)) return null;
+  if (source.type === 'outputWorkflowNode') return null;
+  if (connectionFits(source, sourceHandle, target, targetHandle, rules)) return null;
   const gives = typesGiven(source, rules, sourceHandle);
-  const what = gives.length === 0 ? 'this has no data yet' : `this gives ${eitherOf(gives)}`;
+  // The first type it gives is enough to see the mismatch: none of the others fits either.
+  const what = gives.length === 0 ? 'this has no data yet' : `this gives ${gives[0]}`;
   return `${target.data.label} takes ${eitherOf(takes)}, and ${what}.`;
 }
 
@@ -109,20 +114,36 @@ export function workflowFits(canvas: Canvas, members: string[], rules: Rules): b
     .every((edge) => connectionFits(nodeOf(edge.source), edge.sourceHandle, nodeOf(edge.target), edge.targetHandle, rules));
 }
 
-// The edge made by itself when a node is added below a chosen one. With several
-// inputs that fit, the first would be a guess, and a wrong edge is easy to miss,
-// so that choice is left to the person.
-export function edgeWhenAdded(chosen: CanvasNode, added: CanvasNode, edges: CanvasEdge[], rules: Rules): CanvasEdge | null {
+// How a node added after a chosen one joins it: by itself when one input fits the first free
+// output, or by asking which when several do, since the first would be a guess and a wrong edge
+// is easy to miss. `sourceHandle` keeps it to one output, as when a dot is pulled out.
+export type Joining = { edge: CanvasEdge } | { choose: { sourceHandle: string; inputs: string[] } } | null;
+
+export function joinWhenAdded(chosen: CanvasNode, added: CanvasNode, edges: CanvasEdge[], rules: Rules, sourceHandle?: string): Joining {
   const [, outputs] = handlesOf(chosen, rules);
   const [inputs] = handlesOf(added, rules);
-  if (outputs.length === 0 || inputs.length === 0) return null;
+  if (inputs.length === 0) return null;
 
-  for (const sourceHandle of outputs) {
-    if (edges.some((edge) => edge.source === chosen.id && edge.sourceHandle === sourceHandle)) continue;
-    const fitting = inputs.filter((targetHandle) => connectionFits(chosen, sourceHandle, added, targetHandle, rules));
+  for (const handle of sourceHandle === undefined ? outputs : outputs.filter((output) => output === sourceHandle)) {
+    if (sourceHandle === undefined && edges.some((edge) => edge.source === chosen.id && edge.sourceHandle === handle)) continue;
+    const fitting = inputs.filter((targetHandle) => connectionFits(chosen, handle, added, targetHandle, rules));
     if (fitting.length === 0) continue;
-    if (fitting.length > 1) return null;
-    return { source: chosen.id, sourceHandle, target: added.id, targetHandle: fitting[0] };
+    if (fitting.length > 1) return { choose: { sourceHandle: handle, inputs: fitting.filter((input) => input !== undefined) } };
+    return { edge: { source: chosen.id, sourceHandle: handle, target: added.id, targetHandle: fitting[0] } };
   }
   return null;
+}
+
+// The edge made by itself when a node is added below a chosen one, if there is one.
+export function edgeWhenAdded(chosen: CanvasNode, added: CanvasNode, edges: CanvasEdge[], rules: Rules): CanvasEdge | null {
+  const joining = joinWhenAdded(chosen, added, edges, rules);
+  return joining && 'edge' in joining ? joining.edge : null;
+}
+
+// The type an edge carries, for its colour: the first the source gives that the target takes.
+export function typeOnEdge(source: CanvasNode, sourceHandle: string | null | undefined, target: CanvasNode, targetHandle: string | null | undefined, rules: Rules): string | undefined {
+  const gives = typesGiven(source, rules, sourceHandle);
+  if (target.type !== 'workflowNode') return gives[0];
+  const takes = rules.toolOf(target.data.label)?.io?.inputs?.find((port) => port.name === targetHandle)?.types ?? [];
+  return gives.find((type) => typesFit([type], takes, rules)) ?? gives[0];
 }

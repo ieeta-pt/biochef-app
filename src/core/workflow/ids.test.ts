@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makesRuleName, newId } from './ids';
+import catalogue from './testdata/catalogue-ids.json';
 
 describe('newId', () => {
   it('takes the first number free on the canvas', () => {
@@ -18,5 +19,10 @@ describe('newId', () => {
     }
     expect(makesRuleName('2pass-1')).toBe(false);
     expect(makesRuleName('a b-1')).toBe(false);
+  });
+
+  it('gives a usable id for each of the 255 tools of the catalogue', () => {
+    expect(catalogue).toHaveLength(255);
+    expect(catalogue.filter((id: string) => !makesRuleName(newId(id, [])))).toEqual([]);
   });
 });
