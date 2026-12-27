@@ -20,6 +20,8 @@ vi.mock('../../services/registry/catalog', () => ({
 }));
 vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: () => undefined }));
 vi.mock('../../ui/Toasts', () => ({ toast: () => '' }));
+const saved = vi.hoisted(() => ({ files: [] as unknown[][] }));
+vi.mock('../../services/files', async (original) => ({ ...(await original<object>()), download: (...file: unknown[]) => saved.files.push(file) }));
 
 const text = (types: string[]) => [{ name: 'in', types }];
 const sort = { name: 'Sort', repo: 'sort', io: { inputs: text(['TEXT']), outputs: [{ name: 'out', types: ['TEXT'] }] }, parameters: [{ name: 'key', type: 'string', required: true, flag: '-k' }, { name: 'lines', type: 'integer', flag: '-n' }] };
@@ -177,5 +179,22 @@ describe('on a phone', () => {
     cleanup();
     open('i');
     expect(screen.queryByRole('button', { name: 'Use another file' })).toBeNull();
+  });
+});
+
+describe('What a step gave', () => {
+  it('shows a table, and saves it named after the step with the extension of its type', () => {
+    render(
+      <ReactFlowProvider>
+        <Harness chosen="s" />
+      </ReactFlowProvider>,
+    );
+    const ran = { ...nodes[1], data: { ...nodes[1].data, outputs: { out: { kind: 'text', data: 'chrom\tdepth\nchr1\t3\nchr2\t4\n' } }, run: { failed: false, message: '', log: '' } } };
+    act(() => workflow.show({ nodes: [nodes[0], ran], edges: [] }, true));
+    fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
+    const table = screen.getByRole('region', { name: 'What Out gave' });
+    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['chrom', 'depth']);
+    fireEvent.click(screen.getByRole('button', { name: 'Save as a file' }));
+    expect(saved.files).toEqual([['sort.txt', 'chrom\tdepth\nchr1\t3\nchr2\t4\n', 'text/plain']]);
   });
 });

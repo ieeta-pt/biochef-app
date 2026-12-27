@@ -6,6 +6,7 @@ import { sourcesFor } from '../../core/workflow/connections';
 import { workflows } from '../../core/workflow/graph';
 import { nameOf, type Names } from '../../core/workflow/names';
 import { hasValue, lacksOf, setParameter, shownParameters, workflowLacks, type Values } from '../../core/workflow/parameters';
+import { fileNameOf, kindOf, type ResultKind } from '../../core/result';
 import { resultsOf } from '../../core/workflow/results';
 import { firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
 import type { CanvasNode, InputNode, ToolNode, ToolParameter } from '../../core/workflow/types';
@@ -18,10 +19,12 @@ import { controlStyle } from '../../ui/controlStyle';
 import { Field } from '../../ui/Field';
 import { focusRing } from '../../ui/focus';
 import { Input } from '../../ui/Input';
+import { ResultView } from '../../ui/ResultView';
 import { Tabs } from '../../ui/Tabs';
 import { TextArea } from '../../ui/TextArea';
 import { toast } from '../../ui/Toasts';
 import { TypeTag } from '../../ui/TypeTag';
+import { getDefaultExtension } from '../../utils/typeDefinitions';
 import { asCanvas } from './useWorkflow';
 
 export interface PanelWorkflow {
@@ -51,7 +54,7 @@ interface PanelProps {
 }
 
 const PREVIEW_LINES = 20;
-const RESULT_LINES = 200;
+const MIME: Record<ResultKind, string> = { table: 'text/plain', text: 'text/plain', json: 'application/json', svg: 'image/svg+xml', binary: 'application/octet-stream' };
 // Longer text is not put in a field to change, where the browser would slow down.
 const TYPING_LIMIT = 100000;
 
@@ -111,7 +114,7 @@ function Head({ kind, name, meta, back, children }: { kind: string; name: string
           {meta && <p className="m-0 text-[13px] leading-[18px] text-muted">{meta}</p>}
         </div>
       </div>
-      <div className="min-h-0 flex-1 px-5 pt-3 pb-5">{children}</div>
+      <div className="flex-1 px-5 pt-3 pb-5">{children}</div>
     </>
   );
 }
@@ -333,23 +336,20 @@ function OutputTab({ node, nodes, edges, workflow }: StepProps) {
               onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
             />
             {shown.run && !shown.run.failed && size > 0 && (
-              <>
-                {text !== null ? (
-                  <pre tabIndex={0} aria-label={`What ${readable(output.name)} gave`} className={`m-0 max-h-72 overflow-auto rounded-lg bg-ink p-3 font-mono text-xs leading-[18px] text-white ${focusRing}`}>
-                    {firstLines(text, RESULT_LINES)}
-                  </pre>
-                ) : (
-                  <p className="m-0 text-sm leading-5 text-soft">Binary data, {sizeOf(size)}.</p>
-                )}
-                <Button
-                  onClick={() => {
-                    const data = (value as { data: string | Uint8Array<ArrayBuffer> }).data;
-                    download(`${node.id}-${output.name}${text !== null ? '.txt' : ''}`, data, text !== null ? 'text/plain' : 'application/octet-stream');
-                  }}
-                >
-                  Save as a file
-                </Button>
-              </>
+              <ResultView
+                name={readable(output.name)}
+                kind={kindOf(output.types, text !== null)}
+                text={text}
+                bytes={size}
+                type={output.types[0] ?? ''}
+                csv={output.types.includes('CSV')}
+                onSave={() => {
+                  const data = (value as { data: string | Uint8Array<ArrayBuffer> }).data;
+                  const kind = kindOf(output.types, text !== null);
+                  const extension = output.types[0] ? getDefaultExtension(output.types[0]) : text !== null ? '.txt' : '.bin';
+                  download(fileNameOf(node.data.label, outputs.length > 1 ? output.name : null, extension), data, MIME[kind]);
+                }}
+              />
             )}
           </section>
         );
