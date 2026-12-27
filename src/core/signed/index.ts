@@ -24,9 +24,9 @@ function check(value: unknown, path: string): void {
   throw new NotCanonical(`${path} is not JSON.`);
 }
 
-export function canonical(doc: unknown): Uint8Array {
+export function canonical(doc: unknown): Uint8Array<ArrayBuffer> {
   check(doc, 'the document');
-  return encoder.encode(canonicalize(doc) as string);
+  return new Uint8Array(encoder.encode(canonicalize(doc) as string));
 }
 
 const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -74,7 +74,7 @@ export function verifyMember(jwk: MemberKey, doc: { signature?: MemberSignature 
 export function verifyNode(spki: string, doc: unknown, signature: string): Promise<boolean> {
   return checks(async () => {
     const key = await crypto.subtle.importKey('spki', fromBase64(spki), { name: 'Ed25519' }, false, ['verify']);
-    const bytes = doc instanceof Uint8Array ? doc : canonical(doc);
+    const bytes = doc instanceof Uint8Array ? new Uint8Array(doc) : canonical(doc);
     return crypto.subtle.verify('Ed25519', key, fromBase64(signature), bytes);
   });
 }
