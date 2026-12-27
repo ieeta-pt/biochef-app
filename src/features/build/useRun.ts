@@ -4,7 +4,7 @@ import { invocationsOf } from '../../core/workflow/invocations';
 import { listed } from '../../core/workflow/notices';
 import { seconds, stepRun, thrownRun, type StepRun } from '../../core/workflow/run';
 import type { CanvasNode } from '../../core/workflow/types';
-import { runTools } from '../../services/runTools';
+import { runTools } from '../../services/browserRuntime';
 import { workflowRules } from '../../services/workflowRules';
 import { toast } from '../../ui/Toasts';
 import { asCanvas } from './useWorkflow';

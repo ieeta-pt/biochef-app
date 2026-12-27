@@ -7,7 +7,7 @@ import { OutputWorkflowNode } from './nodes/OutputWorkflowNode';
 import { InputWorkflowNode } from './nodes/InputWorkflowNode';
 import { WorkflowEdge } from './nodes/WorkflowEdge';
 import { toolHasNoInputs, toolReferenceOf } from '../services/registry/catalog';
-import { runTools } from '../services/runTools';
+import { runTools } from '../services/browserRuntime';
 import { NotificationContext } from '../contexts/NotificationContext';
 import { fromFile, hasInputData, toFile } from '../core/workflow/file';
 import { listed } from '../core/workflow/notices';
