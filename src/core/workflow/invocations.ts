@@ -23,7 +23,7 @@ export function parameterArguments(flag: string | undefined, value: string): str
 
 // What runTools runs for one workflow, in its order, or why it cannot run.
 export function invocationsOf(canvas: Canvas, members: string[], rules: Rules): Invocations {
-  if (!workflowFits(canvas, members, rules)) return { reason: 'Please fix the worklow connections before running' };
+  if (!workflowFits(canvas, members, rules)) return { reason: 'Please fix the workflow connections before running' };
 
   const nodeOf = (id: string) => canvas.nodes.find((node) => node.id === id);
   const invocations: ToolInvocation[] = [];
@@ -31,10 +31,10 @@ export function invocationsOf(canvas: Canvas, members: string[], rules: Rules): 
     const node = nodeOf(id);
     if (!node) throw new Error('invalid node when trying to run workflow');
     if (node.type !== 'workflowNode') continue;
-    if (node.data.canRun === false) return { reason: `Cannot run worklow because node "${node.data.label}" is not valid` };
+    if (node.data.canRun === false) return { reason: `Cannot run workflow because node "${node.data.label}" is not valid` };
 
     const tool = rules.toolOf(node.data.label);
-    if (!tool) return { reason: `Cannot run worklow because tool "${node.data.label}" is not loaded` };
+    if (!tool) return { reason: `Cannot run workflow because tool "${node.data.label}" is not loaded` };
 
     const inputs: Record<string, ToolInvocationInput> = {};
     for (const edge of canvas.edges) {

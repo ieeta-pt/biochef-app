@@ -164,7 +164,7 @@ describe('invocationsOf', () => {
 
   it('says why when a required parameter is missing', () => {
     const nodes: CanvasNode[] = [input('i', ['TEXT']), tool('g', 'grep', { canRun: false, paramValues: { pattern: { enabled: true, value: '' } } })];
-    expect(run(nodes, [edge('i', 'out', 'g', 'in')])).toEqual({ reason: 'Cannot run worklow because node "grep" is not valid' });
+    expect(run(nodes, [edge('i', 'out', 'g', 'in')])).toEqual({ reason: 'Cannot run workflow because node "grep" is not valid' });
   });
 
   it('says why when the workflow has no tools', () => {
@@ -172,11 +172,11 @@ describe('invocationsOf', () => {
   });
 
   it('says why when an edge does not fit', () => {
-    expect(run([input('i', ['VCF']), tool('f', 'fastaonly')], [edge('i', 'out', 'f', 'in')])).toEqual({ reason: 'Please fix the worklow connections before running' });
+    expect(run([input('i', ['VCF']), tool('f', 'fastaonly')], [edge('i', 'out', 'f', 'in')])).toEqual({ reason: 'Please fix the workflow connections before running' });
   });
 
   it('says why when a tool is not loaded', () => {
     const nodes: CanvasNode[] = [tool('x', 'missing')];
-    expect(invocationsOf({ nodes, edges: [] }, ['x'], rules)).toEqual({ reason: 'Cannot run worklow because tool "missing" is not loaded' });
+    expect(invocationsOf({ nodes, edges: [] }, ['x'], rules)).toEqual({ reason: 'Cannot run workflow because tool "missing" is not loaded' });
   });
 });
