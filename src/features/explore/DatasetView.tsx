@@ -97,17 +97,6 @@ export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteL
       </p>
 
       <div className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] items-start gap-4">
-        <section aria-labelledby="dataset-type" className={box}>
-          <h3 id="dataset-type" className="m-0 text-[15px] leading-[22px] font-semibold">Its type</h3>
-          {dataset.data_type ? (
-            <>
-              <p className="m-0 text-sm leading-5">{node.node} gave this type.</p>
-              <ToolsForType type={dataset.data_type} />
-            </>
-          ) : (
-            <p className="m-0 text-sm leading-5 text-soft">Type not given</p>
-          )}
-        </section>
         {dataset.use_conditions && dataset.use_conditions.length > 0 && (
           <section aria-labelledby="dataset-use" className={box}>
             <h3 id="dataset-use" className="m-0 text-[15px] leading-[22px] font-semibold">How you may use it</h3>
@@ -121,6 +110,17 @@ export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteL
             </ul>
           </section>
         )}
+        <section aria-labelledby="dataset-type" className={box}>
+          <h3 id="dataset-type" className="m-0 text-[15px] leading-[22px] font-semibold">What runs on it</h3>
+          {dataset.data_type ? (
+            <>
+              <p className="m-0 text-sm leading-5">{node.node} gave this type.</p>
+              <ToolsForType type={dataset.data_type} />
+            </>
+          ) : (
+            <p className="m-0 text-sm leading-5 text-soft">Type not given</p>
+          )}
+        </section>
       </div>
     </>
   );
