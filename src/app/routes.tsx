@@ -1,13 +1,12 @@
 import { Suspense, lazy, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { focusRing } from '../ui/focus';
 import { Page } from '../ui/Page';
 import { Spinner } from '../ui/Spinner';
 import { RequiresAccount } from './NeedsAccount';
 
 const ExplorePage = lazy(() => import('../features/explore/ExplorePage'));
-const TryTool = lazy(() => import('./TryTool'));
 const BuildPage = lazy(() => import('./BuildPage'));
 const AboutPage = lazy(() => import('../pages/AboutPage'));
 const AccountPage = lazy(() => import('../features/account/AccountPage'));
@@ -47,7 +46,7 @@ export function AppRoutes() {
       <Route path="/" element={<Navigate to="/explore/tools" replace />} />
       <Route path="/explore/tools/*" element={<Screen name="Tools"><ExplorePage /></Screen>} />
       <Route path="/explore/data/*" element={<Screen name="Nodes and data"><ExplorePage /></Screen>} />
-      <Route path="/explore/tools/:id/try" element={<Screen name="Try a tool"><TryTool /></Screen>} />
+      <Route path="/explore/tools/:id/try" element={<TryInTheBuilder />} />
       <Route path="/build" element={<Screen name="Builder"><BuildPage /></Screen>} />
       <Route path="/workflow" element={<Navigate to="/build" replace />} />
       <Route
@@ -65,4 +64,10 @@ export function AppRoutes() {
       <Route path="*" element={<Screen name="Page not found"><NotFound /></Screen>} />
     </Routes>
   );
+}
+
+// Trying a tool happens in the builder, on example data. The old address still leads there.
+function TryInTheBuilder() {
+  const { id = '' } = useParams();
+  return <Navigate replace to={`/build?tool=${encodeURIComponent(id)}&try=1`} />;
 }

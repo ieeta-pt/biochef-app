@@ -62,7 +62,6 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   const [view, setView] = useState<'common' | 'groups' | string>('common');
   const list = useRef<HTMLDivElement>(null);
   const besideTheList = useWideEnough(1280);
-  const canBuild = useWideEnough(900);
 
   const types = useMemo(() => typesInCatalogue(tools), [tools]);
   const ofType = useMemo(() => orderTools(takes ? toolsThatTake(tools, takes) : toolsWithType(tools, chosen)), [tools, takes, chosen]);
@@ -195,7 +194,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
           )}
         </div>
 
-        {id && <ToolSheet id={id} tool={selected} tools={tools} onClose={close} canBuild={canBuild} floating={!besideTheList} />}
+        {id && <ToolSheet id={id} tool={selected} tools={tools} onClose={close} floating={!besideTheList} />}
       </div>
     </>
   );

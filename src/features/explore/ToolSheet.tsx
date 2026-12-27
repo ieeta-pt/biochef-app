@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { toolsThatFit } from '../../core/tools';
+import { examplesFor } from '../../core/workflow/tryTool';
 import { getTool, loadTool } from '../../services/registry/catalog';
 import { workflowRules } from '../../services/workflowRules';
 import type { Tool } from '../../services/registry/types';
@@ -9,6 +10,7 @@ import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
 import { Spinner } from '../../ui/Spinner';
 import { TypeTag } from '../../ui/TypeTag';
+import { getTypeExampleInput } from '../../utils/typeDefinitions';
 
 type Bundle = { state: 'loading' } | { state: 'ready'; tool: Tool } | { state: 'failed'; reason: string };
 
@@ -137,13 +139,11 @@ interface ToolSheetProps {
   // The catalogue, for what can come after it.
   tools: Tool[];
   onClose: () => void;
-  // The builder opens only from 900 px.
-  canBuild: boolean;
   // Over the list, or the whole screen, instead of beside it.
   floating: boolean;
 }
 
-export function ToolSheet({ id, tool, tools, onClose, canBuild, floating }: ToolSheetProps) {
+export function ToolSheet({ id, tool, tools, onClose, floating }: ToolSheetProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [id]);
 
@@ -173,16 +173,19 @@ export function ToolSheet({ id, tool, tools, onClose, canBuild, floating }: Tool
       {!tool ? (
         <p className="m-0 mt-2 text-[15px] leading-[22px] text-soft">There is no tool called "{id}" in the catalogue.</p>
       ) : (
-        <ToolFacts tool={tool} tools={tools} canBuild={canBuild} />
+        <ToolFacts tool={tool} tools={tools} />
       )}
     </aside>
   );
 }
 
-function ToolFacts({ tool, tools, canBuild }: { tool: Tool; tools: Tool[]; canBuild: boolean }) {
+function ToolFacts({ tool, tools }: { tool: Tool; tools: Tool[] }) {
   const [bundle, retry] = useBundle(tool.name);
   // An older development index has no versions, and the bundle does.
   const { version } = bundle.state === 'ready' ? bundle.tool : tool;
+  // It can be tried when each of its inputs has example data, which the bundle tells.
+  const tryable = bundle.state === 'ready' && examplesFor(bundle.tool.io?.inputs ?? [], (type) => getTypeExampleInput(type) as string) !== null;
+  const id = encodeURIComponent(tool.id ?? '');
   return (
     <>
       <p className="m-0 font-mono text-[13px] leading-5 text-muted">{tool.id}</p>
@@ -199,14 +202,14 @@ function ToolFacts({ tool, tools, canBuild }: { tool: Tool; tools: Tool[]; canBu
         </dd>
       </dl>
       <div className="mt-4 mb-4 flex flex-wrap gap-2">
-        {canBuild && (
-          <Link to={`/build?tool=${encodeURIComponent(tool.id ?? '')}`} className={`${linkButton} border-action bg-action text-white hover:bg-action-dark`}>
-            Use in a workflow
+        <Link to={`/build?tool=${id}`} className={`${linkButton} border-action bg-action text-white hover:bg-action-dark`}>
+          Use in a workflow
+        </Link>
+        {tryable && (
+          <Link to={`/build?tool=${id}&try=1`} className={`${linkButton} border-line bg-white text-ink hover:bg-hover`}>
+            Try it in the browser
           </Link>
         )}
-        <Link to={`/explore/tools/${encodeURIComponent(tool.id ?? '')}/try`} className={`${linkButton} border-line bg-white text-ink hover:bg-hover`}>
-          Try it in the browser
-        </Link>
       </div>
       <Parameters bundle={bundle} retry={retry} />
       <ComesAfter tool={tool} tools={tools} />

@@ -10,6 +10,7 @@ import { settleNames, type Names } from '../../core/workflow/names';
 import type { Notice } from '../../core/workflow/notices';
 import { startingValues } from '../../core/workflow/parameters';
 import { setResult } from '../../core/workflow/results';
+import { examplesFor, tryName } from '../../core/workflow/tryTool';
 import type { Canvas, CanvasEdge, CanvasNode } from '../../core/workflow/types';
 import { loadDraft, saveDraft } from '../../services/drafts';
 import type { ReadFile } from '../../services/files';
@@ -18,6 +19,7 @@ import { getTool, loadTool, toolReferenceOf } from '../../services/registry/cata
 import type { Tool } from '../../services/registry/types';
 import { workflowRules } from '../../services/workflowRules';
 import { toast } from '../../ui/Toasts';
+import { getTypeExampleInput } from '../../utils/typeDefinitions';
 
 const BLOCK_WIDTH = 150;
 const BLOCK_HEIGHT = 40;
@@ -205,6 +207,50 @@ export function useWorkflow(chosen: string | null) {
     [insert],
   );
 
+  // A tool with example data in each of its inputs, beside what is on the canvas, in a workflow
+  // named after it. Gives its step and the blocks of its workflow, or nothing when it cannot be tried.
+  const addTry = useCallback(async (name: string): Promise<{ step: string; members: string[] } | null> => {
+    try {
+      const loaded = await loadTool(name);
+      const tool: Tool | undefined = loaded ? getTool(name) : undefined;
+      if (!tool) throw new Error('The registry did not send it.');
+      const examples = examplesFor(tool.io?.inputs ?? [], (type) => getTypeExampleInput(type) as string);
+      if (!examples) {
+        toast({ title: `${tool.name} has no example data for each of its inputs, so it cannot be tried here.`, kind: 'error' });
+        return null;
+      }
+      const { nodes: current, edges: currentEdges } = latest.current;
+      const width = Math.max(examples.length, 1) * (BLOCK_WIDTH + 40);
+      const start = besideWorkflows(asCanvas(current, currentEdges), { ...centre(), width, height: BLOCK_HEIGHT * 4 }, FRAME_ROOM);
+      const taken = ids();
+      const data: CanvasNode[] = examples.map((example, index) => {
+        const id = newId('input', taken);
+        taken.push(id);
+        return {
+          id,
+          type: 'inputWorkflowNode',
+          position: { x: start.x + index * (BLOCK_WIDTH + 40), y: start.y },
+          data: { label: `Example ${example.type}`, outputs: { out: { kind: 'text', data: example.text } }, readAs: example.type },
+        };
+      });
+      const step = {
+        id: newId(tool.id ?? tool.name, taken),
+        type: 'workflowNode',
+        position: { x: start.x, y: start.y + (examples.length ? BLOCK_HEIGHT * 3 : 0) },
+        data: { label: tool.name, outputs: {}, repo: toolReferenceOf(tool), version: tool.version, paramValues: startingValues(tool) },
+      } as CanvasNode;
+      const joins = examples.map((example, index) => ({ id: `${data[index].id}-${step.id}-${example.input}`, type: 'workflowEdge', source: data[index].id, sourceHandle: 'out', target: step.id, targetHandle: example.input }) as Edge);
+      const added = [...data, step];
+      setNodes((previous) => [...previous.map((node) => ({ ...node, selected: false })), ...asNodes(added)]);
+      setEdges((previous) => [...previous, ...joins]);
+      setNames((previous) => ({ ...previous, [added[0].id]: tryName(tool.name) }));
+      return { step: step.id, members: added.map((node) => node.id) };
+    } catch (error) {
+      toast({ title: `${name} could not be tried.`, body: message(error), kind: 'error' });
+      return null;
+    }
+  }, [centre]);
+
   const addData = useCallback(() => insert({ id: newId('input', ids()), type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input' } }, {}), [insert]);
 
   // Changes to one block, as the panel and a run make them.
@@ -277,6 +323,7 @@ export function useWorkflow(chosen: string | null) {
     settle,
     connect,
     addTool,
+    addTry,
     addData,
     clear,
     update,

@@ -50,9 +50,10 @@ describe('the addresses', () => {
     expect(document.title).toBe('Tools · BioChef');
   });
 
-  it('opens trying a tool on the old tools page, with the tool chosen', async () => {
+  it('takes the old address for trying a tool to the builder, which tries it', async () => {
     await open('#/explore/tools/grep/try');
-    expect(screen.getByText('Trying grep')).toBeTruthy();
+    expect(window.location.hash).toBe('#/build?tool=grep&try=1');
+    expect(screen.getByText('The builder')).toBeTruthy();
   });
 
   it('takes /workflow to /build', async () => {

@@ -8,6 +8,9 @@ import { orderTools, toolsThatFit, typesInCatalogue } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, hasInputData, toFile } from '../../core/workflow/file';
 import { titleOf } from '../../core/workflow/names';
+import { boundsOf } from '../../core/workflow/graph';
+import { earlierTry } from '../../core/workflow/tryTool';
+import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
 import type { CanvasNode } from '../../core/workflow/types';
 import { chooseFile, download } from '../../services/files';
@@ -25,6 +28,7 @@ import { toast } from '../../ui/Toasts';
 import { useNarrow, useWideEnough } from '../../ui/screen';
 import { edgeTypes, nodeTypes } from './Blocks';
 import { Canvas } from './Canvas';
+import { frameAround } from './Frames';
 import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
 import { asCanvas, showNotices, useWorkflow } from './useWorkflow';
@@ -53,9 +57,15 @@ export const blockOf = (state: unknown): string | null => {
 // Always in view at the bottom of a phone: two buttons that share the width, 48 px high.
 const dock = 'box-border flex shrink-0 gap-2 border-0 border-t border-solid border-line-soft bg-white px-3 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] [&>button]:min-h-12 [&>button]:flex-1 [&>button]:text-base';
 
+// A tool from Explore: to add under the chosen block, or to try on example data.
+export interface ToolToAdd {
+  id: string;
+  tryIt: boolean;
+}
+
 interface BuilderPageProps {
   // /build?tool=<id> asks for this tool on the canvas, once.
-  toolToAdd: string | null;
+  toolToAdd: ToolToAdd | null;
   onToolAdded: () => void;
 }
 
@@ -124,7 +134,22 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const [tab, setTab] = useState('parameters');
   const workflow = useWorkflow(chosen);
   const { nodes, edges, names, opened, openDraft, addTool, show, onNodesChange } = workflow;
-  const { getViewport } = useReactFlow();
+  const { getViewport, getNodes, setViewport } = useReactFlow();
+
+  // On a phone, what was just added comes into view: these blocks, or the chosen ones.
+  const bringIntoView = useCallback(
+    (ids: string[] | null, also: string | null = null) => {
+      if (!phone) return;
+      setTimeout(() => {
+        const all = getNodes();
+        const shown = all.filter((node) => (ids ? ids.includes(node.id) : node.selected) || node.id === also);
+        const room = document.querySelector('.react-flow')?.getBoundingClientRect();
+        if (shown.length === 0 || !room) return;
+        setViewport(phoneViewport(frameAround(boundsOf(asCanvas(shown, []).nodes), true), room), { duration: 300 });
+      }, 150);
+    },
+    [phone, getNodes, setViewport],
+  );
 
   // A failed step, chosen with its Output open.
   const showStep = useCallback(
@@ -183,22 +208,35 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   }, [phone]);
 
   // A tool sent from Explore joins once the saved workflow is on the canvas, under the block
-  // that came chosen.
+  // that came chosen. One sent to try runs on example data, and its panel opens on Output.
   const adding = useRef(false);
+  const [trying, setTrying] = useState<{ step: string; members: string[] } | null>(null);
   useEffect(() => {
     if (!toolToAdd || !opened || adding.current) return;
-    const tool = tools.find((candidate) => candidate.id === toolToAdd);
+    const tool = tools.find((candidate) => candidate.id === toolToAdd.id);
     if (!tool) {
-      toast({ title: `There is no tool called "${toolToAdd}" in the catalogue.`, kind: 'error' });
+      toast({ title: `There is no tool called "${toolToAdd.id}" in the catalogue.`, kind: 'error' });
       onToolAdded();
       return;
     }
     adding.current = true;
-    Promise.resolve(addTool(tool.name)).finally(() => {
-      adding.current = false;
-      onToolAdded();
-    });
-  }, [toolToAdd, opened, tools, addTool, onToolAdded]);
+    const earlier = toolToAdd.tryIt ? earlierTry(asCanvas(nodes, edges), names, tool.name) : null;
+    const added = earlier ? Promise.resolve(earlier) : toolToAdd.tryIt ? workflow.addTry(tool.name) : Promise.resolve(addTool(tool.name)).then(() => null);
+    added
+      .then((tried) => tried && setTrying(tried))
+      .finally(() => {
+        adding.current = false;
+        onToolAdded();
+      });
+  }, [toolToAdd, opened, tools, addTool, onToolAdded, nodes, edges, names, workflow]);
+  // Once its blocks are on the canvas, the try runs.
+  useEffect(() => {
+    if (!trying || !trying.members.every((id) => nodes.some((node) => node.id === id))) return;
+    setTrying(null);
+    showStep(trying.step);
+    bringIntoView(trying.members);
+    run(trying.members);
+  }, [trying, nodes, showStep, run, bringIntoView]);
 
   // What can come after the chosen block, or the common steps. The sentence names the first
   // type it gives, and the list takes them all.
@@ -209,7 +247,8 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const context = chosenNode && given.length ? `Can come after ${chosenNode.data.label}, they take ${given[0]}` : COMMON_STEPS;
 
   const add = (tool: Tool) => {
-    addTool(tool.name);
+    const after = chosen;
+    Promise.resolve(addTool(tool.name)).then(() => bringIntoView(null, after));
     if (listOpen) closeList();
   };
 
