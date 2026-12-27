@@ -1,17 +1,10 @@
+import type { DatasetDescription } from '../core/siteData';
 import { verifyNode } from '../core/signed';
 import { verifySha256Digest } from './registry/artifactIntegrity';
 import { fetchBlobBytes, fetchManifest, findLayer } from './registry/client';
 import { settings } from './settings';
 
-export type SiteDataset = {
-  id: string;
-  title: string;
-  description?: string;
-  data_type?: string;
-  references?: string[];
-  use_conditions?: { label: string; code?: string }[];
-  size?: { unit: string; from: number; to: number };
-};
+export type SiteDataset = DatasetDescription;
 
 export type SiteNode = {
   node: string;
