@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tool } from '../../services/registry/types';
@@ -9,6 +9,9 @@ const catalogue = vi.hoisted(() => ({
   tools: [] as Tool[],
   load: (): Promise<boolean> => Promise.resolve(true),
   bundle: (): Promise<boolean> => Promise.resolve(true),
+}));
+vi.mock('../../services/templates', () => ({
+  templatesUsing: async (tool: string) => (tool === 'Align (minimap2)' ? [{ file: 'read-mapping.json', name: 'Read mapping', sentence: 'Maps reads.', takes: ['FASTQ', 'FASTA'], group: 'Reads' }] : []),
 }));
 vi.mock('../../services/settings', () => ({ settings: () => ({ registryUrl: 'https://registry.example.org' }) }));
 vi.mock('../../services/registry/catalog', () => ({
@@ -182,6 +185,23 @@ describe('the sheet of a tool', () => {
     const list = toggle.closest('section')!;
     expect(within(list).getByRole('link', { name: 'Complement (bedtools)' })).toBeTruthy();
     expect(within(list).queryByRole('link', { name: 'Align (minimap2)' })).toBeNull();
+  });
+
+  it('says which templates use it', async () => {
+    await open('/explore/tools/minimap2.align');
+    const toggle = await screen.findByRole('button', { name: /In templates/ });
+    await waitFor(() => expect(toggle.textContent).toBe('In templates 1'));
+    fireEvent.click(toggle);
+    expect(within(toggle.closest('section')!).getByText('Read mapping')).toBeTruthy();
+    expect(within(toggle.closest('section')!).getByText('takes FASTQ and FASTA')).toBeTruthy();
+  });
+
+  it('says no template uses a tool that none has', async () => {
+    await open('/explore/tools/bcftools.view');
+    const toggle = await screen.findByRole('button', { name: /In templates/ });
+    await waitFor(() => expect(toggle.textContent).toBe('In templates 0'));
+    fireEvent.click(toggle);
+    expect(screen.getByText('No template uses it yet.')).toBeTruthy();
   });
 
   it('counts what takes the BED it gives, and not what takes what it takes', async () => {
