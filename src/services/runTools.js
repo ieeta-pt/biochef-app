@@ -1,10 +1,10 @@
 import Aioli from "@biowasm/aioli";
-import logger from "./logger";
-import { detectIsBinaryFile } from "./detectDataType";
-import { makeBinaryDataValue, makeTextDataValue } from './dataValue'
-import { verifySha256Digest } from "../services/registry/artifactIntegrity";
-import { getTool, registry } from "../services/registry/catalog";
-import { authorizationHeaders, getAuthorizationAndBaseUrl } from "../services/registry/client";
+import logger from "../utils/logger";
+import { detectIsBinaryFile } from "../utils/detectDataType";
+import { makeBinaryDataValue, makeTextDataValue } from '../utils/dataValue'
+import { verifySha256Digest } from "./registry/artifactIntegrity";
+import { getTool, registry } from "./registry/catalog";
+import { authorizationHeaders, getAuthorizationAndBaseUrl } from "./registry/client";
 
 const blobMap = new Map();
 
