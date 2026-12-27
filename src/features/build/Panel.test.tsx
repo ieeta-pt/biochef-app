@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CanvasNode } from '../../core/workflow/types';
 import type { Tool } from '../../services/registry/types';
 import { stateOf } from './Blocks';
-import { Failure, Panel } from './Panel';
+import { Failure, Panel, type PhonePanel } from './Panel';
 import { useWorkflow } from './useWorkflow';
 
 const registry = vi.hoisted(() => ({ tools: [] as Tool[] }));
@@ -35,16 +35,16 @@ const nodes: CanvasNode[] = [
 ];
 
 let workflow: ReturnType<typeof useWorkflow>;
-function Harness({ chosen }: { chosen: string }) {
+function Harness({ chosen, phone }: { chosen: string; phone?: PhonePanel }) {
   workflow = useWorkflow(chosen);
   const [tab, setTab] = useState('input');
-  return <Panel nodes={workflow.nodes} edges={workflow.edges} names={workflow.names} chosen={chosen} tab={tab} setTab={setTab} workflow={workflow} />;
+  return <Panel nodes={workflow.nodes} edges={workflow.edges} names={workflow.names} chosen={chosen} tab={tab} setTab={setTab} workflow={workflow} phone={phone} />;
 }
 
-function open(chosen: string, edges: { source: string; sourceHandle: string; target: string; targetHandle: string }[] = []) {
+function open(chosen: string, edges: { source: string; sourceHandle: string; target: string; targetHandle: string }[] = [], phone?: PhonePanel) {
   const view = render(
     <ReactFlowProvider>
-      <Harness chosen={chosen} />
+      <Harness chosen={chosen} phone={phone} />
     </ReactFlowProvider>,
   );
   act(() => workflow.show({ nodes, edges }, true));
@@ -143,5 +143,39 @@ describe('a failed step', () => {
     });
     expect(container.querySelector('[aria-label="The log"]')?.textContent?.length).toBe(log.length);
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe('on a phone', () => {
+  const feed = [{ source: 'i', sourceHandle: 'out', target: 's', targetHandle: 'in' }];
+
+  it('tests the workflow of the step from its foot, and shows what it gave', () => {
+    const phone = { back: vi.fn(), run: vi.fn() };
+    open('s', feed, phone);
+    fireEvent.click(screen.getByRole('button', { name: 'Test it' }));
+    expect(phone.run).toHaveBeenCalledWith(['i', 's']);
+    expect(screen.getByRole('tab', { name: 'Output', selected: true })).toBeTruthy();
+  });
+
+  it('goes back to the canvas with the arrow', () => {
+    const phone = { back: vi.fn(), run: vi.fn() };
+    open('s', feed, phone);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the canvas' }));
+    expect(phone.back).toHaveBeenCalled();
+  });
+
+  it('has Remove and Use another file under a data block', () => {
+    open('i', [], { back: vi.fn(), run: vi.fn() });
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Use another file' })).toBeTruthy();
+  });
+
+  it('keeps the big screen as it was: only Remove, and no arrow', () => {
+    open('s', feed);
+    expect(screen.queryByRole('button', { name: 'Test it' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back to the canvas' })).toBeNull();
+    cleanup();
+    open('i');
+    expect(screen.queryByRole('button', { name: 'Use another file' })).toBeNull();
   });
 });

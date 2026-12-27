@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { boundsOf, workflows } from '../../core/workflow/graph';
 import { nameOf, rename, type Names } from '../../core/workflow/names';
 import type { Canvas } from '../../core/workflow/types';
+import type { Box } from '../../core/workflow/viewport';
 import { toolHasNoInputs } from '../../services/registry/catalog';
 import { focusRing } from '../../ui/focus';
 import { useNarrow } from '../../ui/screen';
@@ -11,6 +12,12 @@ const PAD = 24;
 const HEAD = 52;
 // On a phone the play button is 56 px, 44 px on screen at the zoom of 0.8 the canvas opens with.
 const PHONE_HEAD = 84;
+
+// The box a frame draws around the blocks of its workflow.
+export const frameAround = (bounds: Box, phone: boolean): Box => {
+  const head = phone ? PHONE_HEAD : HEAD;
+  return { x: bounds.x - PAD, y: bounds.y - head, width: bounds.width + PAD * 2, height: bounds.height + head + PAD };
+};
 
 interface FramesProps {
   canvas: Canvas;
@@ -21,7 +28,7 @@ interface FramesProps {
 
 // A frame around each workflow, with its name, which changes there, and a play button when it can run here.
 export function Frames({ canvas, names, setNames, run }: FramesProps) {
-  const head = useNarrow() ? PHONE_HEAD : HEAD;
+  const phone = useNarrow();
   return (
     <ViewportPortal>
       {workflows(canvas).map((members) => {
@@ -31,13 +38,14 @@ export function Frames({ canvas, names, setNames, run }: FramesProps) {
           nodes.some((node) => node.type === 'workflowNode') &&
           nodes.some((node) => node.type === 'inputWorkflowNode' || (node.type === 'workflowNode' && toolHasNoInputs(node.data.label)));
         const name = nameOf(canvas, members, names);
+        const frame = frameAround(bounds, phone);
         return (
           <div key={members[0]}>
             <div
               className="pointer-events-none absolute box-border rounded-xl border border-solid border-ink/14"
-              style={{ left: bounds.x - PAD, top: bounds.y - head, width: bounds.width + PAD * 2, height: bounds.height + head + PAD }}
+              style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
             />
-            <div className="pointer-events-auto absolute flex items-center gap-2 whitespace-nowrap" style={{ left: bounds.x - PAD + 10, top: bounds.y - head + 10 }}>
+            <div className="pointer-events-auto absolute flex items-center gap-2 whitespace-nowrap" style={{ left: frame.x + 10, top: frame.y + 10 }}>
               {runs && (
                 <button
                   type="button"
