@@ -1,0 +1,37 @@
+[
+  {
+    "file": "mas-tree.json",
+    "name": "Alignment and tree",
+    "sentence": "Aligns sequences with MUSCLE and builds a tree from the alignment with FastTree.",
+    "takes": ["Multi-FASTA"],
+    "group": "Phylogenetics"
+  },
+  {
+    "file": "phylogenetics.json",
+    "name": "Phylogenetics",
+    "sentence": "Describes the sequences, aligns them and builds a tree, with the proteins they code for.",
+    "takes": ["Multi-FASTA"],
+    "group": "Phylogenetics"
+  },
+  {
+    "file": "fasta-roundtrip.json",
+    "name": "Reverse complement",
+    "sentence": "Reverses a FASTA sequence, complements it and describes the result.",
+    "takes": ["FASTA"],
+    "group": "Sequences"
+  },
+  {
+    "file": "annotation-analysis.json",
+    "name": "Genome annotation",
+    "sentence": "Takes exons, coding sequences and proteins out of a genome with its GFF annotation, and describes each.",
+    "takes": ["FASTA", "GFF"],
+    "group": "Annotation"
+  },
+  {
+    "file": "secondary-analysis.json",
+    "name": "Read mapping",
+    "sentence": "Cleans reads with fastp, maps them to a reference with minimap2, and counts depth and coverage with samtools.",
+    "takes": ["FASTQ", "FASTA"],
+    "group": "Reads"
+  }
+]

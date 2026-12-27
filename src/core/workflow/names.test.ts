@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromFile, toFile } from './file';
-import { FIRST_NAME, rename, settleNames, titleOf, type Names } from './names';
+import { FIRST_NAME, fileNameOf, rename, settleNames, titleOf, type Names } from './names';
 import type { Canvas, CanvasEdge, CanvasNode } from './types';
 
 const NO_TOOLS = { toolOf: () => undefined };
@@ -70,5 +70,13 @@ describe('the names of the workflows', () => {
     expect('canvas' in read && read.canvas.names).toEqual({ a: 'Mine' });
     const odd = fromFile(JSON.stringify({ nodes: [block('a', 0)], edges: [], names: { a: 3 } }));
     expect('canvas' in odd && odd.canvas.names).toEqual({});
+  });
+});
+
+describe('fileNameOf', () => {
+  it('names the file after the workflow', () => {
+    expect(fileNameOf('Allele frequency')).toBe('allele-frequency.json');
+    expect(fileNameOf('  Try Stats (BCFtools)! ')).toBe('try-stats-bcftools.json');
+    expect(fileNameOf('***')).toBe('workflow.json');
   });
 });

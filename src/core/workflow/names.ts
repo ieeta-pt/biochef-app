@@ -81,3 +81,9 @@ export function rename(canvas: Canvas, ids: string[], names: Names, name: string
   if (!trimmed || !holder) return names;
   return { ...names, [holder]: trimmed };
 }
+
+// The name of the file a workflow is exported to: "Allele frequency" gives "allele-frequency.json".
+export function fileNameOf(name: string): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return `${slug || 'workflow'}.json`;
+}
