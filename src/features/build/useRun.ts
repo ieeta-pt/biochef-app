@@ -92,7 +92,8 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
       const again = () => run(members);
       const failure = tested.failures[0];
       if (failure) {
-        const message = results[failure.id]?.find((result) => result?.files === failure.files)?.run.message.split('\n')[0];
+        const said = results[failure.id]?.find((result) => result?.files === failure.files)?.run.message.split('\n')[0].trim();
+        const message = said && !/[.!?]$/.test(said) ? `${said}.` : said;
         const others = tested.ran.length > 0 ? `The other ${tested.ran.length === 1 ? 'node' : 'nodes'} ran, on ${listed(tested.ran)}.` : '';
         toast({
           title: perNode ? `Step ${failure.step}, ${failure.name}, failed on ${failure.files}` : `Step ${failure.step}, ${failure.name}, failed`,
