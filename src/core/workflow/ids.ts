@@ -32,6 +32,7 @@ interface Renamed {
 function prefixOf(node: CanvasNode, toolId: (label: string) => string | undefined): string {
   if (node.type === 'inputWorkflowNode') return 'input';
   if (node.type === 'outputWorkflowNode') return 'output';
+  if (node.type === 'combineNode') return 'join';
   const prefix = toolId(node.data.label) ?? node.data.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return makesRuleName(`${prefix}-1`) ? prefix : 'step';
 }

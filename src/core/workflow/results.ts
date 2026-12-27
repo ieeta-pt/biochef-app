@@ -7,13 +7,15 @@ const outputsOf = (node: ToolNode, rules: Pick<Rules, 'toolOf'>) => (rules.toolO
 
 // The outputs that come back from each step: by default all the outputs of the steps that feed no
 // other step. A step can name its own, and then only those of its outputs that the tool still has.
+// A block that joins what the nodes sent is no step: what it joins comes back from the nodes.
 export function resultsOf(canvas: Canvas, rules: Pick<Rules, 'toolOf'>): Record<string, string[]> {
   const results: Record<string, string[]> = {};
+  const joins = new Set(canvas.nodes.filter((node) => node.type === 'combineNode').map((node) => node.id));
   for (const node of canvas.nodes) {
     if (node.type !== 'workflowNode') continue;
     const outputs = outputsOf(node, rules);
     if (node.data.results) results[node.id] = outputs.filter((output) => node.data.results!.includes(output));
-    else results[node.id] = canvas.edges.some((edge) => edge.source === node.id) ? [] : outputs;
+    else results[node.id] = canvas.edges.some((edge) => edge.source === node.id && !joins.has(edge.target)) ? [] : outputs;
   }
   return results;
 }

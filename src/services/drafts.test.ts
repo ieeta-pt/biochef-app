@@ -39,6 +39,15 @@ describe('the draft in the browser', () => {
     expect(read && 'canvas' in read && read.canvas.names).toEqual({ step: 'Allele frequency' });
   });
 
+  it('keeps a block that joins what the nodes sent, apart from the workflow', async () => {
+    const base = canvas({});
+    const join = { id: 'join-1', type: 'combineNode' as const, position: { x: 1, y: 9 }, data: { label: 'Mean across nodes', kind: 'mean' as const, columns: { k: 'name' as const } } };
+    saveDraft({ ...base, nodes: [...base.nodes, join], edges: [...base.edges, { id: 'j', source: 'step', sourceHandle: 'out', target: 'join-1', targetHandle: 'in' }] });
+    expect(JSON.parse(localStorage.getItem('workflow')!).nodes.some((node: { type: string }) => node.type === 'combineNode')).toBe(false);
+    const read = await loadDraft();
+    expect(read && 'canvas' in read && read.canvas.nodes.find((node) => node.id === 'join-1')).toEqual(join);
+  });
+
   it('is nothing before anything is saved', async () => {
     expect(await loadDraft()).toBeNull();
   });

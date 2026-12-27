@@ -189,7 +189,7 @@ describe('What a step gave', () => {
         <Harness chosen="s" />
       </ReactFlowProvider>,
     );
-    const ran = { ...nodes[1], data: { ...nodes[1].data, outputs: { out: { kind: 'text', data: 'chrom\tdepth\nchr1\t3\nchr2\t4\n' } }, run: { failed: false, message: '', log: '' } } };
+    const ran = { ...nodes[1], data: { ...nodes[1].data, outputs: { out: { kind: 'text', data: 'chrom\tdepth\nchr1\t3\nchr2\t4\n' } }, run: { failed: false, message: '', log: '' } } } as unknown as CanvasNode;
     act(() => workflow.show({ nodes: [nodes[0], ran], edges: [] }, true));
     fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
     const table = screen.getByRole('region', { name: 'What Out gave' });
