@@ -207,7 +207,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
     },
     [nodes, onNodesChange, openSide],
   );
-  const { run, stop, running } = useRun({ nodes, edges, update: workflow.update, showStep });
+  const { run, stop, running } = useRun({ nodes, edges, testWith: workflow.testWith, update: workflow.update, showStep });
 
   useEffect(() => {
     openDraft();

@@ -9,7 +9,9 @@ import { hasValue, lacksOf, setParameter, shownParameters, workflowLacks, type V
 import { fileNameOf, kindOf, type ResultKind } from '../../core/result';
 import { resultsOf } from '../../core/workflow/results';
 import { firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
-import type { CanvasNode, InputNode, ToolNode, ToolParameter } from '../../core/workflow/types';
+import type { NodeResult } from '../../core/workflow/nodeRuns';
+import { listed } from '../../core/workflow/notices';
+import type { CanvasNode, InputNode, ToolNode, ToolParameter, ToolPort } from '../../core/workflow/types';
 import { ACCEPT, chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
 import { getTool } from '../../services/registry/catalog';
 import { workflowRules } from '../../services/workflowRules';
@@ -312,55 +314,87 @@ function ParametersTab({ node, workflow, recipe }: StepProps & { recipe: string 
   );
 }
 
+// One output as it can be seen and saved.
+function OutputView({ step, output, value, many, node }: { step: string; output: ToolPort; value: unknown; many: boolean; node?: string }) {
+  const text = textOf(value);
+  const size = bytesOf(value);
+  if (size === 0) return null;
+  const kind = kindOf(output.types, text !== null);
+  return (
+    <ResultView
+      name={[node, readable(output.name)].filter(Boolean).join(', ')}
+      kind={kind}
+      text={text}
+      bytes={size}
+      type={output.types[0] ?? ''}
+      csv={output.types.includes('CSV')}
+      onSave={() => {
+        const data = (value as { data: string | Uint8Array<ArrayBuffer> }).data;
+        const extension = output.types[0] ? getDefaultExtension(output.types[0]) : text !== null ? '.txt' : '.bin';
+        const part = [many ? output.name : null, node ? node.replace('Node ', 'node_') : null].filter(Boolean).join('_');
+        download(fileNameOf(step, part || null, extension), data, MIME[kind]);
+      }}
+    />
+  );
+}
+
+// What each node gave, one after the other, and what it said when it failed.
+function NodeOutputs({ step, runs, outputs }: { step: string; runs: NodeResult[]; outputs: ToolPort[] }) {
+  const failed = runs.filter((result) => result?.run.failed);
+  return (
+    <div className="flex flex-col gap-3">
+      {failed.length > 0 && (
+        <p className="m-0 self-start rounded-md bg-bad-bg px-2 py-1 text-[13px] leading-[18px] text-bad">Failed on {listed(failed.map((result) => result.files))}</p>
+      )}
+      {runs.map((result) =>
+        result ? (
+          <section key={result.name} aria-label={`${result.name}, ${result.files}`} className="flex flex-col gap-2 border-0 border-t border-solid border-line-soft pt-3">
+            <h4 className="m-0 text-sm leading-5 font-semibold">
+              {result.name}, <span className="font-mono font-normal">{result.files}</span>
+            </h4>
+            {result.run.failed ? (
+              <Failure run={result.run} />
+            ) : (
+              outputs.map((output) => <OutputView key={output.name} step={step} output={output} value={result.outputs[output.name]} many={outputs.length > 1} node={result.name} />)
+            )}
+          </section>
+        ) : null,
+      )}
+    </div>
+  );
+}
+
 function OutputTab({ node, nodes, edges, workflow }: StepProps) {
   const [refused, setRefused] = useState<string | null>(null);
   const outputs = workflowRules.toolOf(node.data.label)?.io?.outputs ?? [];
   const coming = resultsOf(asCanvas(nodes, edges), workflowRules)[node.id] ?? [];
-  const shown = node.data as ToolNode['data'] & { run?: StepRun; outputs?: Record<string, unknown>; isRunning?: boolean };
+  const shown = node.data as ToolNode['data'] & { run?: StepRun; outputs?: Record<string, unknown>; isRunning?: boolean; progress?: string; nodeRuns?: NodeResult[] };
+  const perNode = shown.nodeRuns !== undefined;
   return (
     <div className="flex flex-col gap-4">
-      {shown.isRunning && <p className="m-0 text-sm leading-5 text-soft">Running.</p>}
+      {shown.isRunning && <p className="m-0 text-sm leading-5 text-soft">{shown.progress ?? 'Running'}.</p>}
       {!shown.run && !shown.isRunning && <p className="m-0 text-sm leading-5 text-muted">Test its workflow to see what this step gives.</p>}
-      {shown.run?.failed && <Failure run={shown.run} />}
-      {outputs.map((output) => {
-        const value = shown.outputs?.[output.name];
-        const text = textOf(value);
-        const size = bytesOf(value);
-        return (
-          <section key={output.name} aria-label={readable(output.name)} className="flex flex-col gap-2">
-            {outputs.length > 1 && <h3 className="m-0 text-sm leading-5 font-semibold">{readable(output.name)}</h3>}
-            <Row name="Gives">
-              <Types types={output.types} />
-            </Row>
-            <Checkbox
-              label="Send this back from the nodes"
-              checked={coming.includes(output.name)}
-              onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
-            />
-            {shown.run && !shown.run.failed && size > 0 && (
-              <ResultView
-                name={readable(output.name)}
-                kind={kindOf(output.types, text !== null)}
-                text={text}
-                bytes={size}
-                type={output.types[0] ?? ''}
-                csv={output.types.includes('CSV')}
-                onSave={() => {
-                  const data = (value as { data: string | Uint8Array<ArrayBuffer> }).data;
-                  const kind = kindOf(output.types, text !== null);
-                  const extension = output.types[0] ? getDefaultExtension(output.types[0]) : text !== null ? '.txt' : '.bin';
-                  download(fileNameOf(node.data.label, outputs.length > 1 ? output.name : null, extension), data, MIME[kind]);
-                }}
-              />
-            )}
-          </section>
-        );
-      })}
+      {!perNode && shown.run?.failed && <Failure run={shown.run} />}
+      {outputs.map((output) => (
+        <section key={output.name} aria-label={readable(output.name)} className="flex flex-col gap-2">
+          {outputs.length > 1 && <h3 className="m-0 text-sm leading-5 font-semibold">{readable(output.name)}</h3>}
+          <Row name="Gives">
+            <Types types={output.types} />
+          </Row>
+          <Checkbox
+            label="Send this back from the nodes"
+            checked={coming.includes(output.name)}
+            onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
+          />
+          {!perNode && shown.run && !shown.run.failed && <OutputView step={node.data.label} output={output} value={shown.outputs?.[output.name]} many={outputs.length > 1} />}
+        </section>
+      ))}
       {refused && (
         <p role="alert" className="m-0 text-[13px] leading-[18px] font-semibold text-bad">
           {refused}
         </p>
       )}
+      {perNode && <NodeOutputs step={node.data.label} runs={shown.nodeRuns!} outputs={outputs} />}
     </div>
   );
 }

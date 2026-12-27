@@ -89,4 +89,13 @@ describe('files, one per node', () => {
     if (!('canvas' in many)) throw new Error('not read');
     expect((many.canvas.nodes[0] as InputNode).data.moreFiles).toHaveLength(99);
   });
+
+  it('writes down nothing of a run, neither the result of each node nor where it was', () => {
+    const canvas = twoInputs(3, 3);
+    const ran = { ...step, data: { ...step.data, run: { failed: false, message: '', log: 'long' }, progress: 'Running, Node B, 2 of 3', nodeRuns: [{ name: 'Node A', files: 'a', outputs: {}, run: { failed: false, message: '', log: '' } }] } } as Canvas['nodes'][number];
+    const written = toFile({ ...canvas, nodes: [...canvas.nodes.slice(0, 2), ran] }, { withData: true, rules: { toolOf: () => undefined } });
+    expect(written).not.toContain('nodeRuns');
+    expect(written).not.toContain('Running, Node B');
+    expect(written).not.toContain('long');
+  });
 });

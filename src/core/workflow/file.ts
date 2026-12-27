@@ -61,7 +61,7 @@ export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, no
       }
     }
     // What a run said stays on the canvas: a log can be long, and it is not part of the workflow.
-    const { run: _run, ...kept } = node.data as Plain;
+    const { run: _run, nodeRuns: _nodeRuns, progress: _progress, ...kept } = node.data as Plain;
     const data: Plain = { ...kept, ...EMPTY_RUN, outputs };
     delete data.moreFiles;
     if (node.type === 'inputWorkflowNode') {

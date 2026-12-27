@@ -252,3 +252,27 @@ describe('Test with', () => {
     ]);
   });
 });
+
+describe('Output of each node', () => {
+  it('shows what each node gave, and the message of the one that failed', () => {
+    open('t');
+    const ok = (data: string) => ({ failed: false, message: '', log: '', data });
+    act(() =>
+      workflow.update('t', {
+        run: { failed: true, message: 'no INFO/AN in the file', log: '' },
+        nodeRuns: [
+          { name: 'Node A', files: 'test_A.vcf', outputs: { out: { kind: 'text', data: 'a\n' } }, run: ok('a') },
+          { name: 'Node B', files: 'test_B.vcf', outputs: {}, run: { failed: true, message: 'no INFO/AN in the file', log: '' } },
+          { name: 'Node C', files: 'test_C.vcf', outputs: { out: { kind: 'text', data: 'c\n' } }, run: ok('c') },
+        ],
+      }),
+    );
+    act(() => fireEvent.click(screen.getByRole('tab', { name: 'Output' })));
+    expect(screen.getByText('Failed on test_B.vcf')).toBeTruthy();
+    const b = screen.getByRole('region', { name: 'Node B, test_B.vcf' });
+    expect(within(b).getByText('no INFO/AN in the file')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Node A, test_A.vcf' }).textContent).toContain('a');
+    expect(screen.getByRole('region', { name: 'Node C, test_C.vcf' }).textContent).not.toContain('It failed');
+  });
+
+});
