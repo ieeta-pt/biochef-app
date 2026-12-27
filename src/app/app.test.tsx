@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadSettings } from '../services/settings';
 import App from './App';
 
 vi.mock('../features/explore/ExplorePage', () => ({ default: () => <p>The tools</p> }));
@@ -22,7 +23,17 @@ function barWidth() {
   return document.documentElement.style.getPropertyValue('--bar-width');
 }
 
-beforeEach(() => localStorage.clear());
+async function useSettings(values: Record<string, string>) {
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ registryUrl: 'https://registry.test', ...values })));
+  await loadSettings();
+  vi.unstubAllGlobals();
+}
+
+beforeEach(async () => {
+  localStorage.clear();
+  sessionStorage.clear();
+  await useSettings({});
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -122,5 +133,54 @@ describe('the bar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip to the page' }));
     expect(document.activeElement?.id).toBe('page');
     expect(window.location.hash).toBe('#/build');
+  });
+});
+
+describe('the account in the bar', () => {
+  const STUDIES = { studiesUrl: 'https://studies.test', coordinatorUrl: 'https://coordinator.test', loginIssuer: 'https://login.test/', loginClientId: 'biochef-editor' };
+  const ana = { person: { issuer: 'https://login.test/', sub: 'a-1', name: 'Ana Maria Silva', email: 'ana@example.org' }, idToken: 'x.y.z', expiresAt: Date.now() + 600_000 };
+
+  it('has no Sign in when the server has no studies', async () => {
+    await open('#/build');
+    expect(screen.queryByText('Sign in')).toBeNull();
+  });
+
+  it('has Sign in when the server has studies', async () => {
+    await useSettings(STUDIES);
+    await open('#/build');
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+  });
+
+  it('shows the initials and You, and Sign out forgets the session in this browser', async () => {
+    await useSettings(STUDIES);
+    sessionStorage.setItem('biochef.login.session', JSON.stringify(ana));
+    localStorage.setItem('biochef.signed-in-before', '1');
+    await open('#/build');
+    const you = screen.getByRole('button', { name: 'Account' });
+    expect(you.textContent).toBe('ASYou');
+    fireEvent.click(you);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByText('Ana Maria Silva')).toBeTruthy();
+    expect(screen.getByText('ana@example.org')).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(sessionStorage.getItem('biochef.login.session')).toBeNull();
+    expect(localStorage.getItem('biochef.signed-in-before')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+  });
+
+  it('shows what a page of studies asks of someone who has not signed in', async () => {
+    await useSettings(STUDIES);
+    const { RequiresAccount } = await import('./NeedsAccount');
+    render(<RequiresAccount><p>The studies</p></RequiresAccount>);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByText('The studies')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign in with LS Login' })).toBeTruthy();
   });
 });

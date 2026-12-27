@@ -1,5 +1,8 @@
+import { useEffect } from 'react';
 import { HashRouter, useLocation } from 'react-router-dom';
-import { Toasts } from '../ui/Toasts';
+import { PHRASES, takeNotice } from '../services/login/login';
+import { Toasts, toast } from '../ui/Toasts';
+import { signIn } from './Account';
 import { Bar, PAGE_ID } from './Bar';
 import { PageError } from './PageError';
 import { AppRoutes } from './routes';
@@ -19,12 +22,24 @@ function Content() {
   );
 }
 
+// What went wrong on the way back from LS Login, said once the page is back where it was.
+function LoginNotice() {
+  useEffect(() => {
+    const notice = takeNotice();
+    if (!notice) return;
+    const again = notice === PHRASES.ended || notice === PHRASES.closed || notice === PHRASES.notChecked;
+    toast({ title: notice, kind: 'error', action: { label: again ? 'Sign in' : 'Try again', onClick: () => signIn() } });
+  }, []);
+  return null;
+}
+
 export default function App() {
   return (
     <HashRouter>
       <Bar />
       <Content />
       <Toasts />
+      <LoginNotice />
     </HashRouter>
   );
 }

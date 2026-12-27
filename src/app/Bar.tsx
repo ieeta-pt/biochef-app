@@ -4,6 +4,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { focusRing } from '../ui/focus';
 import mark from './logo/BioChefMark.svg';
 import logo from './logo/BioChefTeal.svg';
+import { Account } from './Account';
+import { barItem } from './barLook';
 import { places } from './places';
 import type { Place } from './places';
 
@@ -47,22 +49,17 @@ function isHere(place: Place, pathname: string): boolean {
 
 function Item({ place, wide, here }: { place: Place; wide: boolean; here: boolean }) {
   const Icon = place.icon;
-  const look = wide
-    ? `min-h-11 w-full flex-row gap-3 px-3 text-[15px] leading-5 ${here ? 'bg-tint-strong text-deep' : 'text-soft hover:bg-line-soft'}`
-    : `w-[72px] flex-col gap-1 pt-1 pb-1.5 text-center text-xs leading-4 ${here ? 'font-semibold text-ink' : 'text-soft'}`;
-  const pill = wide
-    ? 'size-6'
-    : `h-8 w-14 rounded-2xl ${here ? 'bg-tint-on text-deep' : 'group-hover:bg-line-soft'}`;
+  const look = barItem(wide, here);
   const content = (
     <>
-      <span className={`flex shrink-0 items-center justify-center ${pill}`}>
+      <span className={look.pill}>
         <Icon aria-hidden="true" size={20} strokeWidth={1.8} />
       </span>
       <span>{wide ? (place.wideLabel ?? place.label) : place.label}</span>
       {place.external && wide && <ExternalLink aria-hidden="true" size={14} className="ml-auto text-faint" />}
     </>
   );
-  const className = `group box-border flex items-center rounded-xl font-sans font-medium no-underline ${look} ${focusRing}`;
+  const className = look.item;
 
   if (place.external) {
     return (
@@ -160,6 +157,7 @@ export function Bar() {
         {places.filter((place) => place.bottom).map((place) => (
           <Item key={place.to} place={place} wide={wide} here={!place.external && isHere(place, pathname)} />
         ))}
+        <Account wide={wide} />
       </nav>
     </>
   );
