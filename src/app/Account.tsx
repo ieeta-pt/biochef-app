@@ -63,7 +63,7 @@ export function Account({ wide }: { wide: boolean }) {
               {person.email && <p className="m-0 truncate text-sm leading-5 text-muted">{person.email}</p>}
             </div>
             <Menu.Item
-              className={`flex min-h-11 cursor-pointer items-center rounded-lg px-2.5 text-[15px] leading-5 font-medium outline-none data-[highlighted]:bg-hover`}
+              className={`flex min-h-11 cursor-pointer items-center rounded-lg px-2.5 text-[15px] leading-5 font-medium outline-none data-[highlighted]:bg-tint-strong data-[highlighted]:text-deep data-[highlighted]:outline-2 data-[highlighted]:-outline-offset-2 data-[highlighted]:outline-action`}
               onClick={() => {
                 signOut();
                 setPerson(undefined);
