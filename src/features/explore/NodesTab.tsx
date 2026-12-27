@@ -63,13 +63,18 @@ function NodeCard({ node, index, status, searching }: { node: SiteNode; index: n
 }
 
 export function NodesTab({ list, expired, statuses }: { list: SiteList; expired: boolean; statuses: Map<string, NodeStatus> }) {
+  // The search is kept in the address, so the way back from a dataset finds it. The field reads
+  // its own state, because the address changes a moment after each key.
   const [params, setParams] = useSearchParams();
-  const query = params.get('q') ?? '';
+  const [query, setText] = useState(() => params.get('q') ?? '');
   const setQuery = (text: string) => {
-    const next = new URLSearchParams(params);
-    if (text) next.set('q', text);
-    else next.delete('q');
-    setParams(next, { replace: true });
+    setText(text);
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (text) next.set('q', text);
+      else next.delete('q');
+      return next;
+    }, { replace: true });
   };
   const searching = query.trim() !== '';
   const nodes = searchNodes(list.nodes, query);
