@@ -3,6 +3,7 @@ import { nodeLetter } from '../../core/siteData';
 import type { ReadList } from '../../services/siteList';
 import { Button } from '../../ui/Button';
 import { NodeMark } from '../../ui/NodeMark';
+import type { Again } from './again';
 import { timeText } from './useLive';
 
 const DOTS: Record<News['tone'], string> = { ended: 'bg-faint', waiting: 'bg-warn-dot', problem: 'bg-bad-dot', good: 'bg-ok-dot' };
@@ -27,12 +28,12 @@ export function NodeMarks({ nodes, list }: { nodes: string[]; list: ReadList }) 
   );
 }
 
-export function NotUpdated({ since, problem, retry }: { since: Date; problem: string; retry: () => void }) {
+export function NotUpdated({ since, problem, again }: { since: Date; problem: string; again: Again }) {
   return (
     <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-warn-bg px-3 py-2 text-sm leading-5 text-warn">
       <span className="font-semibold">Not updated since {timeText(since)}</span>
       <span className="min-w-0 grow break-words">{problem}</span>
-      <Button onClick={retry}>Try again</Button>
+      <Button onClick={again.go}>{again.label}</Button>
     </div>
   );
 }

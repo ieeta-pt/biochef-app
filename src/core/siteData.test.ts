@@ -17,6 +17,7 @@ describe('what the nodes publish', () => {
   it('takes the letter of a node from the last part of its name', () => {
     expect(nodeLetter('silo-a')).toBe('A');
     expect(nodeLetter('node_b')).toBe('B');
+    expect(nodeLetter('Node C')).toBe('C');
     expect(nodeLetter('hospital')).toBe('H');
   });
 

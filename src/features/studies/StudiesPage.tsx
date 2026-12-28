@@ -1,6 +1,7 @@
 import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { shortDay } from '../../core/studyNews';
+import type { News } from '../../core/studyNews';
 import { SiteListExpired } from '../../services/siteList';
 import type { ReadList } from '../../services/siteList';
 import { focusRing } from '../../ui/focus';
@@ -9,8 +10,8 @@ import { Problem } from '../../ui/Problem';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
-import { loadStudies, news, studyName } from './study';
-import type { Study } from './study';
+import { isRead, loadStudies, news, studyName } from './study';
+import type { Study, Unread } from './study';
 import { useLive } from './useLive';
 
 const load = () => loadStudies();
@@ -24,7 +25,9 @@ export function ExpiredList({ nodes }: { nodes: ReadList }) {
   return <p role="status" className="m-0 mb-4 rounded-lg bg-warn-bg px-3 py-2 text-sm leading-5 text-warn">{new SiteListExpired(nodes.list).message}</p>;
 }
 
-function Row({ study, nodes, narrow }: { study: Study; nodes: ReadList; narrow: boolean }) {
+const UNREAD: News = { text: 'This study could not be read now. It is tried again by itself.', tone: 'problem' };
+
+function Row({ study, nodes, narrow }: { study: Study | Unread; nodes: ReadList; narrow: boolean }) {
   const { summary } = study;
   return (
     <li>
@@ -34,7 +37,7 @@ function Row({ study, nodes, narrow }: { study: Study; nodes: ReadList; narrow: 
       >
         <span className="flex min-w-0 flex-col gap-0.5">
           <b className="font-semibold break-words">{studyName(summary)}</b>
-          <NewsLine news={news(study)} />
+          <NewsLine news={isRead(study) ? news(study) : UNREAD} />
         </span>
         {!narrow && <span className="text-sm text-soft">{ROLES[summary.role]}</span>}
         <NodeMarks nodes={summary.nodes} list={nodes} />
@@ -46,20 +49,20 @@ function Row({ study, nodes, narrow }: { study: Study; nodes: ReadList; narrow: 
 }
 
 export default function StudiesPage() {
-  const { data, problem, updatedAt, retry } = useLive(load);
+  const { data, problem, updatedAt, again } = useLive(load);
   const narrow = useNarrow();
   const lead = 'The studies you take part in, and what is happening in each one now.';
   if (!data) {
     return (
       <Page title="Studies" lead={lead}>
-        {problem ? <Problem title="The studies did not load" detail={problem} retry={retry} /> : <Spinner label="Loading the studies" />}
+        {problem ? <Problem title="The studies did not load" detail={problem} retry={again.go} label={again.label} /> : <Spinner label="Loading the studies" />}
       </Page>
     );
   }
   const count = data.studies.length;
   return (
     <Page title="Studies" lead={lead}>
-      {problem && updatedAt && <div className="mb-4"><NotUpdated since={updatedAt} problem={problem} retry={retry} /></div>}
+      {problem && updatedAt && <div className="mb-4"><NotUpdated since={updatedAt} problem={problem} again={again} /></div>}
       <ExpiredList nodes={data.nodes} />
       {count === 0 ? (
         <div className="flex max-w-[62ch] flex-col gap-2">
