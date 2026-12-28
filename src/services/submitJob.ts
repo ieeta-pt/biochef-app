@@ -2,6 +2,7 @@ import { Encrypter } from 'age-encryption';
 import { versionCells, workflowCells } from '../core/approvals';
 import { jobRequest, notAfter, payloadOf, requestId, tooLarge } from '../core/jobRequest';
 import type { JobRequest, Mode } from '../core/jobRequest';
+import { started } from '../core/runs';
 import { sha256 } from '../core/signed';
 import { coordinator } from './coordinator';
 import { ApiError, NeedsLogin, refused, send } from './http';
@@ -89,16 +90,12 @@ async function readAgain(plan: Plan) {
   return { version, stored, nodes, endsAt };
 }
 
-const TOOK = new Set(['running', 'barrier_1', 'partial_delivered', 'withheld']);
-const RAN_AND_FAILED = new Set(['tool_unavailable', 'tool_verification_failed', 'executor_error', 'system_error', 'result_too_large']);
-
 // A node in `own` that already took a run of this person with this version keeps it longer.
 async function tookOneBefore(studyId: string, version: number): Promise<Set<string>> {
   try {
     const { data } = await coordinator().GET('/api/v1/studies/{study_id}/jobs', { params: { path: { study_id: studyId } } });
     // It took it when it started it. A run that failed before the node had it was never taken.
-    const took = (t: { state: string; reason?: string | null }) => TOOK.has(t.state) || (t.state === 'failed' && !!t.reason && RAN_AND_FAILED.has(t.reason));
-    return new Set((data ?? []).filter((job) => job.study_version === version).flatMap((job) => job.tasks.filter(took).map((t) => t.node)));
+    return new Set((data ?? []).filter((job) => job.study_version === version).flatMap((job) => job.tasks.filter(started).map((t) => t.node)));
   } catch (error) {
     console.warn('The runs before were not read, so each request lasts as long as its token', error);
     return new Set();

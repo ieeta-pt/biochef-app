@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { stepsInOrder, UNNAMED } from '../../core/approvals';
 import type { ApprovedWorkflow } from '../../core/approvals';
 import { approvedText, beforeRun, datasetsFor, inputsOf, nodeReason, sendText, stops } from '../../core/beforeRun';
@@ -16,9 +16,8 @@ import { heldBack, heldText } from '../../core/workflow/results';
 import { drawingOf, versionsByName } from '../../core/workflow/studyForm';
 import type { StudyWorkflow } from '../../core/workflow/studyForm';
 import type { CanvasNode } from '../../core/workflow/types';
-import { coordinator } from '../../services/coordinator';
 import { currentKeys } from '../../services/keys';
-import { comeBack, forgetUnsent, sendAgain, startSend, unsentOf } from '../../services/submitJob';
+import { comeBack, forgetUnsent, lastInputs, sendAgain, startSend, unsentOf } from '../../services/submitJob';
 import type { Plan, Sent } from '../../services/submitJob';
 import type { Unsent } from '../../services/sendStore';
 import { session } from '../../services/login/login';
@@ -46,9 +45,11 @@ import type { Wrong } from './again';
 import { NotUpdated, WrongLine } from './parts';
 import { card, Chain, CheckLine, heading, Place, RunShell } from './runParts';
 import { datasetKey, useRunChoices } from './runKept';
+import type { RunChoices } from './runKept';
 import { isRead, latest, loadStudies, studyName } from './study';
 import type { Study } from './study';
 import { useLive } from './useLive';
+import { useSites } from './useSites';
 import { useWorkflowActions } from './workflowActions';
 
 // What runs: from the builder, the workflow on the canvas; from the study, one it already has.
@@ -59,29 +60,6 @@ export type Source =
 export type Catalogue = { state: 'loading' | 'ready' | 'unreachable' | 'refused'; retry: () => void };
 
 type Props = { id: string; source: Source; catalogue: Catalogue; narrow: boolean; back: { label: string; go: () => void }; places?: ReactNode; above?: ReactNode; below?: ReactNode; whatRunsNote: string };
-
-type Status = 'online' | 'degraded' | 'offline';
-// Who is online, from the coordinator. Null while it reads, and false when it did not answer.
-function useSites(again: number | undefined): Map<string, Status> | null | false {
-  const [sites, setSites] = useState<Map<string, Status> | null | false>(null);
-  useEffect(() => {
-    let live = true;
-    Promise.resolve()
-      .then(() => coordinator().GET('/api/v1/sites'))
-      .then(({ data }) => {
-        if (!data) throw new Error('The coordinator did not say who is online.');
-        if (live) setSites(new Map(data.map((site) => [site.node, site.status])));
-      })
-      .catch((error: unknown) => {
-        console.warn('The status of the nodes was not read', error);
-        if (live) setSites(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [again]);
-  return sites;
-}
 
 // Whether the keys of this browser are the ones the version has for this person.
 function useKeys(version: StoredVersion | undefined): Keys {
@@ -127,6 +105,27 @@ async function studyCanvas(stored: StoredWorkflow): Promise<{ canvas: WorkflowFi
   if ('error' in shared) return shared;
   const opened = await openWorkflow(shared.canvas);
   return 'canvas' in opened ? { canvas: opened.canvas } : { error: `${listed(opened.notLoaded)} did not load. Try again in a moment.` };
+}
+
+// Running again in one node, from the study: only that node is ticked, with the datasets it had the
+// last time, when that run was sent from this browser.
+function useAgainIn(version: StoredVersion, digest: string | null, choose: (change: (now: RunChoices) => RunChoices) => void) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const only = (location.state as { only?: unknown } | null)?.only;
+  useEffect(() => {
+    if (typeof only !== 'string' || !digest) return;
+    navigate(location.pathname, { replace: true, state: null });
+    const others = version.study_version.nodes.map((n) => n.node).filter((node) => node !== only);
+    choose((now) => ({ ...now, unticked: others }));
+    lastInputs(version.study_version.study_id, digest).then(
+      (inputs) => {
+        const last = inputs?.[only];
+        if (last) choose((now) => ({ ...now, datasets: { ...now.datasets, ...Object.fromEntries(Object.entries(last).map(([input, dataset]) => [datasetKey(only, input), dataset])) } }));
+      },
+      (error: unknown) => console.warn('The datasets of the last run were not read', error),
+    );
+  }, [only, digest, version, choose, navigate, location.pathname]);
 }
 
 // Sends what was chosen, goes on with it after LS Login, and keeps a run the coordinator did not answer.
@@ -208,6 +207,7 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
   const workflowVersion = stored ? (versionsByName(view.workflows).get(stored.digest) ?? 1) : source.kind === 'draft' ? versionNow(source.target, source.name) : 1;
 
   const [choices, choose] = useRunChoices(`${id}\n${digest ?? 'draft'}`);
+  useAgainIn(version, digest, choose);
   const sites = useSites(live.updatedAt?.getTime());
   const keys = useKeys(version);
   const actions = useWorkflowActions(study, version, live.reload);

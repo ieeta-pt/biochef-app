@@ -33,9 +33,11 @@ const svc = vi.hoisted(() => ({
   agained: [] as string[],
   release: null as null | (() => void),
   hang: false,
+  last: null as Record<string, Record<string, string>> | null,
 }));
 vi.mock('../../services/submitJob', () => ({
   comeBack: async () => null,
+  lastInputs: async () => svc.last,
   unsentOf: async () => svc.unsent,
   forgetUnsent: async (u: { key: string }) => void (svc.unsent = svc.unsent.filter((x) => x.key !== u.key)),
   sendAgain: async (u: { key: string; nodes: string[] }) => {
@@ -187,7 +189,7 @@ const said = (element: HTMLElement) => {
 };
 const lines = () => within(screen.getByRole('region', { name: 'Before it runs' })).getAllByRole('listitem').map(said);
 
-beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'], plans: [], unsent: [], agained: [], release: null, hang: false }));
+beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'], plans: [], unsent: [], agained: [], release: null, hang: false, last: null }));
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
@@ -536,5 +538,30 @@ describe('sending it', () => {
     expect(svc.agained).toEqual(['k-2']);
     // The study of the run, whatever study the page had.
     expect(screen.getByText('The study a-study')).toBeTruthy();
+  });
+});
+
+describe('running it again in one node', () => {
+  const two = { 'node-b': [{ id: 'node-b-old', title: 'Old variants', data_type: 'VCF' }, { id: 'node-b-new', title: 'New variants', data_type: 'VCF' }] };
+  const again = (own: string) => show(`/studies/${encodeURIComponent(V.study_id)}/run/${encodeURIComponent(own)}`, { only: 'node-b' });
+
+  it('ticks only that node, with the data of the last time when it was sent from this browser', async () => {
+    const { own } = await make({ datasets: two });
+    svc.last = { 'node-b': { 'input-1766432000000': 'node-b-old' } };
+    again(own);
+    await settle();
+    expect((screen.getByRole('checkbox', { name: 'Run in node-a' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('checkbox', { name: 'Run in node-b' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('combobox', { name: /Data of node-b/ }) as HTMLSelectElement).value).toBe('node-b-old');
+    expect(screen.getByRole('button', { name: 'Send to node-b' })).toBeTruthy();
+  });
+
+  it('in another browser, where nobody knows which data went, asks which one', async () => {
+    const { own } = await make({ datasets: two });
+    again(own);
+    await settle();
+    expect((screen.getByRole('checkbox', { name: 'Run in node-c' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('button', { name: 'Send to node-b' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(lines().some((line) => line?.includes('Choose which data of node-b'))).toBe(true);
   });
 });

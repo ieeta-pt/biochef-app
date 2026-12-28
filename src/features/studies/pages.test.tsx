@@ -15,6 +15,8 @@ const svc = vi.hoisted(() => ({
   nodes: null as unknown,
   reads: 0,
   logins: 0,
+  runs: [] as unknown[] | Error,
+  sites: 0,
 }));
 
 vi.mock('../../services/login/login', async (original) => ({
@@ -25,6 +27,22 @@ vi.mock('../../services/login/login', async (original) => ({
 vi.mock('../../services/siteList', async (original) => ({
   ...(await original<typeof import('../../services/siteList')>()),
   readSiteList: async () => svc.nodes,
+}));
+vi.mock('../../services/coordinator', () => ({
+  coordinator: () => ({
+    GET: async (path: string) => {
+      if (path === '/api/v1/sites') svc.sites += 1;
+      return { data: [] };
+    },
+  }),
+}));
+vi.mock('../../services/runs', () => ({
+  readRuns: async () => {
+    if (svc.runs instanceof Error) throw svc.runs;
+    return svc.runs;
+  },
+  followRun: () => new Promise(() => undefined),
+  cancelRun: async () => ({}),
 }));
 vi.mock('../../services/studies', () => ({
   studies: {
@@ -65,6 +83,8 @@ async function open(path: string) {
 const NOT_ANSWERING = new ApiError('The studies registry is not answering.');
 
 beforeEach(() => {
+  svc.runs = [];
+  svc.sites = 0;
   svc.nodes = realList();
   svc.views.clear();
   svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])])]));
@@ -100,6 +120,17 @@ describe('the list of studies', () => {
     const row = screen.getByRole('link', { name: /Rare variants/ });
     expect(row.textContent).toContain("Not verified. node-a's signature does not match the list of nodes.");
     expect(row.textContent).not.toMatch(/Accepted|Ready/);
+  });
+
+  it('shows what the registry says when the coordinator does not answer, with a line that the runs did not come', async () => {
+    svc.runs = new Error('The coordinator is not answering.');
+    await open('/studies');
+    expect(screen.getByRole('link', { name: /Rare variants/ }).textContent).toContain('Ready for a workflow');
+    expect(screen.getByText('The runs did not come, because the coordinator did not answer. What the studies registry says is here.')).toBeTruthy();
+    cleanup();
+    svc.runs = [];
+    await open('/studies');
+    expect(screen.queryByText(/The runs did not come/)).toBeNull();
   });
 
   it('explains what a study is when there are none', async () => {
@@ -202,6 +233,17 @@ describe('the page of a study', () => {
     expect(screen.getByText('1, accepted by its node')).toBeTruthy();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Status', 'Versions and members', 'Results']);
     expect(screen.queryByText('History')).toBeNull();
+  });
+
+  it('reads who is online again each time it reads the study, so a node that stops shows as offline', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(new Date('2027-01-10T10:42:00'));
+    await open(page);
+    const first = svc.sites;
+    expect(first).toBeGreaterThan(0);
+    act(() => void vi.advanceTimersByTime(EVERY_MS));
+    await settle();
+    expect(svc.sites).toBeGreaterThan(first);
   });
 
   it('shows what each node decided, and a decision that does not check in red', async () => {

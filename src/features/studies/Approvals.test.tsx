@@ -12,6 +12,8 @@ import { ApiError, NeedsLogin } from '../../services/http';
 import type { ReadList } from '../../services/siteList';
 import type { StoredWorkflow } from '../../services/studies';
 import { AccessCard, ASK, CellPanel, NOT_SENT, StudyWorkflows, TAKEN_BACK } from './Approvals';
+import type { Job, Task } from '../../core/runs';
+import { runsFrom } from './study';
 import type { Chosen } from './Approvals';
 import { at, nodeKeys, summary, V, version, view } from './fixtures';
 import { settle } from './settle';
@@ -19,7 +21,7 @@ import type { Study } from './study';
 import { NOT_ITS_DIGEST, useWorkflowActions } from './workflowActions';
 
 const VIEW = `sha256:${'b'.repeat(64)}`;
-const svc = vi.hoisted(() => ({ asked: [] as string[], withdrawn: [] as string[], fails: null as Error | null, release: null as null | (() => void), index: true, viewGives: ['VCF'], reloads: 0, me: 'b@example.org' }));
+const svc = vi.hoisted(() => ({ offline: new Set<string>(), cancels: [] as string[], cancelFails: null as Error | null, asked: [] as string[], withdrawn: [] as string[], fails: null as Error | null, release: null as null | (() => void), index: true, viewGives: ['VCF'], reloads: 0, me: 'b@example.org' }));
 vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
   session: () => ({ person: { issuer: 'https://login.test/', sub: svc.me } }),
@@ -35,6 +37,13 @@ vi.mock('../../services/studies', () => ({
       if (svc.fails) throw svc.fails;
       svc.withdrawn.push(own);
     },
+  },
+}));
+vi.mock('../../services/runs', () => ({
+  cancelRun: async (id: string) => {
+    if (svc.cancelFails) throw svc.cancelFails;
+    svc.cancels.push(id);
+    return {};
   },
 }));
 vi.mock('../../services/registry/catalog', () => {
@@ -116,8 +125,8 @@ function Page({ made, narrow }: { made: Made; narrow: boolean }) {
   const actions = useWorkflowActions(made.study, made.stored, () => void (svc.reloads += 1));
   return (
     <>
-      <StudyWorkflows study={made.study} version={made.stored} list={made.list} picked={chosen} onPick={setChosen} narrow={narrow} actions={actions} />
-      {chosen && <CellPanel study={made.study} list={made.list} pick={chosen} onClose={() => setChosen(null)} phone={narrow} actions={actions} />}
+      <StudyWorkflows study={made.study} version={made.stored} list={made.list} picked={chosen} onPick={setChosen} narrow={narrow} actions={actions} offline={svc.offline} />
+      {chosen && <CellPanel study={made.study} list={made.list} pick={chosen} onClose={() => setChosen(null)} phone={narrow} actions={actions} offline={svc.offline} onChanged={() => void (svc.reloads += 1)} />}
       {actions.dialogs}
     </>
   );
@@ -137,7 +146,7 @@ const inMenu = async (more: RegExp | string, item: string) => {
   await act(async () => fireEvent.click(await screen.findByRole('menuitem', { name: item })));
 };
 
-beforeEach(() => Object.assign(svc, { asked: [], withdrawn: [], fails: null, release: null, index: true, viewGives: ['VCF'], reloads: 0, me: 'b@example.org' }));
+beforeEach(() => Object.assign(svc, { offline: new Set(), cancels: [], cancelFails: null, asked: [], withdrawn: [], fails: null, release: null, index: true, viewGives: ['VCF'], reloads: 0, me: 'b@example.org' }));
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
@@ -369,6 +378,273 @@ describe('what a person does with a workflow', () => {
       expect(svc.reloads).toBe(1);
       cleanup();
     }
+  });
+});
+
+describe('the runs', () => {
+  const approving = {
+    decide: async (sign: Made['keys']['sign'], own: string, studyDigest: string) => {
+      const base = { ...V.decisions[1].decision, subject_hash: own, study_digest: studyDigest };
+      return Promise.all(['node-a', 'node-b'].map(async (node) => at(node, 'approved', [await sign(node, { ...base, node })])));
+    },
+  };
+  const job = (id: string, digestOf: string, at: string, tasks: Task[], state = 'running'): Job => ({ job_id: id, request_id: `req-${id}`, state, study_id: 's', study_version: 1, submitted_at: at, submitted_by: 'b@example.org', workflow_digest: digestOf, tasks });
+  const withRuns = async (made: Made, jobs: (own: string) => Job[], expired = false) => {
+    const own = made.study.approvals![0].stored.digest;
+    made.study.runs = await runsFrom(jobs(own), [own], { nodes: made.list.list.nodes, expired });
+    return own;
+  };
+  const box = (node: string) => screen.getByRole('button', { name: new RegExp(`, ${node}: `) });
+
+  it('shows what each node does with the last run, live words and a bar, and says whose runs these are', async () => {
+    const made = await make(approving);
+    await withRuns(made, (own) => [
+      job('j1', own, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'partial_delivered' }, { node: 'node-b', state: 'failed', reason: 'system_error' }], 'incomplete'),
+      job('j2', own, '2027-01-10T11:00:00Z', [{ node: 'node-b', state: 'running', step: { number: 1, of: 1, since: '2027-01-10T11:50:00Z' } }]),
+    ]);
+    svc.offline = new Set(['node-b']);
+    show(made);
+    expect(screen.getByText('You see the runs you started.')).toBeTruthy();
+    expect(box('node-a').getAttribute('aria-label')).toMatch(/node-a: Results ready$/);
+    expect(box('node-b').getAttribute('aria-label')).toMatch(/node-b: Running, step 1 of 1$/);
+    // One step, so one piece.
+    expect(box('node-b').querySelectorAll('span[aria-hidden="true"] > span')).toHaveLength(1);
+    fireEvent.click(box('node-b'));
+    const panel = screen.getByRole('region', { name: 'The run' });
+    // The run titles the panel, and each step says where it is; without the canvas it was shared with,
+    // a step is named by its tool.
+    expect(screen.getByRole('heading', { level: 2, name: /Running, step 1 of 1$/ })).toBeTruthy();
+    expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['gto.fastq.infoRunning for 10 min']);
+    expect(within(panel).getByText('Its log stays in node-b, where its manager can read it.')).toBeTruthy();
+    expect(within(panel).queryByRole('link', { name: /Run again/ })).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Cancel this run' })).toBeTruthy();
+  });
+
+  it('says where a run failed and why, copies what happened, and runs it again only in that node when that helps', async () => {
+    const made = await make(approving);
+    const own = await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'failed', reason: 'executor_error', step: { number: 1, of: 1, since: '2027-01-10T10:05:00Z' } }, { node: 'node-b', state: 'failed', reason: 'lost_by_node' }], 'incomplete')]);
+    const copied: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => void copied.push(t) }, configurable: true });
+    show(made);
+    expect(box('node-a').getAttribute('aria-label')).toMatch(/node-a: Failed at step 1$/);
+    fireEvent.click(box('node-a'));
+    let panel = screen.getByRole('region', { name: 'The run' });
+    expect(within(panel).getByText("A step stopped with an error. Its log stays in node-a, where the manager can read it. Write to the node's manager, or change the workflow.")).toBeTruthy();
+    expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['gto.fastq.infoStopped with an error']);
+    expect(screen.getByRole('heading', { level: 2, name: /Failed at step 1$/ })).toBeTruthy();
+    // The reason says where the log is, so it is said once.
+    expect(within(panel).queryByText('Its log stays in node-a, where its manager can read it.')).toBeNull();
+    expect(within(panel).queryByRole('link', { name: /Run again/ })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Cancel this run' })).toBeNull();
+    await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'Copy what happened' })));
+    expect(copied[0]).toContain('Node: node-a\nRun: j1 (request req-j1)');
+    expect(copied[0]).toContain('Reason: A step stopped with an error.');
+    fireEvent.click(box('node-b'));
+    panel = screen.getByRole('region', { name: 'The run' });
+    const again = within(panel).getByRole('link', { name: 'Run again in node-b' });
+    expect(again.getAttribute('href')).toBe(`/studies/${encodeURIComponent(made.study.summary.study_id)}/run/${encodeURIComponent(own)}`);
+  });
+
+  it('shows a refusal only when its node signed it, and checks nothing with a list past its date', async () => {
+    const made = await make(approving);
+    const refusal = async (signedRight: boolean) => {
+      const d = await made.keys.sign('node-b', { schema: 'biochef.node-decision.v1', node: 'node-b', action: 'refuse', subject_id: 'req-j1', subject_hash: null, reason: 'expired' });
+      return signedRight ? d : { ...d, signature: d.signature.replace(/^./, (c) => (c === 'A' ? 'B' : 'A')) };
+    };
+    const r = await refusal(false);
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-b', state: 'refused', refusal: r }], 'incomplete')]);
+    show(made);
+    fireEvent.click(box('node-b'));
+    expect(within(screen.getByRole('region', { name: 'The run' })).getByText('Refused, but the answer is not signed by node-b.')).toBeTruthy();
+    cleanup();
+    const good = await refusal(true);
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-b', state: 'refused', refusal: good }], 'incomplete')]);
+    show(made);
+    fireEvent.click(box('node-b'));
+    expect(within(screen.getByRole('region', { name: 'The run' })).getByText('It reached node-b too late. Run it again.')).toBeTruthy();
+    cleanup();
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-b', state: 'refused', refusal: good }], 'incomplete')], true);
+    show(made);
+    fireEvent.click(box('node-b'));
+    expect(within(screen.getByRole('region', { name: 'The run' })).getByText('Not checked, because the list of nodes is past its date.')).toBeTruthy();
+  });
+
+  it('tells the access card of a visa_missing refusal, until a newer run goes through in that node', async () => {
+    const made = await make(approving);
+    const d = await made.keys.sign('node-b', { schema: 'biochef.node-decision.v1', node: 'node-b', action: 'refuse', subject_id: 'req-j1', subject_hash: null, reason: 'visa_missing' });
+    const refused = (o: string) => job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-b', state: 'refused', refusal: d }], 'incomplete');
+    await withRuns(made, (o) => [refused(o)]);
+    const card = () => render(<AccessCard study={made.study} version={made.stored} list={made.list} />);
+    card();
+    expect(screen.getByText('Your access is not approved yet')).toBeTruthy();
+    cleanup();
+    await withRuns(made, (o) => [refused(o), job('j2', o, '2027-01-10T11:00:00Z', [{ node: 'node-b', state: 'partial_delivered' }], 'complete')]);
+    card();
+    expect(screen.queryByText('Your access is not approved yet')).toBeNull();
+    cleanup();
+    // A newer one the node is still checking does not say that the access came.
+    await withRuns(made, (o) => [refused(o), job('j2', o, '2027-01-10T11:00:00Z', [{ node: 'node-b', state: 'leased' }])]);
+    card();
+    expect(screen.getByText('Your access is not approved yet')).toBeTruthy();
+    cleanup();
+    // And one its node did not sign says nothing.
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-b', state: 'refused', refusal: { ...d, signature: d.signature.replace(/^./, (c) => (c === 'A' ? 'B' : 'A')) } }], 'incomplete')]);
+    card();
+    expect(screen.queryByText('Your access is not approved yet')).toBeNull();
+  });
+
+  it('shows in the box that the node took its approval back after the run, and keeps the run in the panel', async () => {
+    const made = await make({
+      decide: async (sign, own, studyDigest) => {
+        const base = { ...V.decisions[1].decision, subject_hash: own, study_digest: studyDigest };
+        return [
+          at('node-a', 'approved', [await sign('node-a', { ...base, node: 'node-a' })]),
+          at('node-b', 'withdrawn', [await sign('node-b', { ...base, node: 'node-b', action: 'withdraw', at: '2027-01-10T11:00:00Z' })]),
+        ];
+      },
+    });
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'partial_delivered' }, { node: 'node-b', state: 'failed', reason: 'system_error' }], 'incomplete')]);
+    show(made);
+    expect(box('node-b').getAttribute('aria-label')).toMatch(/node-b: Approval taken back$/);
+    fireEvent.click(box('node-b'));
+    const panel = screen.getByRole('region', { name: 'The run' });
+    expect(within(panel).getByText('Failed')).toBeTruthy();
+    // Nothing new runs there, so it is not told to run again.
+    expect(within(panel).getByText('node-b had a problem and stopped the run.')).toBeTruthy();
+    expect(within(panel).queryByRole('link', { name: /Run again/ })).toBeNull();
+    fireEvent.click(box('node-a'));
+    expect(screen.getByRole('link', { name: 'Run again in node-a' })).toBeTruthy();
+  });
+
+  it('runs it again in a node that stopped while another still runs it, until the study ends', async () => {
+    const made = await make(approving);
+    const jobs = (o: string) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'failed', reason: 'system_error', step: { number: 1, of: 1, since: '2027-01-10T10:05:00Z' } }, { node: 'node-b', state: 'running' }])];
+    await withRuns(made, jobs);
+    show(made);
+    fireEvent.click(box('node-a'));
+    expect(screen.getByRole('link', { name: 'Run again in node-a' })).toBeTruthy();
+    fireEvent.click(box('node-b'));
+    expect(screen.queryByRole('link', { name: /Run again/ })).toBeNull();
+    cleanup();
+    made.study.facts = { ...made.study.facts, endsAt: '2027-01-10T11:00:00Z' };
+    show(made);
+    fireEvent.click(box('node-a'));
+    expect(screen.getByText('node-a had a problem and stopped the run.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Run again/ })).toBeNull();
+  });
+
+  it('says of each step only what is known, and of the log only when the node has one', async () => {
+    const made = await make({ ...approving, change: () => ({ about: { name: 'Allele frequency', canvas: V.canvas_file }, workflow: V.canvas_workflow as never }) });
+    const steps = async (task: Partial<Task>, state = 'running') => {
+      cleanup();
+      await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'running', ...task }], state)]);
+      show(made);
+      fireEvent.click(box('node-a'));
+      const panel = screen.getByRole('region', { name: 'The run' });
+      return { steps: within(panel).getAllByRole('listitem').map((li) => li.textContent), log: within(panel).queryByText(/^Its log stays/) !== null };
+    };
+    const step = { number: 2, of: 2, since: '2027-01-10T11:58:00Z' };
+    expect(await steps({ state: 'canceled', step }, 'canceled')).toEqual({ steps: ['View (BCFtools)Done', 'Query (BCFtools)Canceled'], log: true });
+    // Cancelled without a step: whether it had started is not known.
+    expect(await steps({ state: 'canceled' }, 'canceled')).toEqual({ steps: ['View (BCFtools)', 'Query (BCFtools)'], log: false });
+    // A node that does not say its step.
+    expect(await steps({ state: 'running' })).toEqual({ steps: ['View (BCFtools)', 'Query (BCFtools)'], log: true });
+    expect(await steps({ state: 'queued' })).toEqual({ steps: ['View (BCFtools)Not started', 'Query (BCFtools)Not started'], log: false });
+    expect(await steps({ state: 'withheld' }, 'incomplete')).toEqual({ steps: ['View (BCFtools)Done', 'Query (BCFtools)Done'], log: true });
+  });
+
+  it('does not run again what a node kept back, which it would keep back again', async () => {
+    const made = await make(approving);
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'withheld' }, { node: 'node-b', state: 'canceled' }], 'canceled')]);
+    show(made);
+    fireEvent.click(box('node-a'));
+    expect(screen.getByRole('button', { name: 'Copy what happened' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Run again/ })).toBeNull();
+    fireEvent.click(box('node-b'));
+    expect(screen.getByRole('link', { name: 'Run again in node-b' })).toBeTruthy();
+  });
+
+  it('leaves out a refusal for the data when a newer run went through in that node, with another workflow', async () => {
+    const made = await make({ ...approving, workflows: 2 });
+    const [w1, w2] = made.study.approvals!.map((a) => a.stored.digest);
+    const d = await made.keys.sign('node-b', { schema: 'biochef.node-decision.v1', node: 'node-b', action: 'refuse', subject_id: 'req-j1', subject_hash: null, reason: 'visa_missing' });
+    // The newer run is of the workflow that comes first, so the order of the rows does not decide.
+    const jobs = [job('j1', w2, '2027-01-10T10:00:00Z', [{ node: 'node-b', state: 'refused', refusal: d }], 'incomplete'), job('j2', w1, '2027-01-10T11:00:00Z', [{ node: 'node-b', state: 'running' }])];
+    made.study.runs = await runsFrom(jobs, [w1, w2], { nodes: made.list.list.nodes, expired: false });
+    render(<AccessCard study={made.study} version={made.stored} list={made.list} />);
+    expect(screen.queryByText('Your access is not approved yet')).toBeNull();
+    cleanup();
+    made.study.runs = await runsFrom(jobs.slice(0, 1), [w1, w2], { nodes: made.list.list.nodes, expired: false });
+    render(<AccessCard study={made.study} version={made.stored} list={made.list} />);
+    expect(screen.getByText('Your access is not approved yet')).toBeTruthy();
+  });
+
+  it('offers to cancel only in a node that still has something to do', async () => {
+    const made = await make(approving);
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'failed', reason: 'executor_error' }, { node: 'node-b', state: 'running' }])]);
+    show(made);
+    fireEvent.click(box('node-a'));
+    expect(within(screen.getByRole('region', { name: 'The run' })).queryByRole('button', { name: 'Cancel this run' })).toBeNull();
+    fireEvent.click(box('node-b'));
+    expect(within(screen.getByRole('region', { name: 'The run' })).getByRole('button', { name: 'Cancel this run' })).toBeTruthy();
+  });
+
+  it('names each step as the canvas it was shared with does', async () => {
+    const made = await make({ ...approving, change: () => ({ about: { name: 'Allele frequency', canvas: V.canvas_file }, workflow: V.canvas_workflow as never }) });
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'running', step: { number: 1, of: 1, since: '2027-01-10T11:58:00Z' } }])]);
+    show(made);
+    fireEvent.click(box('node-a'));
+    // In the order they run: View, then Query.
+    const panel = screen.getByRole('region', { name: 'The run' });
+    expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['View (BCFtools)Running for 2 min', 'Query (BCFtools)Not started']);
+  });
+
+  it('ends the steps with the block that joins, in your editor, in the panel and in the bar', async () => {
+    const file = V.canvas_file as { nodes: unknown[] };
+    const canvas = { ...file, nodes: [...file.nodes, { id: 'join-1', type: 'combineNode', position: { x: 0, y: 0 }, data: { label: 'Sum across nodes', kind: 'sum' } }] };
+    const made = await make({ ...approving, change: () => ({ about: { name: 'Allele frequency', canvas }, workflow: V.canvas_workflow as never }) });
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'running', step: { number: 2, of: 2, since: '2027-01-10T11:58:00Z' } }])]);
+    show(made);
+    expect(box('node-a').querySelectorAll('span[aria-hidden="true"] > span')).toHaveLength(3);
+    fireEvent.click(box('node-a'));
+    const items = within(screen.getByRole('region', { name: 'The run' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(items).toEqual(['View (BCFtools)Done', 'Query (BCFtools)Running for 2 min', 'Sum across nodesin your editor']);
+  });
+
+  it('asks before cancelling, and says why when the run ended meanwhile', async () => {
+    const made = await make(approving);
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'queued' }, { node: 'node-b', state: 'queued' }])]);
+    svc.offline = new Set(['node-b']);
+    show(made);
+    expect(box('node-b').getAttribute('aria-label')).toMatch(/node-b: Waiting, node-b is offline$/);
+    fireEvent.click(box('node-a'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel this run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel this run?' });
+    expect(within(dialog).getByText('Each node stops the next time it checks in. What already arrived stays.')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep it running' }));
+    await settle();
+    expect(svc.cancels).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel this run' }));
+    svc.cancelFails = new ApiError('The run has already ended.', 409);
+    await act(async () => fireEvent.click(within(await screen.findByRole('dialog', { name: 'Cancel this run?' })).getByRole('button', { name: 'Cancel the run' })));
+    expect(screen.getByText('The run has already ended.')).toBeTruthy();
+    svc.cancelFails = null;
+    await act(async () => fireEvent.click(within(screen.getByRole('dialog', { name: 'Cancel this run?' })).getByRole('button', { name: 'Cancel the run' })));
+    expect(svc.cancels).toEqual(['j1']);
+    expect(svc.reloads).toBe(1);
+  });
+
+  it('with twenty runs and six nodes, shows one box for each node of each workflow, at 1440 and on a phone', async () => {
+    const made = await make({ names: NODES, workflows: 3, decide: undefined });
+    const digests = made.study.approvals!.map((a) => a.stored.digest);
+    const jobs = Array.from({ length: 20 }, (_, i) => job(`j${i}`, digests[i % 3], new Date(Date.UTC(2027, 0, 1, i)).toISOString(), NODES.map((node, n) => ({ node, state: (i + n) % 3 ? 'running' : 'partial_delivered', step: { number: 1, of: 2, since: '2027-01-01T00:00:00Z' } }))));
+    made.study.runs = await runsFrom(jobs, digests, { nodes: made.list.list.nodes, expired: false });
+    made.study.approvals = made.study.approvals!.map((a) => ({ ...a, cells: NODES.map((node) => ({ node, state: 'approved' as const, at: null, comment: null })) }));
+    show(made);
+    expect(screen.getAllByRole('button', { name: /^Workflow \d, version 1, node-/ })).toHaveLength(18);
+    cleanup();
+    show(made, true);
+    expect(screen.getAllByRole('button', { name: /^Workflow \d, version 1, node-/ })).toHaveLength(18);
   });
 });
 

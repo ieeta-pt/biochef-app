@@ -32,6 +32,11 @@ const newStudy = (
   </Link>
 );
 
+// The coordinator did not answer, so what the studies registry says is shown without the runs.
+export function RunsMissing() {
+  return <p role="status" className="m-0 mb-4 rounded-lg bg-warn-bg px-3 py-2 text-sm leading-5 text-warn">The runs did not come, because the coordinator did not answer. What the studies registry says is here.</p>;
+}
+
 export function ExpiredList({ nodes }: { nodes: ReadList }) {
   if (!nodes.expired) return null;
   return <p role="status" className="m-0 mb-4 rounded-lg bg-warn-bg px-3 py-2 text-sm leading-5 text-warn">{new SiteListExpired(nodes.list).message}</p>;
@@ -82,6 +87,7 @@ export default function StudiesPage() {
     <Page title="Studies" lead={lead} actions={newStudy}>
       {problem && updatedAt && <div className="mb-4"><NotUpdated since={updatedAt} problem={problem} again={again} /></div>}
       <ExpiredList nodes={data.nodes} />
+      {data.studies.some((study) => 'runs' in study && study.runs === null) && <RunsMissing />}
       <div className="mb-6 flex flex-col gap-3 empty:hidden">
         <InviteCard nodes={data.nodes} onAnswered={reload} />
         {accepted.map((study) => <AcceptedCard key={study.summary.study_id} study={study} onWithdrawn={reload} />)}

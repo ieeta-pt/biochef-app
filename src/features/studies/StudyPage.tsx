@@ -1,12 +1,12 @@
 import { ArrowLeft } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { VersionCell } from '../../core/approvals';
 import { formFrom } from '../../core/studyDraft';
 import { acceptedText, capital, ended, longDay, shortDay } from '../../core/studyNews';
 import { leaveWords, planWords } from '../../core/studyWords';
-import { session } from '../../services/login/login';
+import { PHRASES, session } from '../../services/login/login';
 import type { ReadList } from '../../services/siteList';
 import type { StoredVersion } from '../../services/studies';
 import { keptPlan, keptStudy } from '../../services/studies/kept';
@@ -23,11 +23,14 @@ import type { Chosen } from './Approvals';
 import { MemberSign, ProposerSign, WhoSigned } from './SignVersion';
 import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
-import { ExpiredList, studyPath } from './StudiesPage';
+import { ExpiredList, RunsMissing, studyPath } from './StudiesPage';
 import { useWorkflowActions } from './workflowActions';
 import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
 import type { Study } from './study';
 import { useLive } from './useLive';
+import { useLiveStudy } from './useFollow';
+import { useSites } from './useSites';
+import { SIGN_IN_AGAIN } from './again';
 
 const TABS = { status: 'Status', members: 'Versions and members', results: 'Results' } as const;
 type Tab = keyof typeof TABS;
@@ -178,7 +181,13 @@ function NodeDecisions({ study, version, nodes }: { study: Study; version: Store
 }
 
 // The status of a study that has a version.
-function Signed({ study, version, nodes, reload, narrow }: { study: Study; version: StoredVersion; nodes: ReadList; reload: () => void; narrow: boolean }) {
+function Signed({ study: read, version, nodes, reload, narrow }: { study: Study; version: StoredVersion; nodes: ReadList; reload: () => void; narrow: boolean }) {
+  const { study, followed } = useLiveStudy(read, nodes);
+  // Who is online is read again with the study, every 30 seconds.
+  const [readings, setReadings] = useState(0);
+  useEffect(() => setReadings((n) => n + 1), [read]);
+  const sites = useSites(readings);
+  const offline = new Set(sites ? [...sites].filter(([, status]) => status === 'offline').map(([node]) => node) : []);
   const location = useLocation();
   const navigate = useNavigate();
   const [chosenHere, setChosenHere] = useState<Chosen | null>(null);
@@ -195,7 +204,7 @@ function Signed({ study, version, nodes, reload, narrow }: { study: Study; versi
     // Focus goes back to the box that opened it.
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(`${back?.digest}/${back?.node}`)}"]`)?.focus());
   };
-  const panel = chosen && <CellPanel study={study} list={nodes} pick={chosen} onClose={close} phone={narrow} actions={actions} />;
+  const panel = chosen && <CellPanel study={study} list={nodes} pick={chosen} onClose={close} phone={narrow} actions={actions} offline={offline} onChanged={reload} />;
   const approved = study.nodes.every((row) => row.state === 'approved');
   const over = ended(study.facts, new Date());
   // The second column goes under the first when the grid does not fit beside it.
@@ -205,7 +214,10 @@ function Signed({ study, version, nodes, reload, narrow }: { study: Study; versi
         <NewsLine news={news(study)} />
         {!study.facts.signedByMe && !over && <MemberSign study={study} version={version} onSigned={reload} />}
         {!approved && <NodeDecisions study={study} version={version} nodes={nodes} />}
-        <StudyWorkflows study={study} version={version} list={nodes} picked={chosen} onPick={choose} narrow={narrow} actions={actions} />
+        {study.runs === null && <RunsMissing />}
+        {followed.signedOut && <NotUpdated since={new Date()} problem={PHRASES.keepUpToDate} again={SIGN_IN_AGAIN} />}
+        {!followed.signedOut && followed.since && <NotUpdated since={followed.since} problem="A run stopped coming live. The page connects again by itself." again={{ label: 'Read it now', go: reload }} />}
+        <StudyWorkflows study={study} version={version} list={nodes} picked={chosen} onPick={choose} narrow={narrow} actions={actions} offline={offline} />
       </div>
       <div className="flex min-w-0 grow basis-[380px] flex-col gap-4">
         {panel}

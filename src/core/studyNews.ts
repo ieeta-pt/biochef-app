@@ -22,6 +22,9 @@ export type StudyFacts = {
   asked?: { name: string; nodes: NodeStanding[] }[];
   // Only for whoever created a study with no version yet.
   waiting?: { toConfirm: number; notUsed: number };
+  // The person's own runs: the nodes where the last run of a workflow failed or was refused, those
+  // where one is going, and whether results came that were not opened yet.
+  runs?: { failed: string[]; running: string[]; unopened: boolean };
 };
 
 export type News = { text: string; tone: 'ended' | 'waiting' | 'problem' | 'good' };
@@ -67,18 +70,21 @@ function unchecked(nodes: NodeStanding[]): string | null {
   return null;
 }
 
-// What the nodes decided about the workflows, once all of them accepted the version.
-function workflowNews(asked: NonNullable<StudyFacts['asked']>): News | null {
+// What the nodes decided about the workflows, once all of them accepted the version, and the runs.
+function workflowNews(asked: NonNullable<StudyFacts['asked']>, runs: StudyFacts['runs']): News | null {
   const by = (state: NodeStanding['state']) => asked.map(({ name, nodes }) => ({ name, nodes: where(nodes, state) })).filter((w) => w.nodes.length);
+  if (runs?.failed.length) return { text: `Failed in ${names(runs.failed)}`, tone: 'problem' };
   const [refused] = by('refused');
   if (refused) return { text: `${names(refused.nodes)} refused “${refused.name}”`, tone: 'problem' };
   const [withdrawn] = by('withdrawn');
   if (withdrawn) return { text: `${names(withdrawn.nodes)} ${approvals(withdrawn.nodes)} of “${withdrawn.name}”`, tone: 'problem' };
   const [bad] = by('not verified');
   if (bad) return { text: `What ${names(bad.nodes)} decided about “${bad.name}” is not verified`, tone: 'problem' };
+  if (runs?.running.length) return { text: `Running in ${names(runs.running)}`, tone: 'waiting' };
   const waiting = by('pending');
   if (waiting.length === 1) return { text: `Waiting for ${names(waiting[0].nodes)} to approve “${waiting[0].name}”`, tone: 'waiting' };
   if (waiting.length) return { text: `Waiting for the nodes to approve ${waiting.length} workflows`, tone: 'waiting' };
+  if (runs?.unopened) return { text: 'Results are ready', tone: 'good' };
   return null;
 }
 
@@ -105,5 +111,5 @@ export function studyNews(facts: StudyFacts, now: Date): News {
   const waiting = where(facts.nodes, 'pending', 'superseded');
   if (waiting.length) return { text: `Waiting for ${names(waiting)}`, tone: 'waiting' };
   if (facts.workflows === 0) return { text: 'Ready for a workflow', tone: 'good' };
-  return workflowNews(facts.asked ?? []) ?? { text: capital(acceptedText(facts.nodes)), tone: 'good' };
+  return workflowNews(facts.asked ?? [], facts.runs) ?? { text: capital(acceptedText(facts.nodes)), tone: 'good' };
 }
