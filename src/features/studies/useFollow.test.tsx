@@ -5,13 +5,18 @@ import type { Job } from '../../core/runs';
 import { NeedsLogin } from '../../services/http';
 
 const calls = vi.hoisted(() => ({ list: [] as { id: string; signal: AbortSignal; onState: (job: Job) => void; settle: { ok: () => void; fail: (e: unknown) => void } }[] }));
+const merging = vi.hoisted(() => ({ done: [] as ((runs: unknown) => void)[] }));
+vi.mock('./study', () => ({
+  runsFrom: () => new Promise((ok) => merging.done.push(ok)),
+  runFacts: () => ({ failed: [], running: [], unopened: 0 }),
+}));
 vi.mock('../../services/runs', () => ({
   followRun: (id: string, onState: (job: Job) => void, signal: AbortSignal) =>
     new Promise<void>((ok, fail) => {
       calls.list.push({ id, signal, onState, settle: { ok, fail } });
     }),
 }));
-const { useFollow, LIVE_AT_ONCE, withFollowed } = await import('./useFollow');
+const { useFollow, useLiveStudy, LIVE_AT_ONCE, withFollowed } = await import('./useFollow');
 
 const job = (id: string, state = 'running', task = 'running'): Job => ({ job_id: id, request_id: id, state, study_id: 's', study_version: 1, submitted_at: '2027-01-10T11:00:00Z', submitted_by: 'a', workflow_digest: 'w', tasks: [{ node: 'n', state: task }] });
 const open = () => calls.list.filter((c) => !c.signal.aborted);
@@ -80,5 +85,22 @@ describe('following runs live', () => {
     const followed = new Map([['a', job('a', 'running', 'barrier_1')], ['b', job('b', 'running', 'queued')]]);
     const merged = withFollowed([job('a', 'running', 'running'), job('b', 'canceled', 'canceled')], followed);
     expect(merged.map((j) => j.tasks[0].state)).toEqual(['barrier_1', 'canceled']);
+  });
+
+  it('keeps what it shows until what came live is put on a new read, so a box never goes back a step', async () => {
+    const runs = (name: string, jobs: Job[]) => ({ name, jobs, latest: new Map(), checks: new Map() });
+    const list = { list: { nodes: [] }, expired: false } as never;
+    const first = { facts: {}, runs: runs('first read', [job('a')]) } as never;
+    const { result, rerender } = renderHook(({ study }) => useLiveStudy(study, list), { initialProps: { study: first } });
+    await act(async () => undefined);
+    await act(async () => open()[0].onState(job('a', 'running', 'failed')));
+    await act(async () => merging.done.shift()!(runs('merged', [job('a', 'running', 'failed')])));
+    expect((result.current.study.runs as unknown as { name: string }).name).toBe('merged');
+    // The list is read again, still without the failure.
+    rerender({ study: { facts: {}, runs: runs('second read', [job('a')]) } as never });
+    await act(async () => undefined);
+    expect((result.current.study.runs as unknown as { name: string }).name).toBe('merged');
+    await act(async () => merging.done.shift()!(runs('merged again', [job('a', 'running', 'failed')])));
+    expect((result.current.study.runs as unknown as { name: string }).name).toBe('merged again');
   });
 });

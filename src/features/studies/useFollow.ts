@@ -90,8 +90,11 @@ export function useLiveStudy(study: Study, list: ReadList): { study: Study; foll
   const followed = useFollow(study.runs?.jobs);
   const [runs, setRuns] = useState<Runs | null | undefined>(study.runs);
   useEffect(() => {
-    setRuns(study.runs);
-    if (!study.runs || followed.jobs.size === 0) return;
+    // What is shown stays until what came live is put on the new read, so a box never goes back a step.
+    if (!study.runs || followed.jobs.size === 0) {
+      setRuns(study.runs);
+      return;
+    }
     let on = true;
     const base = study.runs;
     runsFrom(withFollowed(base.jobs, followed.jobs), [...base.latest.keys()], { nodes: list.list.nodes, expired: list.expired }, base.checks).then(
