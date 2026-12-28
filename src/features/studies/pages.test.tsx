@@ -53,8 +53,9 @@ async function open(path: string) {
   );
   await settle();
 }
+// The page of a study checks signatures and digests with Web Crypto, which answers on its own time.
 const settle = () => act(async () => {
-  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 1));
 });
 const NOT_ANSWERING = new ApiError('The studies registry is not answering.');
 

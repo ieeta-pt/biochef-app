@@ -80,7 +80,8 @@ async function waitingFor(id: string): Promise<StudyFacts['waiting']> {
   };
 }
 
-export async function loadStudy(summary: StudySummary, nodes: ReadList): Promise<Study> {
+// Only the page of one study shows what each node decided about each workflow.
+export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = false): Promise<Study> {
   const base = { role: summary.role, proposerName: summary.proposer_name, version: summary.latest_version };
   if (summary.role === 'pending') {
     const rows = summary.nodes.map((node): NodeRow => ({ node, state: 'pending', at: null, comment: null }));
@@ -101,11 +102,13 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList): Promise
     workflows: view.workflows.filter((w) => !w.withdrawn && w.study_version === version?.version).length,
     waiting: !version && summary.role === 'proposer' ? await waitingFor(summary.study_id) : undefined,
   };
+  if (!version || !whole) return { summary, view, draft: view.draft, nodes: rows, facts };
   const shown = { nodes: nodes.list.nodes, expired: nodes.expired };
-  const approvals = version
-    ? await Promise.all(view.workflows.filter((w) => w.study_version === version.version).map(async (stored) => ({ stored, ...(await workflowCells(stored, version, shown)) })))
-    : [];
-  return { summary, view, draft: view.draft, nodes: rows, facts, approvals, versionCells: version ? await versionCells(version, shown) : [] };
+  const [approvals, cells] = await Promise.all([
+    Promise.all(view.workflows.filter((w) => w.study_version === version.version).map(async (stored) => ({ stored, ...(await workflowCells(stored, version, shown)) }))),
+    versionCells(version, shown),
+  ]);
+  return { summary, view, draft: view.draft, nodes: rows, facts, approvals, versionCells: cells };
 }
 
 // Fifty studies are fifty calls, a few at a time.
@@ -127,7 +130,7 @@ export type Loaded = { studies: Study[]; nodes: ReadList; invitations: MyInvitat
 export async function loadStudies(only?: string): Promise<Loaded> {
   const [summaries, nodes, invitations] = await Promise.all([studies.list(), readSiteList(), only === undefined ? studies.myInvitations() : []]);
   const wanted = only === undefined ? summaries : summaries.filter((s) => s.study_id === only);
-  return { studies: await inTurns(wanted, (s) => loadStudy(s, nodes)), nodes, invitations };
+  return { studies: await inTurns(wanted, (s) => loadStudy(s, nodes, only !== undefined)), nodes, invitations };
 }
 
 export const news = (study: Study, now = new Date()): News => studyNews(study.facts, now);

@@ -128,9 +128,10 @@ describe('the workflows of a study', () => {
       fireEvent.click(button);
       fireEvent.click(button);
     });
-    expect(svc.asked).toEqual([V.canvas_workflow_digest]);
+    await vi.waitFor(() => expect(svc.asked).toEqual([V.canvas_workflow_digest]));
     await act(async () => svc.release?.());
     expect(reload).toHaveBeenCalled();
+    expect(svc.asked).toEqual([V.canvas_workflow_digest]);
   });
 
   it('does not ask when the registry gives the workflow the digest of another', async () => {
@@ -139,7 +140,7 @@ describe('the workflows of a study', () => {
     const dialog = await screen.findByRole('dialog');
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Ask the nodes' })));
     expect(svc.asked).toEqual([]);
-    expect(within(dialog).getByRole('alert').textContent).toBe(NOT_ITS_DIGEST);
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(NOT_ITS_DIGEST);
   });
 
   it('says so when there is no connection, and keeps the dialog to try again', async () => {
@@ -148,7 +149,7 @@ describe('the workflows of a study', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ask the nodes to approve it' }));
     const dialog = await screen.findByRole('dialog');
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Ask the nodes' })));
-    expect(within(dialog).getByRole('alert').textContent).toBe('You are offline.');
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('You are offline.');
     expect(reload).not.toHaveBeenCalled();
     expect(within(dialog).getByRole('button', { name: 'Ask the nodes' }).hasAttribute('disabled')).toBe(false);
   });
