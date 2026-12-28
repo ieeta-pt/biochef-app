@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_CHARACTERS } from '../core/table';
+import { MAX_CHARACTERS, readTables } from '../core/table';
 import { JSON_ITEMS, ResultView } from './ResultView';
-import { PAGE_ROWS } from './ResultTable';
+import { PAGE_ROWS, ResultTables } from './ResultTable';
 
 // The page of this test is not a file, so the fixtures are found from the folder of the app.
 const fixture = (name: string) => readFileSync(join(process.cwd(), 'src/core/testdata/results', name), 'utf8');
@@ -21,8 +21,8 @@ describe('ResultView', () => {
     const part = screen.getByLabelText('Part of the file') as HTMLSelectElement;
     expect(part.selectedOptions[0].textContent).toBe('Summary numbers (SN), 9 rows');
     const table = screen.getByRole('region', { name: 'Summary numbers (SN)' });
-    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Id', 'Key', 'Value']);
-    expect(column(table, 2)[0]).toBe('1');
+    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Key', 'Value']);
+    expect(column(table, 1)[0]).toBe('1');
     fireEvent.change(part, { target: { value: String([...part.options].findIndex((option) => option.textContent?.startsWith('Substitution types'))) } });
     expect(screen.getByRole('region', { name: 'Substitution types (ST)' })).toBeTruthy();
   });
@@ -89,6 +89,28 @@ describe('ResultView', () => {
     fireEvent.focus(first[1]);
     expect(within(first[1]).queryAllByText('0.30')).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'What Out gave' })).toBeTruthy();
+  });
+
+  it('starts again when a new test gives other columns, fewer rows or fewer parts', () => {
+    const two = '# SN\t[2]key\t[3]n\nSN\ta\t1\n# ST\t[2]type\t[3]count\nST\tA>C\t4\n';
+    const tables = (text: string) => <ResultTables name="Result" tables={readTables(text)!} />;
+    const { container, rerender } = render(tables('name\tone\ttwo\na\t1\t2\nb\t3\t4\n'));
+    // The bars show the last column, which the next result does not have.
+    rerender(tables('name\tone\na\t5\nb\t6\n'));
+    expect(container.querySelector('figcaption')?.textContent).toBe('one');
+    expect([...container.querySelectorAll('rect')].some((bar) => /NaN/.test(`${bar.getAttribute('x')}${bar.getAttribute('width')}`))).toBe(false);
+
+    const long = (count: number) => Array.from({ length: count }, (_, row) => `r${row}\t${row}`).join('\n');
+    rerender(tables(long(250)));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    rerender(tables(long(120)));
+    expect(screen.getByText('Rows 101 to 120 of 120')).toBeTruthy();
+
+    rerender(tables(two));
+    fireEvent.change(screen.getByLabelText('Part of the file'), { target: { value: '1' } });
+    rerender(tables('name\tone\na\t5\n'));
+    expect(screen.getByRole('region', { name: 'Result' }).textContent).toContain('one');
   });
 
   it('draws no bars for more than 30 rows or without numbers', () => {

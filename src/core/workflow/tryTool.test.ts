@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { earlierTry, examplesFor, tryName } from './tryTool';
+import { earlierTry, examplesFor, isExample, ownName, tryName, withExampleNames } from './tryTool';
 import type { Canvas } from './types';
 
 const examples: Record<string, string> = { VCF: '##fileformat=VCFv4.2', FASTA: '>seq\nACGT' };
@@ -40,5 +40,24 @@ describe('an earlier try of the same tool', () => {
 
   it('is not a workflow with another name, even with the same tool', () => {
     expect(earlierTry(canvas, { a: 'New workflow', c: 'Workflow 2' }, 'Stats (BCFtools)')).toBeNull();
+  });
+});
+
+describe('the name of an example', () => {
+  const data = (id: string, label: string, text?: string) => ({ id, type: 'inputWorkflowNode' as const, position: { x: 0, y: 0 }, data: { label, ...(text === undefined ? {} : { outputs: { out: { kind: 'text', data: text } } }) } });
+
+  it('is given to the data a template comes with, by its type, and to nothing else', () => {
+    const step = { id: 's', type: 'workflowNode' as const, position: { x: 0, y: 0 }, data: { label: 'Input' } };
+    const template: Canvas = { nodes: [data('a', 'Input', '>x'), data('b', 'Genome', '>y'), data('c', 'Input'), step], edges: [] };
+    const named = withExampleNames(template, { detectTypes: () => ['FASTA', 'TEXT'] });
+    expect(named.nodes.map((node) => node.data.label)).toEqual(['Example FASTA', 'Genome', 'Input', 'Input']);
+    // The template in memory stays as it was, for the next time it is opened.
+    expect(template.nodes[0].data.label).toBe('Input');
+    expect(withExampleNames(template, { detectTypes: () => [] }).nodes[0].data.label).toBe('Input');
+  });
+
+  it('goes when the person puts something of theirs in its place', () => {
+    expect([isExample('Example VCF'), isExample('Input'), isExample('Examples')]).toEqual([true, false, false]);
+    expect([ownName('Example VCF'), ownName('Tumour reads')]).toEqual(['Input', 'Tumour reads']);
   });
 });

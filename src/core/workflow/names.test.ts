@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromFile, toFile } from './file';
-import { FIRST_NAME, fileNameOf, rename, settleNames, titleOf, type Names } from './names';
+import { FIRST_NAME, fileNameOf, freeName, rename, settleNames, titleOf, type Names } from './names';
 import type { Canvas, CanvasEdge, CanvasNode } from './types';
 
 const NO_TOOLS = { toolOf: () => undefined };
@@ -78,5 +78,13 @@ describe('fileNameOf', () => {
     expect(fileNameOf('Allele frequency')).toBe('allele-frequency.json');
     expect(fileNameOf('  Try Stats (BCFtools)! ')).toBe('try-stats-bcftools.json');
     expect(fileNameOf('***')).toBe('workflow.json');
+  });
+});
+
+describe('freeName', () => {
+  it('keeps the name asked for, and counts on from two when it is taken', () => {
+    expect(freeName('Phylogenetics', ['Read mapping'])).toBe('Phylogenetics');
+    expect(freeName('Phylogenetics', ['Phylogenetics'])).toBe('Phylogenetics 2');
+    expect(freeName('Phylogenetics', ['Phylogenetics', 'Phylogenetics 2'])).toBe('Phylogenetics 3');
   });
 });

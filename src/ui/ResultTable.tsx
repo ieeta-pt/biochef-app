@@ -12,9 +12,13 @@ const selectStyle = `box-border min-h-11 max-w-full rounded-lg border border-sol
 // The tables a step gave: the part to see when there are several, the rows a page at a time,
 // sorted by a column, and bars when the table has names and numbers and few rows.
 export function ResultTables({ name, tables }: { name: string; tables: Tables }) {
-  const [chosen, setChosen] = useState(tables.first);
+  const [picked, setChosen] = useState(tables.first);
   const pick = useId();
-  const table = tables.tables[chosen] ?? tables.tables[0];
+  // A new test can give fewer parts, or other columns in the same one: what was picked, sorted or
+  // drawn of the old ones does not hold for them.
+  const chosen = picked < tables.tables.length ? picked : tables.first;
+  const table = tables.tables[chosen];
+  const shape = `${chosen}-${table.label}-${table.columns.join('\t')}`;
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {tables.tables.length > 1 && (
@@ -32,17 +36,18 @@ export function ResultTables({ name, tables }: { name: string; tables: Tables })
         </div>
       )}
       {tables.cut && <p className="m-0 text-sm leading-5 font-semibold text-soft">{cutNote(tables.cut)}</p>}
-      <ResultTable key={`${table.label}-${chosen}`} name={table.title || name} table={table} />
-      <ResultBars key={`bars-${table.label}-${chosen}`} table={table} />
+      <ResultTable key={shape} name={table.title || name} table={table} />
+      <ResultBars key={`bars-${shape}`} table={table} />
     </div>
   );
 }
 
 function ResultTable({ name, table }: { name: string; table: Table }) {
   const [order, setOrder] = useState<Order>(null);
-  const [page, setPage] = useState(0);
+  const [turned, setPage] = useState(0);
   const rows = useMemo(() => sortRows(table, order), [table, order]);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_ROWS));
+  const page = Math.min(turned, pages - 1);
   const start = page * PAGE_ROWS;
   const shown = rows.slice(start, start + PAGE_ROWS);
   const sortBy = (column: number) => {
