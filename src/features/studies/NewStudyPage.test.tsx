@@ -19,6 +19,7 @@ const svc = vi.hoisted(() => ({
   back: null as null | { problem: string | null; note: string },
   bound: [] as string[],
   sent: [] as string[],
+  invited: [] as string[],
   create: null as null | ((draft: unknown) => Promise<{ study_id: string }>),
 }));
 
@@ -62,6 +63,11 @@ vi.mock('../../services/studies', () => ({
     create: async (draft: unknown) => {
       svc.sent.push(JSON.stringify(draft));
       return svc.create!(draft);
+    },
+    invite: async (_id: string, email: string) => {
+      svc.invited.push(email);
+      if (email.startsWith('down')) throw new Error('The studies registry is not answering.');
+      return { invitation_id: `i-${email}`, expires_at: '2099-01-01T00:00:00Z', link: 'https://editor.example.org/#/invite/x/y', emailed: true };
     },
   },
 }));
@@ -123,6 +129,7 @@ beforeEach(async () => {
   svc.back = null;
   svc.bound = [];
   svc.sent = [];
+  svc.invited = [];
   svc.create = async (draft) => ({ study_id: await studyId(draft as { signature: { alg: 'ES256'; sig: string } }) });
 });
 afterEach(cleanup);
@@ -158,7 +165,20 @@ describe('a new study', () => {
     expect(screen.getByTestId('where').textContent).toBe(`/studies/${encodeURIComponent(id)}`);
     expect(localStorage.getItem(KEY)).toBeNull();
     const plan = JSON.parse(localStorage.getItem(`biochef.study-plan.https://login.test/#a@example.org.${id}`)!);
-    expect(plan).toEqual({ ends_at: '2099-06-30T23:59:59Z', output_rules: { aggregates_only: true, min_count: 10, types: ['TEXT', 'NUM', 'LIST', 'JSON'], max_bytes: 10485760 }, emails: ['b@lab.example'] });
+    expect(plan).toEqual({ ends_at: '2099-06-30T23:59:59Z', output_rules: { aggregates_only: true, min_count: 10, types: ['TEXT', 'NUM', 'LIST', 'JSON'], max_bytes: 10485760 }, emails: [] });
+    // The invitation went once the draft was signed, so nobody waits in the list.
+    expect(svc.invited).toEqual(['b@lab.example']);
+  });
+
+  it('sends the invitations once the draft is signed, one request each, and keeps those that did not go', async () => {
+    keep(ready({ emails: ['c@example.org', 'down@example.org'] }));
+    await open();
+    await signNow();
+    expect(svc.invited).toEqual(['c@example.org', 'down@example.org']);
+    const id = await studyId(JSON.parse(svc.sent[0]));
+    const plan = JSON.parse(localStorage.getItem(`biochef.study-plan.https://login.test/#a@example.org.${id}`)!);
+    expect(plan.emails).toEqual(['down@example.org']);
+    expect(screen.getByTestId('where').textContent).toBe(`/studies/${encodeURIComponent(id)}`);
   });
 
   it('shows what will be signed beside the steps, read from the draft', async () => {

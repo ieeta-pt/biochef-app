@@ -16,6 +16,7 @@ import { Problem } from '../../ui/Problem';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
+import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
 import { ExpiredList, studyPath } from './StudiesPage';
 import { latest, loadStudies, news, personName, signedByMe, studyName } from './study';
@@ -113,7 +114,7 @@ function Left({ study }: { study: Study }) {
   return (
     <Section title="What is left">
       <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5 text-[15px] leading-[22px]">
-        <li>{plan?.emails.length ? planWords(plan)[2] : 'Invite the people who run workflows with you, and confirm each one who accepts.'}</li>
+        <li>Invite the people who run workflows with you, in People, and confirm each one who accepts.</li>
         <li>
           Sign version 1. {plan ? `${planWords(plan)[0]} ${leaveWords(plan.output_rules)}` : 'It says when the study ends and what may leave each node.'} Then each node decides.
         </li>
@@ -134,6 +135,7 @@ function Status({ study, nodes }: { study: Study; nodes: ReadList }) {
   return (
     <div className="flex flex-col gap-4">
       <NewsLine news={news(study)} />
+      {!version && study.summary.role === 'proposer' && <StudyPeople id={study.summary.study_id} ownName={personName(study.draft.proposer)} />}
       {!version && study.summary.role === 'proposer' && <Left study={study} />}
       {version && (
         <Section title={`What each node decided about version ${version.version}`}>

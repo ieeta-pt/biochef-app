@@ -258,7 +258,7 @@ export function People({ form, change }: { form: StudyForm; change: Change }) {
           <Button onClick={add}>Add</Button>
         </div>
       </div>
-      <p className={note}>They are kept with the draft. You send the invitations from the study’s page once the draft is signed. Each link works once, for 7 days, and each person signs in with LS Login to accept.</p>
+      <p className={note}>They are kept with the draft, and each one gets an email once you sign it. The link works once, for 7 days. They sign in with LS Login and accept, so you don’t need to know if they have an account.</p>
       <dl className="m-0 text-[13px] leading-[18px]">
         <dt className="font-semibold">Runs workflows</dt>
         <dd className="m-0 text-muted">Adds workflows, runs them in the nodes and sees the results.</dd>

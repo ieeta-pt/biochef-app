@@ -419,7 +419,7 @@ function SignStep({ narrow, words, later, read, setRead }: { narrow: boolean; wo
       ) : (
         <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5 text-sm leading-5 text-soft">
           <li>You sign the draft with the key kept in this browser, and the study is created. Nothing goes to the nodes.</li>
-          <li>You invite the people from the study’s page, and confirm each one who accepts.</li>
+          <li>The invitations go out, and you confirm each person who accepts on the study’s page.</li>
           <li>You sign version 1, with the end, what may leave and the people. Then each node decides.</li>
         </ol>
       )}

@@ -7,6 +7,7 @@ import { currentSiteList } from '../../services/siteList';
 import { studies } from '../../services/studies';
 import type { StudyDraft } from '../../services/studies';
 import { keptPlan, keptStudy } from '../../services/studies/kept';
+import { inviteAll } from './people';
 import type { KeptStudy } from '../../services/studies/kept';
 
 // What LS Login gives back to this page, so that signing goes on by itself after the keys are tied.
@@ -51,7 +52,11 @@ export async function signAndSend(kept: KeptStudy, now = new Date()): Promise<Si
 
   const { study_id } = await studies.create(signed);
   if (study_id !== (await studyId(signed))) throw new Error(NOT_THE_DIGEST);
-  keptPlan.write(study_id, studyPlan(kept.form));
+  const plan = studyPlan(kept.form);
+  keptPlan.write(study_id, plan);
   keptStudy.clear();
+  // The invitations carry the signed draft, so they go only now. Those that fail wait on the study's page.
+  const { left } = await inviteAll(study_id, plan.emails);
+  if (left.length !== plan.emails.length) keptPlan.write(study_id, { ...plan, emails: left });
   return { kind: 'created', id: study_id };
 }
