@@ -8,6 +8,7 @@ import { NodeMark } from '../../ui/NodeMark';
 import { TypeTag } from '../../ui/TypeTag';
 import { ExpiredNotice } from './NodesTab';
 import { useCatalogue } from '../../services/useCatalogue';
+import { settings } from '../../services/settings';
 
 const ASK_FOR_A_TOOL = 'https://github.com/ieeta-pt/biochef-recipes/issues/new';
 const link = `rounded-sm font-sans font-medium text-action-dark underline underline-offset-3 hover:text-deep ${focusRing}`;
@@ -96,6 +97,13 @@ export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteL
         {dataset.references?.map((reference) => <span key={reference} className={tag}>{reference}</span>)}
         {dataset.size && <span className={tag}>{sizeText(dataset.size)}</span>}
       </p>
+      {settings().studies && !expired && (
+        <p className="m-0 mt-3">
+          <Link to={{ pathname: '/studies/new', search: `?${new URLSearchParams({ node: node.node, dataset: dataset.id })}` }} className={link}>
+            Use it in a study
+          </Link>
+        </p>
+      )}
 
       <div className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] items-start gap-4">
         {dataset.use_conditions && dataset.use_conditions.length > 0 && (
