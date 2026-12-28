@@ -106,6 +106,22 @@ async function authorizationServer(): Promise<oauth.AuthorizationServer> {
   return oauth.processDiscoveryResponse(issuer, await oauth.discoveryRequest(issuer, { algorithm: 'oidc', ...patience }));
 }
 
+// The keys LS Login publishes now, read each time, for checking a token someone else got.
+export async function loginTrust(): Promise<{ issuer: string; audience: string; keys: JsonWebKey[] }> {
+  const { client } = login();
+  try {
+    const as = await authorizationServer();
+    if (!as.jwks_uri) throw new LoginError(PHRASES.notAnswering);
+    const response = await fetch(as.jwks_uri, { signal: patience.signal(), headers: { accept: 'application/json' } });
+    const body = (await response.json()) as { keys?: unknown };
+    if (!response.ok || !Array.isArray(body.keys)) throw new LoginError(PHRASES.notAnswering);
+    return { issuer: settings().studies!.loginIssuer, audience: client.client_id, keys: body.keys as JsonWebKey[] };
+  } catch (cause) {
+    if (!(cause instanceof LoginError)) console.warn(cause);
+    throw new LoginError(PHRASES.notAnswering);
+  }
+}
+
 const redirectUri = () => `${window.location.origin}/`;
 const place = () => window.location.hash.slice(1) || '/';
 

@@ -392,3 +392,18 @@ describe('renewing without bother', () => {
     expect(left).toHaveLength(1);
   });
 });
+
+describe('the keys LS Login publishes', () => {
+  it('are read from its discovery document each time, with who the editor is there', async () => {
+    const trust = await login.loginTrust();
+    expect(trust).toEqual({ issuer: ISSUER, audience: CLIENT, keys: [jwk] });
+  });
+
+  it('say that LS Login is not answering when they do not come', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      return url.endsWith('/jwk') ? new Response('down', { status: 503 }) : fakeFetch(input);
+    });
+    await expect(login.loginTrust()).rejects.toThrow(PHRASES.notAnswering);
+  });
+});
