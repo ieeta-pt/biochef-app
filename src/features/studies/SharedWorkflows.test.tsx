@@ -5,15 +5,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { takeForBuilder } from '../../services/forBuilder';
 import type { StoredWorkflow } from '../../services/studies';
 import { summary, V, version, view } from './fixtures';
-import { NOT_SENT, SharedWorkflows, TAKEN_BACK } from './SharedWorkflows';
+import { NOT_ITS_DIGEST, NOT_SENT, SharedWorkflows, TAKEN_BACK } from './SharedWorkflows';
 import type { Study } from './study';
 
-const svc = vi.hoisted(() => ({ withdrawn: [] as string[] }));
+const svc = vi.hoisted(() => ({ withdrawn: [] as string[], asked: [] as string[], offline: false, release: null as null | (() => void) }));
 vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
   session: () => ({ person: { issuer: 'https://login.test/', sub: 'b@example.org' } }),
 }));
-vi.mock('../../services/studies', () => ({ studies: { withdrawWorkflow: async (_id: string, digest: string) => void svc.withdrawn.push(digest) } }));
+vi.mock('../../services/studies', async () => {
+  const { ApiError } = await import('../../services/http');
+  return {
+    studies: {
+      withdrawWorkflow: async (_id: string, digest: string) => void svc.withdrawn.push(digest),
+      askWorkflow: async (_id: string, digest: string) => {
+        if (svc.offline) throw new ApiError('You are offline.');
+        svc.asked.push(digest);
+        await new Promise<void>((resolve) => (svc.release = resolve));
+      },
+    },
+  };
+});
 
 const shared = (digest: string, change: Partial<StoredWorkflow> = {}): StoredWorkflow => ({
   digest,
@@ -46,6 +58,9 @@ const row = (text: RegExp) => screen.getByText(text).closest('li') as HTMLElemen
 
 beforeEach(() => {
   svc.withdrawn = [];
+  svc.asked = [];
+  svc.offline = false;
+  svc.release = null;
   sessionStorage.clear();
 });
 afterEach(cleanup);
@@ -98,5 +113,49 @@ describe('the workflows of a study', () => {
     expect(screen.getByText('The builder')).toBeTruthy();
     expect(takeForBuilder()).toEqual({ name: 'Allele frequency', drawing: V.canvas_file, workflow: V.canvas_workflow, digest: 'sha256:a' });
     expect(takeForBuilder()).toBeNull();
+  });
+
+  it('asks the nodes to approve it, after saying what each manager reads, with the digest made here', async () => {
+    const reload = show([shared(V.canvas_workflow_digest)]);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask the nodes to approve it' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('The manager of node-a reads this, and decides.');
+    expect(dialog.textContent).toContain('bcftools.view');
+    expect(dialog.textContent).toContain('format = %CHROM');
+    expect(dialog.textContent).toMatch(/What comes back from each node: .* of bcftools\./);
+    const button = within(dialog).getByRole('button', { name: 'Ask the nodes' });
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    expect(svc.asked).toEqual([V.canvas_workflow_digest]);
+    await act(async () => svc.release?.());
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it('does not ask when the registry gives the workflow the digest of another', async () => {
+    show([shared(V.workflow_digest)]);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask the nodes to approve it' }));
+    const dialog = await screen.findByRole('dialog');
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Ask the nodes' })));
+    expect(svc.asked).toEqual([]);
+    expect(within(dialog).getByRole('alert').textContent).toBe(NOT_ITS_DIGEST);
+  });
+
+  it('says so when there is no connection, and keeps the dialog to try again', async () => {
+    svc.offline = true;
+    const reload = show([shared(V.canvas_workflow_digest)]);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask the nodes to approve it' }));
+    const dialog = await screen.findByRole('dialog');
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Ask the nodes' })));
+    expect(within(dialog).getByRole('alert').textContent).toBe('You are offline.');
+    expect(reload).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('button', { name: 'Ask the nodes' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('offers to ask only for one not asked yet, not taken back, and to a member of its version', () => {
+    show([shared('sha256:a', { asked_at: '2026-12-24T11:00:00Z' }), shared('sha256:b', { withdrawn: true })]);
+    expect(screen.queryByRole('button', { name: 'Ask the nodes to approve it' })).toBeNull();
+    expect(screen.getByText('Sent to the nodes')).toBeTruthy();
   });
 });
