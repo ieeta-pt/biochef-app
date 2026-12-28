@@ -44,6 +44,7 @@ async function open(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/studies" element={<StudiesPage />} />
+        <Route path="/studies/new" element={<p>New study</p>} />
         <Route path="/studies/:id/*" element={<StudyPage />} />
       </Routes>
       <Where />
@@ -76,6 +77,7 @@ describe('the list of studies', () => {
     expect(row.textContent).toContain('30 Jun 2027');
     expect(screen.getByRole('img', { name: 'node-a' })).toBeTruthy();
     expect(screen.getByText('1 study')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'New study' }).getAttribute('href')).toBe('/studies/new');
     fireEvent.click(row);
     await settle();
     expect(screen.getByTestId('where').textContent).toBe(`/studies/${encodeURIComponent(V.study_id)}`);
@@ -169,7 +171,7 @@ describe('the page of a study', () => {
     expect(screen.getByText('Researcher B')).toBeTruthy();
     expect(screen.getByText('Created it, runs workflows')).toBeTruthy();
     expect(screen.getAllByText('Signed version 1')).toHaveLength(2);
-    expect(screen.getByText('Only counts and summaries, each from at least 10 people, can leave a node. Single records never leave.')).toBeTruthy();
+    expect(screen.getByText('Only counts and summaries, each from at least 10 people, can leave a node, as TEXT, NUM, LIST and JSON, up to 10 MB. Single records never leave.')).toBeTruthy();
     expect(screen.getByText('30 June 2027')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
     await settle();
@@ -191,5 +193,42 @@ describe('the page of a study', () => {
     svc.list = NOT_ANSWERING;
     await open(page);
     expect(screen.getByRole('alert').textContent).toContain('The studies registry is not answering.');
+  });
+});
+
+describe('a study without version 1, for whoever created it', () => {
+  const KEPT = 'biochef.new-study.https://login.test/#b@example.org';
+  beforeEach(() => {
+    localStorage.clear();
+    svc.list = [summary({ role: 'proposer', latest_version: null, ends_at: null })];
+    svc.views.set(V.study_id, view([], { role: 'proposer' }));
+  });
+
+  it('says what is left, from what this browser kept when it was signed', async () => {
+    const rules = { aggregates_only: true, min_count: 10, types: ['TEXT', 'NUM', 'LIST', 'JSON'], max_bytes: 10485760 };
+    localStorage.setItem(`biochef.study-plan.https://login.test/#b@example.org.${V.study_id}`, JSON.stringify({ ends_at: '2027-06-30T23:59:59Z', output_rules: rules, emails: ['c@lab.example'] }));
+    await open(`/studies/${encodeURIComponent(V.study_id)}`);
+    const left = screen.getByRole('heading', { name: 'What is left' }).parentElement!;
+    expect(left.textContent).toContain('You invite c@lab.example.');
+    expect(left.textContent).toContain('It ends at the end of 30 June 2027, in UTC.');
+  });
+
+  it('starts a new draft with the same values, and the signed one stays as it is', async () => {
+    await open(`/studies/${encodeURIComponent(V.study_id)}`);
+    expect(screen.getByText(/This browser does not have the end and what may leave/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over from this one' }));
+    await settle();
+    expect(screen.getByTestId('where').textContent).toBe('/studies/new');
+    const kept = JSON.parse(localStorage.getItem(KEPT)!);
+    expect(kept.signed).toBeNull();
+    expect(kept.form.goal).toBe(V.draft.goal);
+    expect(kept.form.data).toEqual({ 'node-a': ['node-a-reads'] });
+  });
+
+  it('is not shown to a member, nor once there is a version', async () => {
+    svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])])], { role: 'proposer' }));
+    svc.list = [summary({ role: 'proposer' })];
+    await open(`/studies/${encodeURIComponent(V.study_id)}`);
+    expect(screen.queryByRole('heading', { name: 'What is left' })).toBeNull();
   });
 });
