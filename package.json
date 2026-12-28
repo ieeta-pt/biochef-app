@@ -10,7 +10,8 @@
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",
     "test": "vitest run",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "api": "sh scripts/api.sh"
   },
   "keywords": [],
   "author": "",
@@ -28,6 +29,7 @@
     "@mui/icons-material": "^5.16.7",
     "@mui/material": "^5.16.7",
     "@xyflow/react": "^12.10.0",
+    "canonicalize": "^5.1.0",
     "clsx": "^2.1.1",
     "dotenv": "^17.2.3",
     "driver.js": "^1.4.0",
@@ -36,6 +38,7 @@
     "lodash.debounce": "^4.0.8",
     "lucide-react": "^1.96.0",
     "oauth4webapi": "^3.8.9",
+    "openapi-fetch": "^0.17.0",
     "pako": "^1.0.11",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
