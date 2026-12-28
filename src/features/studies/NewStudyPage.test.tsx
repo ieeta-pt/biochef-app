@@ -186,7 +186,7 @@ describe('a new study', () => {
     await open();
     const aside = screen.getByRole('complementary', { name: 'What you are signing' });
     expect(aside.textContent).toContain('The draft of Read counts.');
-    expect(aside.textContent).toContain('You ask node-a and node-b to take part, with 2 datasets');
+    expect(aside.textContent).toContain('The study asks node-a and node-b to take part, with 2 datasets');
     expect(aside.textContent).toContain('Signed by Researcher A (a@example.org)');
     expect(aside.textContent).toContain('It ends at the end of 30 June 2099, in UTC.');
   });
