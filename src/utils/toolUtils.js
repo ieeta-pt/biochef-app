@@ -301,10 +301,3 @@ export async function runTools(
 
   return { "outputs": outputs, "errors": errors }
 }
-
-// A flag that ends in "=" (lastz's --format=) takes its value in the same
-// argument; any other flag takes it as the next one.
-export function parameterArguments(flag, value) {
-  if (!flag) return [value];
-  return flag.endsWith("=") ? [flag + value] : [flag, value];
-}

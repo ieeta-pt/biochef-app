@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BaseEdge, getBezierPath, useNodesData, useReactFlow } from '@xyflow/react';
-import { isValidWorkflowConnection } from '../../utils/workflowUtils';
+import { connectionFits } from '../../core/workflow/connections';
+import { workflowRules } from '../../services/workflowRules';
 import { getDefaultEdgeColor, getEdgeColor } from '../../utils/typeDefinitions';
 import { getTool, getToolInputByName, getToolOutputByName } from '../../services/registry/catalog';
 import { detectAllDataTypes } from '../../utils/detectDataType';
@@ -34,11 +35,12 @@ export function WorkflowEdge(props) {
 
     if (!sourceNode || !targetNode) return;
 
-    const isValidConnection = isValidWorkflowConnection(
+    const isValidConnection = connectionFits(
       sourceNode,
       sourceHandleId,
       targetNode,
-      targetHandleId
+      targetHandleId,
+      workflowRules
     );
 
     if (!isValidConnection) {
