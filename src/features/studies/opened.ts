@@ -10,8 +10,13 @@ export function openedRuns(sub: string | undefined): Set<string> {
   }
 }
 
+// Said to the page of the study, which takes `Results are ready` away without waiting for its next read.
+export const OPENED = 'biochef:results-opened';
+
 export function markOpened(sub: string, jobId: string): void {
   const all = openedRuns(sub);
+  if (all.has(jobId)) return;
   all.add(jobId);
   localStorage.setItem(key(sub), JSON.stringify([...all]));
+  window.dispatchEvent(new Event(OPENED));
 }
