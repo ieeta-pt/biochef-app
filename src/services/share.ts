@@ -131,14 +131,14 @@ export class Refused extends Error {}
 // The registry keeps no larger drawing.
 const MAX_DRAWING = 256 * 1024;
 
-// Shares it without asking any node: they hear of it only when someone presses Run.
-export async function shareWith(target: Target, workflow: StudyWorkflow, about: { name: string; canvas: unknown }): Promise<string> {
+// Shares it without asking any node, unless `ask`: then they are asked to approve it in the same request.
+export async function shareWith(target: Target, workflow: StudyWorkflow, about: { name: string; canvas: unknown }, ask = false): Promise<string> {
   const sent = await digest(workflow);
   const before = target.shared.find((s) => s.digest === sent);
   if (before) throw new Refused(before.withdrawn ? TAKEN_BACK : ALREADY);
   if (new TextEncoder().encode(JSON.stringify(about.canvas)).length > MAX_DRAWING) throw new Refused(TOO_LARGE);
   try {
-    const { digest: kept } = await studies.addWorkflow(target.id, { study_version: target.version, workflow, about, ask: false });
+    const { digest: kept } = await studies.addWorkflow(target.id, { study_version: target.version, workflow, about, ask });
     if (kept !== sent) throw new Refused(OTHER_KEPT);
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 409) throw error;
