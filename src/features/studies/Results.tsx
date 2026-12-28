@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { byName, UNNAMED } from '../../core/approvals';
 import { columnsOf, combine, type ColumnUse, type CombineKind, type Sent } from '../../core/combine';
-import { checkPartial, withheldWords, type Checked } from '../../core/partial';
+import { checkPartial, withheldWords, type Checked, type Partial } from '../../core/partial';
 import { fileNameOf, kindOf } from '../../core/result';
 import { dayOf, fromWords, keptWords, listed, missingWords, notLeft, outputsOf, resultRuns, type FromNode, type Output } from '../../core/results';
 import { whatHappened, type Task } from '../../core/runs';
@@ -42,7 +42,13 @@ function openFrom(from: FromNode, study: Study, list: ReadList): Promise<Checked
   const known = opened.get(key);
   if (known) return known;
   const checking = (async (): Promise<Checked> => {
-    const sent = (await partialsOf(from.job.job_id)).filter((p) => p.node === from.node).sort((a, b) => b.attempt - a.attempt)[0];
+    const newest = (all: Partial[]) => all.filter((p) => p.node === from.node).sort((a, b) => b.attempt - a.attempt)[0];
+    // What a run has grows as its nodes send: a node not there yet is asked for again.
+    let sent = newest(await partialsOf(from.job.job_id));
+    if (!sent) {
+      partials.delete(from.job.job_id);
+      sent = newest(await partialsOf(from.job.job_id));
+    }
     if (!sent) return { problem: NOT_THERE(from.node) };
     const digest = study.view?.versions.find((v) => v.version === from.job.study_version)?.digest ?? '';
     const run = { request_id: from.job.request_id, study_digest: digest, workflow_digest: from.job.workflow_digest };
@@ -140,7 +146,11 @@ function ResultPanel({ row, study, list, phone, onBack }: { row: Row; study: Stu
       const found = new Map(entries);
       setChecked(found);
       const sub = session()?.person.sub;
-      if (sub) for (const f of row.from) if ('files' in found.get(f.node)!) markOpened(sub, f.job.job_id);
+      if (sub)
+        for (const f of row.from) {
+          const c = found.get(f.node);
+          if (c && 'files' in c) markOpened(sub, f.job.job_id);
+        }
     });
     return () => {
       live = false;
@@ -149,7 +159,12 @@ function ResultPanel({ row, study, list, phone, onBack }: { row: Row; study: Stu
   const outputs = useMemo(() => outputsOf(row.stored.workflow, row.stored.about?.canvas), [row.stored]);
   const order = new Map(list.list.nodes.map((n, at) => [n.node, at]));
   const nodes = [...new Set([...row.asked.keys(), ...row.from.map((f) => f.node)])].sort((a, b) => (order.get(a) ?? 99) - (order.get(b) ?? 99));
-  const openedFrom = row.from.filter((f) => checked && 'files' in checked.get(f.node)!);
+  // A new read of the study can bring a node whose result is still being opened.
+  const opens = (node: string) => {
+    const c = checked?.get(node);
+    return c !== undefined && 'files' in c;
+  };
+  const openedFrom = row.from.filter((f) => opens(f.node));
   const heading = `${row.name}, version ${row.version}`;
 
   return (

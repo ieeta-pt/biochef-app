@@ -133,6 +133,23 @@ describe('the results of a study', () => {
     expect(JSON.parse(localStorage.getItem('biochef.results.opened.a@example.org') ?? '[]')).toEqual([run.job_id]);
   });
 
+  it('takes a node whose result comes after the page read the run, without breaking or saying it is gone', async () => {
+    const one = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'barrier_1')]);
+    await send(one, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);
+    const view = show(studyWith([one]));
+    expect(await screen.findByText('Node B has not answered.')).toBeTruthy();
+    // The next read of the study: Node B released its result in the same run.
+    await send(one, 'Node B', [{ name: step('fastq-info-1'), data: reads(25) }]);
+    const both = { ...one, tasks: [task('Node A', 'partial_delivered'), task('Node B', 'partial_delivered')] };
+    view.rerender(
+      <MemoryRouter>
+        <Results study={studyWith([both])} list={list} narrow={false} />
+      </MemoryRouter>,
+    );
+    expect((await screen.findByRole('row', { name: /Total reads/ })).textContent).toBe('Total reads402565');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('takes a node that ran again on its own from that run, with the date of each', async () => {
     const first = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'partial_delivered'), task('Node C', 'failed', { step: { number: 1, of: 1, since: '' } })]);
     const again = job('2026-12-03T10:00:00Z', [task('Node C', 'partial_delivered')]);
