@@ -1,37 +1,36 @@
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
+import type { ReactNode } from 'react';
 import { emailProblem } from '../../core/studyDraft';
 import { shortDay } from '../../core/studyNews';
 import { ApiError } from '../../services/http';
+import { session } from '../../services/login/login';
 import { studies } from '../../services/studies';
 import type { Invitation } from '../../services/studies';
 import { keptPlan } from '../../services/studies/kept';
 import { Button } from '../../ui/Button';
+import { Dialog, DialogClose } from '../../ui/Dialog';
 import { Field } from '../../ui/Field';
 import { focusRing } from '../../ui/focus';
 import { Input } from '../../ui/Input';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
-import { codeBox, when } from './Invitations';
+import { wrongOf } from './again';
+import type { Wrong } from './again';
+import { codeBox, ROLE_NAMES, when } from './Invitations';
 import { INVITE_WORDS } from './inviting';
+import { WrongLine } from './parts';
 import { invite, inviteAll, loadPeople, unsentLink } from './people';
-import type { Asking, People } from './people';
-import { problemText } from './study';
+import type { Asking } from './people';
+import { useLive } from './useLive';
 
-const STATES: Record<Invitation['state'], string> = {
-  sent: 'Invited',
-  not_sent: 'The email did not go',
-  used: 'Accepted',
-  declined: 'Said no',
-  expired: 'The link ran out',
-  canceled: 'Canceled',
-};
-
-function invitationText(i: Invitation): string {
-  if (i.state === 'sent' && i.sent_at) return `Invited at ${when(i.sent_at)}. The link works once, until ${shortDay(i.expires_at)}`;
-  if (i.state === 'sent' || i.state === 'not_sent') return `${STATES[i.state]}. The link works once, until ${shortDay(i.expires_at)}`;
+// A used invitation shows as the request of the person who used it, and a canceled one does not show.
+function invitationText(i: Invitation, linkHere: boolean): string {
+  if (i.state === 'declined') return 'Said no';
   if (i.state === 'expired') return `The link ran out on ${shortDay(i.expires_at)}`;
-  return STATES[i.state];
+  const works = `The link works once, until ${shortDay(i.expires_at)}`;
+  if (i.state === 'sent') return `Invited${i.sent_at ? ` at ${when(i.sent_at)}` : ''}. ${works}`;
+  return linkHere ? works : 'The email did not go, and the link was only shown once. Cancel this one and invite them again.';
 }
 
 function UnsentLink({ address }: { address: string }) {
@@ -55,16 +54,16 @@ function UnsentLink({ address }: { address: string }) {
 
 function Confirm({ person, id, done }: { person: Asking; id: string; done: (text?: string) => void }) {
   const [busy, setBusy] = useState<'yes' | 'no' | null>(null);
-  const [problem, setProblem] = useState('');
+  const [wrong, setWrong] = useState<Wrong | null>(null);
   const decide = async (yes: boolean) => {
     setBusy(yes ? 'yes' : 'no');
-    setProblem('');
+    setWrong(null);
     try {
       await (yes ? studies.acceptJoinRequest : studies.refuseJoinRequest)(id, person.request.digest);
       if (!yes) toast({ title: `You refused ${person.name}`, body: 'What they sent is deleted. You can invite them again.' });
       done();
     } catch (error) {
-      setProblem(problemText(error));
+      setWrong(wrongOf(error));
     } finally {
       setBusy(null);
     }
@@ -83,15 +82,45 @@ function Confirm({ person, id, done }: { person: Asking; id: string; done: (text
         {!person.problem && <Button variant="primary" busy={busy === 'yes'} disabled={busy !== null} onClick={() => void decide(true)}>It is the same, confirm</Button>}
         <Button busy={busy === 'no'} disabled={busy !== null} onClick={() => void decide(false)}>{person.problem ? 'Refuse' : 'It isn’t, refuse'}</Button>
       </div>
-      {problem && <p role="alert" className="m-0 font-semibold text-bad">{problem}</p>}
+      <WrongLine wrong={wrong} />
     </div>
   );
 }
 
-const row = 'flex items-start gap-3 border-0 border-b border-solid border-line-soft py-2.5 narrow:flex-wrap';
+const row = 'flex items-start gap-3 border-0 border-b border-solid border-line-soft py-2.5';
 
-function Person({ person, id, refresh }: { person: Asking; id: string; refresh: () => void }) {
+function Out({ label, busy, onClick }: { label: string; busy?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={busy}
+      onClick={onClick}
+      className={`-my-1.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-soft hover:bg-line-soft ${focusRing}`}
+    >
+      <X aria-hidden="true" size={18} />
+    </button>
+  );
+}
+
+const Role = ({ children }: { children: ReactNode }) => <span className="shrink-0 text-sm text-soft narrow:hidden">{children}</span>;
+
+function Person({ person, id, refresh }: { person: Asking; id: string; refresh: (text?: string) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
   const other = person.account && person.invited && person.account.toLowerCase() !== person.invited.toLowerCase();
+  const takeOut = async () => {
+    setBusy(true);
+    try {
+      await studies.refuseJoinRequest(id, person.request.digest);
+      refresh();
+    } catch (error) {
+      refresh(wrongOf(error).text);
+    } finally {
+      setBusy(false);
+      setAsking(false);
+    }
+  };
   return (
     <li className={row}>
       <div className="flex min-w-0 grow flex-col">
@@ -106,7 +135,20 @@ function Person({ person, id, refresh }: { person: Asking; id: string; refresh: 
           <Confirm person={person} id={id} done={refresh} />
         )}
       </div>
-      <span className="shrink-0 text-sm text-soft narrow:hidden">Runs workflows</span>
+      <Role>{ROLE_NAMES[person.request.role] ?? person.request.role}</Role>
+      {person.request.accepted && <Out label={`Take ${person.name} out`} onClick={() => setAsking(true)} />}
+      <Dialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={`Take ${person.name} out of the study?`}
+        description="What they sent is deleted, and they do not go into version 1. You can invite them again."
+        actions={
+          <>
+            <DialogClose><Button>Keep them</Button></DialogClose>
+            <Button variant="danger" busy={busy} onClick={() => void takeOut()}>Take them out</Button>
+          </>
+        }
+      />
     </li>
   );
 }
@@ -122,7 +164,7 @@ function InvitationRow({ invitation, id, refresh }: { invitation: Invitation; id
       refresh();
     } catch (error) {
       // They accepted in the meantime: what is left to do is refuse their request.
-      refresh(error instanceof ApiError && error.status === 409 ? `${invitation.email ?? 'They'} accepted already, so the invitation cannot be canceled. Refuse their request instead.` : problemText(error));
+      refresh(error instanceof ApiError && error.status === 409 ? `${invitation.email ?? 'They'} accepted already, so the invitation cannot be canceled. Refuse their request instead.` : wrongOf(error).text);
     } finally {
       setBusy(false);
     }
@@ -130,97 +172,81 @@ function InvitationRow({ invitation, id, refresh }: { invitation: Invitation; id
   return (
     <li className={row}>
       <div className="flex min-w-0 grow flex-col gap-1">
-        <b className="font-semibold break-all">{invitation.email ?? 'An address that was deleted'}</b>
-        <span className="text-[13px] leading-[18px] text-muted">{invitationText(invitation)}</span>
+        <b className="font-semibold break-all">{invitation.email ?? 'Someone you invited'}</b>
+        <span className="text-[13px] leading-[18px] text-muted">{invitationText(invitation, address !== null)}</span>
         {open && address && <UnsentLink address={address} />}
       </div>
-      <span className="shrink-0 text-sm text-soft narrow:hidden">Runs workflows</span>
-      {open && (
-        <button
-          type="button"
-          aria-label={`Cancel the invitation to ${invitation.email ?? 'this address'}`}
-          disabled={busy}
-          onClick={() => void cancel()}
-          className={`-my-1.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-soft hover:bg-line-soft ${focusRing}`}
-        >
-          <X aria-hidden="true" size={18} />
-        </button>
-      )}
+      <Role>{ROLE_NAMES[invitation.role] ?? invitation.role}</Role>
+      {open && <Out label={`Cancel the invitation to ${invitation.email ?? 'this address'}`} busy={busy} onClick={() => void cancel()} />}
     </li>
   );
 }
 
 // Before version 1, whoever created the study invites people here and confirms each one who accepts.
-export function StudyPeople({ id, ownName }: { id: string; ownName: string }) {
-  const [people, setPeople] = useState<People | null>(null);
-  const [failed, setFailed] = useState('');
+// It reads again by itself, so whoever accepts shows up while the two are on the phone.
+export function StudyPeople({ id, ownName, onChanged }: { id: string; ownName: string; onChanged: () => void }) {
+  const load = useCallback(() => loadPeople(id), [id]);
+  const { data: people, problem: failed, again, reload } = useLive(load);
   const [notice, setNotice] = useState('');
-  const [attempt, setAttempt] = useState(0);
   const [email, setEmail] = useState('');
   const [problem, setProblem] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState<Wrong | null>(null);
+  const [busy, setBusy] = useState<'one' | 'kept' | null>(null);
   const [kept, setKept] = useState(() => keptPlan.read(id));
-  const refresh = useCallback((text?: string) => {
-    setNotice(text ?? '');
-    setAttempt((n) => n + 1);
-  }, []);
-
-  useEffect(() => {
-    let current = true;
-    loadPeople(id).then(
-      (next) => {
-        if (!current) return;
-        setPeople(next);
-        setFailed('');
-      },
-      (error: unknown) => current && setFailed(problemText(error)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [id, attempt]);
+  const refresh = useCallback(
+    (text = '') => {
+      setNotice(text);
+      reload();
+      onChanged();
+    },
+    [reload, onChanged],
+  );
 
   const waiting = kept?.emails ?? [];
+  const keepOnly = (emails: string[]) => {
+    if (!kept) return;
+    const next = { ...kept, emails };
+    keptPlan.write(id, next);
+    setKept(next);
+  };
   const sendKept = async () => {
-    setBusy(true);
-    const { left, problem: wrong } = await inviteAll(id, waiting);
-    if (kept) {
-      const next = { ...kept, emails: left };
-      keptPlan.write(id, next);
-      setKept(next);
-    }
-    setProblem(wrong ?? '');
-    setBusy(false);
+    setBusy('kept');
+    setWrong(null);
+    const { left, error } = await inviteAll(id, waiting);
+    keepOnly(left);
+    if (error) setWrong(wrongOf(error));
+    setBusy(null);
     refresh();
   };
   const add = async () => {
     const typed = email.trim();
     const listed = (people?.invitations ?? []).filter((i) => i.state === 'sent' || i.state === 'not_sent').flatMap((i) => (i.email ? [i.email] : []));
-    const wrong = emailProblem(typed, [...listed, ...waiting]);
-    setProblem(wrong ?? '');
-    if (wrong) return;
-    setBusy(true);
+    const bad = emailProblem(typed, [...listed, ...waiting, session()?.person.email ?? '']);
+    setProblem(bad ?? '');
+    setWrong(null);
+    if (bad) return;
+    setBusy('one');
     try {
       await invite(id, typed);
       setEmail('');
       refresh();
     } catch (error) {
-      setProblem(problemText(error));
+      setWrong(wrongOf(error));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
-  // A used invitation shows as the request of the person who used it.
   const shown = (people?.invitations ?? []).filter((i) => i.state !== 'canceled' && i.state !== 'used');
   return (
     <section aria-labelledby="people-heading" className="box-border rounded-[14px] border border-solid border-line-soft bg-white px-[22px] py-5 narrow:px-4">
       <h2 id="people-heading" className="m-0 text-[17px] leading-6 font-semibold">People</h2>
       <p className="m-0 mt-1 text-[15px] leading-[22px] text-soft">Each person accepts the invitation and you confirm them. Only then do they go into version 1.</p>
-      {failed && (
+      {/* Once they are here, the page says by itself that it is not up to date. */}
+      {failed && !people && (
         <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-sm font-semibold text-bad">
           <span>The people did not load. {failed}</span>
-          <Button onClick={() => refresh()}>Try again</Button>
+          <Button onClick={again.go}>{again.label}</Button>
         </div>
       )}
       {notice && <p role="alert" className="m-0 mt-3 text-sm font-semibold break-words text-bad">{notice}</p>}
@@ -230,7 +256,7 @@ export function StudyPeople({ id, ownName }: { id: string; ownName: string }) {
             <b className="font-semibold">You</b>
             <span className="text-[13px] leading-[18px] text-muted break-words">{ownName}, who created the study and signs it</span>
           </div>
-          <span className="shrink-0 text-sm text-soft narrow:hidden">Runs workflows</span>
+          <Role>{ROLE_NAMES.runs_jobs}</Role>
         </li>
         {people?.confirmed.map((p) => <Person key={p.request.digest} person={p} id={id} refresh={refresh} />)}
         {people?.asking.map((p) => <Person key={p.request.digest} person={p} id={id} refresh={refresh} />)}
@@ -241,16 +267,17 @@ export function StudyPeople({ id, ownName }: { id: string; ownName: string }) {
               <b className="font-semibold break-all">{address}</b>
               <span className="text-[13px] leading-[18px] text-muted">Not invited yet</span>
             </div>
+            <Out label={`Take ${address} out`} busy={busy === 'kept'} onClick={() => keepOnly(waiting.filter((other) => other !== address))} />
           </li>
         ))}
       </ul>
       {!people && !failed && <div className="mt-3"><Spinner label="Loading the people" /></div>}
       {waiting.length > 0 && (
         <div className="mt-3">
-          <Button variant="primary" busy={busy} onClick={() => void sendKept()}>{waiting.length === 1 ? 'Send the invitation' : `Send ${waiting.length} invitations`}</Button>
+          <Button variant="primary" busy={busy === 'kept'} disabled={busy === 'one'} onClick={() => void sendKept()}>{waiting.length === 1 ? 'Send the invitation' : `Send ${waiting.length} invitations`}</Button>
         </div>
       )}
-      <div className="mt-4 flex items-end gap-2">
+      <div className="mt-4 flex items-start gap-2">
         <div className="min-w-0 grow">
           <Field label="Add someone by email" error={problem || undefined}>
             <Input
@@ -268,10 +295,12 @@ export function StudyPeople({ id, ownName }: { id: string; ownName: string }) {
             />
           </Field>
         </div>
-        <div className={problem ? 'mb-[26px]' : ''}>
-          <Button busy={busy} onClick={() => void add()}>Invite</Button>
+        {/* Beside the field, under the height of its label. */}
+        <div className="mt-6">
+          <Button busy={busy === 'one'} disabled={busy === 'kept'} onClick={() => void add()}>Invite</Button>
         </div>
       </div>
+      {wrong && <div className="mt-2"><WrongLine wrong={wrong} /></div>}
       <p className="m-0 mt-3 text-[13px] leading-[18px] text-muted">Each one gets an email with a link that works once, for 7 days. They sign in with LS Login and accept, so you don’t need to know if they have an account.</p>
     </section>
   );

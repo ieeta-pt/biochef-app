@@ -1,12 +1,14 @@
 import { Encrypter } from 'age-encryption';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { keysNonce, verifyMember } from '../../core/signed';
+import { ApiError } from '../http';
 import type { StoredKeys } from './store';
 
 const state = vi.hoisted(() => ({
   person: { issuer: 'https://login.example.org/oidc/', sub: 'a@example.org' } as { issuer: string; sub: string },
   db: new Map<string, unknown>(),
   failWrites: false,
+  failPuts: false,
   returns: new Map<string, unknown>(),
   started: [] as unknown[],
 }));
@@ -15,7 +17,7 @@ vi.mock('./store', () => ({
   keyStore: {
     get: async (person: string) => state.db.get(person) ?? null,
     put: async (keys: StoredKeys) => {
-      if (state.failWrites) throw new DOMException('quota', 'QuotaExceededError');
+      if (state.failWrites || state.failPuts) throw new DOMException('quota', 'QuotaExceededError');
       state.db.set(keys.person, keys);
     },
     remove: async (person: string) => void state.db.delete(person),
@@ -55,6 +57,7 @@ beforeEach(() => {
   state.person = { ...A };
   state.db = new Map();
   state.failWrites = false;
+  state.failPuts = false;
   state.returns.clear();
   state.started = [];
 });
@@ -95,12 +98,20 @@ describe('making keys', () => {
 
   it('gives no copy and says so when the browser does not keep the keys, without the keys in the log', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    state.failWrites = true;
+    state.failPuts = true;
     await expect(keys.createKeys({ copyPassword: PASSWORD })).rejects.toThrow(KEY_PHRASES.notKept);
     expect(state.db.size).toBe(0);
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/"d"|"kty"|AGE-SECRET/);
     expect(warn.mock.calls.flat().every((part) => typeof part === 'string' && part.length < 120)).toBe(true);
     warn.mockRestore();
+  });
+
+  it('says what is missing in a browser that cannot make them or keep them', async () => {
+    state.failWrites = true;
+    await expect(keys.createKeys()).rejects.toThrow(keys.SUPPORT_PHRASES['no-storage']);
+    const generate = vi.spyOn(crypto.subtle, 'generateKey').mockRejectedValue(new DOMException('Unrecognized name.', 'NotSupportedError'));
+    await expect(keys.createKeys()).rejects.toThrow(keys.SUPPORT_PHRASES['no-x25519']);
+    generate.mockRestore();
   });
 });
 
@@ -220,6 +231,31 @@ describe('the binding token', () => {
     await keys.createKeys();
     state.returns.set('bind-keys', { then: { kind: 'bind-keys', silent: false }, error: 'You closed the sign in before it finished.' });
     expect(await keys.finishBinding()).toEqual({ problem: 'You closed the sign in before it finished.', note: '' });
+    expect(state.started).toEqual([]);
+  });
+});
+
+describe('a token the registry cannot read any more', () => {
+  const refusal = (detail: string, status = 422) => new ApiError('Refused.', status, { detail });
+  const madeAgo = async (minutes: number) => {
+    await keys.createKeys();
+    storedA().bindingToken = token({ iat: Date.now() / 1000 - minutes * 60 });
+  };
+
+  it('is made again, for the same keys', async () => {
+    await madeAgo(60);
+    const { nonce } = (await keys.currentKeys())!;
+    expect(await keys.tieAgain(refusal('binding_token: not signed by its issuer'), 'new-study')).toBe(true);
+    expect(state.started).toEqual([expect.objectContaining({ silent: true, nonce, then: { kind: 'bind-keys', silent: true, note: 'new-study' } })]);
+  });
+
+  it('is not made again when it was made just now, or when something else was refused', async () => {
+    await madeAgo(1);
+    expect(await keys.tieAgain(refusal('binding_token: not signed by its issuer'), '')).toBe(false);
+    await madeAgo(60);
+    expect(await keys.tieAgain(refusal('name: too long'), '')).toBe(false);
+    expect(await keys.tieAgain(refusal('binding_token: x', 409), '')).toBe(false);
+    expect(await keys.tieAgain(new Error('no network'), '')).toBe(false);
     expect(state.started).toEqual([]);
   });
 });

@@ -11,6 +11,7 @@ export type SignedDraft = { proposer: Keys; signature: MemberSignature };
 export const CHECK = {
   signature: 'The request is not signed with the key it carries.',
   study: 'The request is for another study.',
+  digest: 'The registry gave this request the digest of another one.',
   tokenSignature: 'LS Login did not sign the token that ties the keys to the person.',
   issuer: 'The token that ties the keys to the person comes from another login than LS Login.',
   audience: 'The token that ties the keys to the person was given to another service than this editor.',
@@ -54,7 +55,12 @@ export async function tokenSigned(token: string, keys: JsonWebKey[]): Promise<bo
   const alg = algorithm(header?.alg);
   if (!alg) return false;
   const data = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
-  const signature = fromBase64(parts[2]);
+  let signature: Uint8Array<ArrayBuffer>;
+  try {
+    signature = fromBase64(parts[2]);
+  } catch {
+    return false;
+  }
   const candidates = keys.filter((key) => (header.kid === undefined || (key as { kid?: unknown }).kid === header.kid) && (!key.alg || key.alg === header.alg));
   for (const key of candidates) {
     if (await verifies(key, alg, signature, new Uint8Array(data))) return true;

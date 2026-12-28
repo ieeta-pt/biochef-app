@@ -16,15 +16,23 @@ import type { KeysCopy } from '../../ui/KeysDialog';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
-import { ACCEPT_NOTE, acceptInvitation, declineInvitation, INVITE_WORDS, openInvitation } from './inviting';
+import { session, takeReturn } from '../../services/login/login';
+import { wrongOf } from './again';
+import type { Wrong } from './again';
+import { ACCEPT_NOTE, acceptInvitation, declineInvitation, INVITE_WORDS, openInvitation, RENEWED } from './inviting';
 import type { Opening } from './inviting';
-import { NodeMarks } from './parts';
-import { problemText, studyName } from './study';
+import { NodeMarks, WrongLine } from './parts';
+import { studyName } from './study';
 import type { Study } from './study';
 import { timeText } from './useLive';
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const link = `cursor-pointer rounded-sm border-0 bg-transparent p-0 font-sans text-[15px] font-medium text-action-dark underline underline-offset-3 ${focusRing}`;
+// What each role an invitation can bring lets the person do. The request is signed with the role, so the card says that one.
+export const ROLE_NAMES: Record<string, string> = { runs_jobs: 'Runs workflows', receives_results: 'Gets results' };
+const ROLE_WORDS: Record<string, string> = {
+  runs_jobs: 'You add workflows, run them in the nodes and see the results.',
+  receives_results: 'You get the results of what others run, and run nothing.',
+};
+const link = `cursor-pointer rounded-sm narrow:min-h-11 border-0 bg-transparent p-0 font-sans text-[15px] font-medium text-action-dark underline underline-offset-3 ${focusRing}`;
 const card = 'box-border flex flex-col gap-3 rounded-[14px] border border-solid border-tint-on bg-tint px-[22px] py-5 narrow:px-4';
 export const codeBox = 'inline-flex min-h-9 items-center rounded-lg border border-solid border-line bg-white px-3 font-mono text-[17px] tracking-[0.06em] whitespace-nowrap text-ink';
 
@@ -51,21 +59,21 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
   const narrow = useNarrow();
   const [stash, setStash] = useState<Opened | null>(() => openedInvitation.read());
   const [opening, setOpening] = useState<Opening | null>(null);
-  const [failed, setFailed] = useState('');
+  const [failed, setFailed] = useState<Wrong | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
+  const [wrong, setWrong] = useState<Wrong | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [declining, setDeclining] = useState(false);
 
   useEffect(() => {
     if (!stash) return;
     let current = true;
-    setFailed('');
+    setFailed(null);
     openInvitation(stash).then(
       (next) => current && setOpening(next),
-      (error: unknown) => current && setFailed(problemText(error)),
+      (error: unknown) => current && setFailed(wrongOf(error)),
     );
     return () => {
       current = false;
@@ -75,7 +83,7 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
   const accept = useCallback(
     async (from: Opened, role: string) => {
       setBusy(true);
-      setProblem('');
+      setWrong(null);
       try {
         const done = await acceptInvitation(from, role);
         if (done.kind === 'needs-keys') setKeysOpen(true);
@@ -85,7 +93,7 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
           onAnswered();
         }
       } catch (error) {
-        setProblem(message(error));
+        setWrong(wrongOf(error));
         setStash(openedInvitation.read());
       } finally {
         setBusy(false);
@@ -94,17 +102,18 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
     [onAnswered],
   );
 
-  // Back from LS Login with the keys tied: accepting goes on by itself.
+  // Back from LS Login with the session renewed or the keys tied: accepting goes on by itself.
   useEffect(() => {
     if (opening?.kind !== 'open') return;
-    finishBinding()
+    const renewed = takeReturn(RENEWED);
+    (renewed ? Promise.resolve({ problem: renewed.error ?? null, note: ACCEPT_NOTE }) : finishBinding())
       .then((back) => {
         if (!back || back.note !== ACCEPT_NOTE) return;
         const current = openedInvitation.read();
-        if (back.problem || !current) return setProblem(back.problem ?? INVITE_WORDS.notValid);
+        if (back.problem || !current) return setWrong({ text: back.problem ?? INVITE_WORDS.notValid, login: false });
         void accept(current, opening.opened.role);
       })
-      .catch((error: unknown) => setProblem(message(error)));
+      .catch((error: unknown) => setWrong(wrongOf(error)));
   }, [opening, accept]);
 
   if (!stash && opening?.kind !== 'not-valid') return null;
@@ -117,17 +126,17 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
   if (failed) {
     return (
       <section aria-label="Your invitation" className={card}>
-        <p role="alert" className="m-0 font-semibold text-bad">The invitation did not open. {failed}</p>
-        <div><Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>
+        <WrongLine wrong={{ ...failed, text: `The invitation did not open. ${failed.text}` }} />
+        {!failed.login && <div><Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
       </section>
     );
   }
   if (!opening) return <section aria-label="Your invitation" className={card}><Spinner label="Opening the invitation" /></section>;
   if (opening.kind !== 'open') {
-    const text = opening.kind === 'not-valid' ? INVITE_WORDS.notValid : `${opening.problem} Ask who sent it what happened.`;
+    const text = opening.kind === 'wrong' ? `${opening.problem} Ask who sent it what happened.` : opening.kind === 'own' ? INVITE_WORDS.own : INVITE_WORDS.notValid;
     return (
       <section aria-label="Your invitation" className={card}>
-        <p role="alert" className="m-0 font-semibold text-bad">{text}</p>
+        <p role="alert" className={`m-0 font-semibold ${opening.kind === 'own' ? '' : 'text-bad'}`}>{text}</p>
         <div><Button onClick={forget}>Close</Button></div>
       </section>
     );
@@ -137,8 +146,9 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
   const draft = opened.draft;
   const titles = new Map(nodes.list.nodes.flatMap((n) => n.datasets.map((d) => [`${n.node}/${d.id}`, d.title] as const)));
   const nodeNames = draft.nodes.map((n) => n.node);
+  const me = session()?.person;
   const steps = [
-    `You ask to join, signed with the key kept in this browser. ${inviter} gets your name and your public keys.`,
+    `You ask to join as ${me?.name ?? me?.sub ?? 'yourself'}, signed with the key kept in this browser. ${inviter} gets that name and your public keys.`,
     `${inviter} asks you for your key code, by phone or message, to be sure it is you, and confirms you.`,
     `${inviter} signs version 1 of the study with you in it. You read it here and sign it too.`,
     `${names(nodeNames)} ${nodeNames.length === 1 ? 'decides' : 'each decide'}. From then on you run workflows in ${nodeNames.length === 1 ? 'it' : 'them'} from here.`,
@@ -153,7 +163,7 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
       onAnswered();
     } catch (error) {
       setDeclining(false);
-      setProblem(message(error));
+      setWrong(wrongOf(error));
     } finally {
       setBusy(false);
     }
@@ -174,7 +184,7 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
               </li>
             ))}
           </ul>
-          <p className="m-0 text-sm text-soft">Your role: Runs workflows. You add workflows, run them in the nodes and see the results.</p>
+          <p className="m-0 text-sm text-soft">Your role: {ROLE_NAMES[opened.role] ?? opened.role}. {ROLE_WORDS[opened.role]}</p>
           <div><button type="button" aria-expanded={more} onClick={() => setMore(!more)} className={link}>{more ? 'Hide what happens next' : 'What happens when you accept'}</button></div>
         </div>
         <Actions>
@@ -192,7 +202,7 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
           </ol>
         </div>
       )}
-      {problem && <p role="alert" className="m-0 text-sm font-semibold break-words text-bad">{problem}</p>}
+      <WrongLine wrong={wrong} />
       <KeysDialog
         open={keysOpen}
         make={makeKeys}
@@ -223,18 +233,20 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
 // Whoever accepted waits for the person who created the study, who asks for this code.
 export function AcceptedCard({ study, onWithdrawn }: { study: Study; onWithdrawn: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
+  const [wrong, setWrong] = useState<Wrong | null>(null);
+  const [asking, setAsking] = useState(false);
   if (!study.mine) return null;
   const who = study.summary.proposer_name ?? 'Whoever created the study';
   const withdraw = async () => {
     setBusy(true);
-    setProblem('');
+    setWrong(null);
     try {
       await studies.withdrawJoinRequest(study.summary.study_id);
       onWithdrawn();
     } catch (error) {
-      setProblem(problemText(error));
+      setWrong(wrongOf(error));
     } finally {
+      setAsking(false);
       setBusy(false);
     }
   };
@@ -245,11 +257,29 @@ export function AcceptedCard({ study, onWithdrawn }: { study: Study; onWithdrawn
           <p className="m-0 text-[13px] leading-[18px] text-soft">You accepted at {when(study.mine.at)}</p>
           <h2 className="m-0 text-xl leading-7 font-semibold break-words">{studyName(study.summary)}</h2>
           <p className="m-0 break-words">Waiting for {who} to confirm it is you. {who} asks you for your key code, by phone or message.</p>
-          <p className="m-0 mt-1 flex flex-wrap items-center gap-3 text-sm text-soft">Your key code <span className={codeBox}>{study.mine.code}</span></p>
+          {study.mine.code ? (
+            <p className="m-0 mt-1 flex flex-wrap items-center gap-3 text-sm text-soft">Your key code <span className={codeBox}>{study.mine.code}</span></p>
+          ) : (
+            <p className="m-0 mt-1 font-semibold break-words text-warn">
+              The request has other keys than the ones in this browser. If you accepted in another browser, read the code there. If you accepted here, tell {who} not to confirm it.
+            </p>
+          )}
         </div>
-        <Actions><Button busy={busy} onClick={() => void withdraw()}>Withdraw</Button></Actions>
+        <Actions><Button onClick={() => setAsking(true)}>Withdraw</Button></Actions>
       </div>
-      {problem && <p role="alert" className="m-0 text-sm font-semibold text-bad">{problem}</p>}
+      <WrongLine wrong={wrong} />
+      <Dialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={`Withdraw from “${studyName(study.summary)}”?`}
+        description="What you sent is deleted. To come back you need a new invitation."
+        actions={
+          <>
+            <DialogClose><Button>Stay</Button></DialogClose>
+            <Button variant="danger" busy={busy} onClick={() => void withdraw()}>Withdraw</Button>
+          </>
+        }
+      />
     </section>
   );
 }

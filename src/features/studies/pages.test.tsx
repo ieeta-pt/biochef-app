@@ -2,8 +2,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../../services/http';
+import { ApiError, NeedsLogin } from '../../services/http';
 import { at, nodeKeys, realList, summary, V, version, view } from './fixtures';
+import { settle } from './settle';
 import StudiesPage from './StudiesPage';
 import StudyPage from './StudyPage';
 import { EVERY_MS } from './useLive';
@@ -12,11 +13,14 @@ const svc = vi.hoisted(() => ({
   list: [] as unknown[] | Error,
   views: new Map<string, unknown>(),
   nodes: null as unknown,
+  reads: 0,
+  logins: 0,
 }));
 
 vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
   session: () => ({ person: { issuer: 'https://login.test/', sub: 'b@example.org' } }),
+  startLogin: async () => void svc.logins++,
 }));
 vi.mock('../../services/siteList', async (original) => ({
   ...(await original<typeof import('../../services/siteList')>()),
@@ -25,10 +29,15 @@ vi.mock('../../services/siteList', async (original) => ({
 vi.mock('../../services/studies', () => ({
   studies: {
     list: async () => {
+      svc.reads++;
       if (svc.list instanceof Error) throw svc.list;
       return svc.list;
     },
-    view: async (id: string) => svc.views.get(id),
+    view: async (id: string) => {
+      const found = svc.views.get(id);
+      if (found instanceof Error) throw found;
+      return found;
+    },
     draft: async () => ({ study_id: V.study_id, draft: V.draft }),
     joinRequests: async () => [],
     invitations: async () => [],
@@ -53,9 +62,6 @@ async function open(path: string) {
   );
   await settle();
 }
-const settle = () => act(async () => {
-  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-});
 const NOT_ANSWERING = new ApiError('The studies registry is not answering.');
 
 beforeEach(() => {
@@ -113,6 +119,33 @@ describe('the list of studies', () => {
     expect(screen.getByRole('link', { name: /Rare variants/ })).toBeTruthy();
   });
 
+  it('shows the row of a study that could not be read, and the others as they are', async () => {
+    svc.list = [summary(), summary({ study_id: 'sha256:2', name: 'QC across sites' })];
+    svc.views.set('sha256:2', new ApiError('The studies registry answered 500.', 500));
+    await open('/studies');
+    expect(screen.getByRole('link', { name: /QC across sites/ }).textContent).toContain('This study could not be read now.');
+    expect(screen.getByRole('link', { name: /Rare variants/ }).textContent).toContain('Ready for a workflow');
+  });
+
+  it('does not start again while it still reads, so a slow registry gets to answer', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    let answer = (_view: unknown) => {};
+    const slow = new Promise((resolve) => (answer = resolve));
+    svc.views.set(V.study_id, slow);
+    svc.reads = 0;
+    await open('/studies');
+    act(() => void vi.advanceTimersByTime(EVERY_MS * 3));
+    await settle();
+    expect(svc.reads).toBe(1);
+    svc.list = [];
+    answer(view([version([at('node-a', 'approved', [V.decisions[0]])])]));
+    await settle();
+    expect(screen.getByRole('link', { name: /Rare variants/ })).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(EVERY_MS));
+    await settle();
+    expect(screen.queryByRole('link', { name: /Rare variants/ })).toBeNull();
+  });
+
   it('reads again every 30 seconds and when the tab comes back, and keeps what it had when that fails', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     vi.setSystemTime(new Date('2027-01-10T10:42:00'));
@@ -130,6 +163,32 @@ describe('the list of studies', () => {
     expect(screen.getByText('Not updated since 10:42')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
+
+  it('when the session ends, stops asking and has the button that signs in, with what it had still there', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    await open('/studies');
+    svc.list = new NeedsLogin();
+    svc.logins = 0;
+    act(() => void vi.advanceTimersByTime(EVERY_MS));
+    await settle();
+    expect(screen.getByRole('link', { name: /Rare variants/ })).toBeTruthy();
+    expect(screen.getByText('Sign in again to keep this page up to date.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    svc.reads = 0;
+    act(() => void vi.advanceTimersByTime(EVERY_MS * 3));
+    await settle();
+    expect(svc.reads).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+    expect(svc.logins).toBe(1);
+  });
+
+  it('has the same button when nothing was read yet', async () => {
+    svc.list = new NeedsLogin();
+    svc.logins = 0;
+    await open('/studies');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+    expect(svc.logins).toBe(1);
+  });
 });
 
 describe('the page of a study', () => {
@@ -140,7 +199,7 @@ describe('the page of a study', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Rare variants' })).toBeTruthy();
     expect(screen.getByText('Researcher A')).toBeTruthy();
     expect(screen.getByText('1 Dec 2026 to 30 Jun 2027')).toBeTruthy();
-    expect(screen.getByText('1, accepted by all 1 node')).toBeTruthy();
+    expect(screen.getByText('1, accepted by its node')).toBeTruthy();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Status', 'Versions and members', 'Results']);
     expect(screen.queryByText('History')).toBeNull();
   });
@@ -156,8 +215,9 @@ describe('the page of a study', () => {
     await open(page);
     const bad = screen.getAllByText("Not verified. node-a's signature does not match the list of nodes.");
     expect(bad.some((el) => el.className.includes('text-bad'))).toBe(true);
-    expect(screen.queryByText(/Approved|accepted by all/)).toBeNull();
-    expect(screen.getByText('1, accepted by 0 of 1 node')).toBeTruthy();
+    expect(screen.queryByText(/Approved|accepted by/)).toBeNull();
+    expect(screen.queryByText(/Only for cancer research/)).toBeNull();
+    expect(screen.getByText('1, not accepted yet')).toBeTruthy();
   });
 
   it('shows a node that left the list of nodes by its name', async () => {
@@ -172,7 +232,7 @@ describe('the page of a study', () => {
     expect(screen.getByText('Researcher B')).toBeTruthy();
     expect(screen.getByText('Created it, runs workflows')).toBeTruthy();
     expect(screen.getAllByText('Signed version 1')).toHaveLength(2);
-    expect(screen.getByText('Only counts and summaries, each from at least 10 people, can leave a node, as TEXT, NUM, LIST and JSON, up to 10 MB. Single records never leave.')).toBeTruthy();
+    expect(screen.getByText('Only counts and summaries may leave a node, each from at least 10 people, as TEXT, NUM, LIST and JSON, up to 10 MB. Single records may not.')).toBeTruthy();
     expect(screen.getByText('30 June 2027')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
     await settle();

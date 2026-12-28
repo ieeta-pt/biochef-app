@@ -8,7 +8,7 @@ import type { BadgeTone } from '../../ui/Badge';
 import { DatasetCard } from '../../ui/DatasetCard';
 import { focusRing } from '../../ui/focus';
 import { NodeMark } from '../../ui/NodeMark';
-import type { NodeStatus } from './useSiteList';
+import type { NodeStatus } from './useNodeStatus';
 
 const SHOWN = 5;
 const STATUS: Record<NodeStatus, { tone: BadgeTone; text: string }> = {

@@ -41,16 +41,16 @@ export function personName(person: Person): string {
 export function leaveWords(rules: OutputRules): string {
   const size = `${Math.round(rules.max_bytes / 1_048_576)} MB`;
   if (rules.aggregates_only) {
-    return `Only counts and summaries, each from at least ${rules.min_count} people, can leave a node, as ${names(rules.types)}, up to ${size}. Single records never leave.`;
+    return `Only counts and summaries may leave a node, each from at least ${rules.min_count} people, as ${names(rules.types)}, up to ${size}. Single records may not.`;
   }
-  return `Files of these types can leave a node: ${names(rules.types) || 'none chosen yet'}, up to ${size}. Each count in them comes from at least ${rules.min_count} people.`;
+  return `Files of these types may leave a node: ${names(rules.types)}, up to ${size}. Each count in them has to come from at least ${rules.min_count} people.`;
 }
 
 function dataWords(nodes: { node: string; datasets: string[] }[], titleOf: TitleOf): string {
-  if (nodes.length === 0) return 'You do not ask any node to take part yet.';
+  if (nodes.length === 0) return 'The study asks no node to take part yet.';
   const total = nodes.reduce((sum, n) => sum + n.datasets.length, 0);
   const each = nodes.map((n) => `${names(n.datasets.map((id) => { const title = titleOf(n.node, id); return title ? `${title} (${id})` : id; }))} from ${n.node}`);
-  return `You ask ${names(nodes.map((n) => n.node))} to take part, with ${count(total, 'dataset', 'datasets')}: ${each.join('; ')}.`;
+  return `The study asks ${names(nodes.map((n) => n.node))} to take part, with ${count(total, 'dataset', 'datasets')}: ${each.join('; ')}.`;
 }
 
 function checked(doc: object, words: Words): Words {

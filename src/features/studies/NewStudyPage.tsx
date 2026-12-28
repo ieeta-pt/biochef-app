@@ -8,18 +8,22 @@ import { draftWords, planWords } from '../../core/studyWords';
 import type { Words } from '../../core/studyWords';
 import { download } from '../../services/files';
 import { createKeys, currentKeys, finishBinding, keysWarning, passwordProblem } from '../../services/keys';
-import { session } from '../../services/login/login';
-import { readSiteList, SiteListError, SiteListExpired } from '../../services/siteList';
+import { session, takeReturn } from '../../services/login/login';
 import { keptStudy, NotKept } from '../../services/studies/kept';
 import type { KeptStudy } from '../../services/studies/kept';
+import { useSiteList } from '../../services/useSiteList';
+import type { ListState } from '../../services/useSiteList';
 import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
 import { KeysDialog } from '../../ui/KeysDialog';
 import type { KeysCopy } from '../../ui/KeysDialog';
 import { useNarrow } from '../../ui/screen';
-import { BIND_NOTE, signAndSend, StepProblem } from './newStudy';
+import { wrongOf } from './again';
+import type { Wrong } from './again';
+import { BIND_NOTE, RENEWED, signAndSend, StepProblem } from './newStudy';
 import { Data, LEADS, Leaves, People, Purpose, Signing, stepSummary, TITLES } from './NewStudySteps';
-import type { Change, ListState } from './NewStudySteps';
+import type { Change } from './NewStudySteps';
+import { WrongLine } from './parts';
 import { studyPath } from './StudiesPage';
 
 type Sheet = 'signing' | 'steps';
@@ -28,27 +32,7 @@ const sheetOf = (state: unknown): Sheet | null => {
   return sheet === 'signing' || sheet === 'steps' ? sheet : null;
 };
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const link = `rounded-sm font-medium text-action-dark underline underline-offset-3 ${focusRing}`;
-
-function useSiteList(): [ListState, () => void] {
-  const [attempt, setAttempt] = useState(0);
-  const [list, setList] = useState<ListState>({ state: 'loading' });
-  useEffect(() => {
-    let current = true;
-    const retry = () => setAttempt((n) => n + 1);
-    readSiteList().then(
-      (read) => current && setList({ state: 'ready', read }),
-      (error: unknown) => {
-        if (!(error instanceof SiteListError)) console.error(error);
-        if (current) setList({ state: 'failed', reason: error instanceof SiteListError ? error.message : 'The list of nodes could not be read. Try again in a moment.', retry });
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [attempt]);
-  return [list, useCallback(() => setAttempt((n) => n + 1), [])];
-}
+const link = `rounded-sm font-sans font-medium text-action-dark underline underline-offset-3 ${focusRing}`;
 
 // What the form holds, kept in this browser on every change. A change after signing drops the
 // signed draft, because it no longer says what the form says.
@@ -69,18 +53,17 @@ function useKept(): [KeptStudy, (next: KeptStudy) => void, string] {
 
 function wordsOf(form: StudyForm, list: ListState, proposer: Proposer | undefined): Words | Error {
   try {
-    return draftWords(draftBody(form, list.state === 'ready' ? list.read.list.nodes : [], proposer, new Date()), (node, id) =>
-      list.state === 'ready' ? list.read.list.nodes.find((n) => n.node === node)?.datasets.find((d) => d.id === id)?.title : undefined,
-    );
+    const nodes = list.state === 'ready' ? list.list.nodes : null;
+    return draftWords(draftBody(form, nodes, proposer, new Date()), (node, id) => nodes?.find((n) => n.node === node)?.datasets.find((d) => d.id === id)?.title);
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error));
   }
 }
 
-function laterOf(form: StudyForm): string[] {
+function laterOf(form: StudyForm, leavesChosen: boolean): string[] {
   const ends = form.ends && !datesProblem({ starts: '', ends: form.ends }, new Date(0)) ? endsAt(form.ends) : null;
-  const [end, ...rest] = planWords({ ends_at: ends ?? '1970-01-01T00:00:00Z', output_rules: outputRules(form), emails: form.emails });
-  return [ends ? end : 'The end day is not chosen yet.', ...rest];
+  const [end, leave, people] = planWords({ ends_at: ends ?? '1970-01-01T00:00:00Z', output_rules: outputRules(form), emails: form.emails });
+  return [ends ? end : 'The end day is not chosen yet.', leavesChosen ? leave : 'What may leave is not chosen yet.', people];
 }
 
 function StepButton({ index, step, done, summary, onPick }: { index: number; step: number; done: boolean; summary: string; onPick: () => void }) {
@@ -111,12 +94,13 @@ export default function NewStudyPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const [list, reloadList] = useSiteList();
+  const { list, retry: reloadList } = useSiteList();
   const [kept, save, notKept] = useKept();
   const [proposer, setProposer] = useState<Proposer>();
-  const [read, setRead] = useState(false);
+  // The box holds for the text it was ticked on, so it comes off when anything in that text changes.
+  const [readText, setReadText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
+  const [wrong, setWrong] = useState<Wrong | null>(null);
   const [tried, setTried] = useState<number | null>(null);
   // What signing found wrong in a step, with the list of nodes read again just then.
   const [found, setFound] = useState<{ step: number; text: string } | null>(null);
@@ -125,24 +109,26 @@ export default function NewStudyPage() {
   const sheet = narrow ? sheetOf(location.state) : null;
   const { form, step } = kept;
 
-  const nodes = list.state === 'ready' && !list.read.expired ? list.read.list.nodes : null;
+  const nodes = list.state === 'ready' && !list.expired ? list.list.nodes : null;
   const problems = useMemo(() => {
     const found = stepProblems(form, nodes, new Date());
-    if (list.state === 'ready' && list.read.expired && !found[1]) found[1] = new SiteListExpired(list.read.list).message;
+    if (list.state === 'ready' && list.expired && !found[1]) found[1] = 'The list of nodes is past its date.';
     return found;
   }, [form, nodes, list]);
   const words = useMemo(() => wordsOf(form, list, proposer), [form, list, proposer]);
-  const later = useMemo(() => laterOf(form), [form]);
+  const later = useMemo(() => laterOf(form, !problems[2]), [form, problems]);
+  const text = JSON.stringify([words, later]);
+  const read = readText === text;
 
   const change: Change = (part) => {
     save({ ...kept, form: { ...form, ...part }, signed: null });
-    setProblem('');
+    setWrong(null);
     setFound(null);
   };
   const go = (next: number) => {
     save({ ...kept, step: next });
     setTried(null);
-    setProblem('');
+    setWrong(null);
     setFound(null);
     requestAnimationFrame(() => heading.current?.focus());
   };
@@ -169,7 +155,7 @@ export default function NewStudyPage() {
   const sign = useCallback(
     async (current: KeptStudy) => {
       setBusy(true);
-      setProblem('');
+      setWrong(null);
       try {
         const done = await signAndSend(current);
         if (done.kind === 'needs-keys') setKeysOpen(true);
@@ -180,7 +166,7 @@ export default function NewStudyPage() {
           setTried(error.step);
           setFound({ step: error.step, text: error.message });
           reloadList();
-        } else setProblem(message(error));
+        } else setWrong(wrongOf(error));
         // What signAndSend kept is read back, so a second try sends the draft it signed.
         const back = keptStudy.read();
         if (back) save(back);
@@ -191,21 +177,21 @@ export default function NewStudyPage() {
     [navigate, save, reloadList],
   );
 
-  // Back from LS Login with the keys tied: signing goes on by itself.
+  // Back from LS Login with the session renewed or the keys tied: signing goes on by itself.
   useEffect(() => {
-    finishBinding()
+    const renewed = takeReturn(RENEWED);
+    (renewed ? Promise.resolve({ problem: renewed.error ?? null, note: BIND_NOTE }) : finishBinding())
       .then((back) => {
         if (!back || back.note !== BIND_NOTE) return;
         const current = keptStudy.read();
         if (back.problem || !current) {
-          setProblem(back.problem ?? 'The draft was not found in this browser.');
+          setWrong({ text: back.problem ?? 'The draft was not found in this browser.', login: false });
           return;
         }
         save({ ...current, step: 4 });
-        setRead(true);
         void sign({ ...current, step: 4 });
       })
-      .catch((error: unknown) => setProblem(message(error)));
+      .catch((error: unknown) => setWrong(wrongOf(error)));
   }, [save, sign]);
 
   async function makeKeys(copyPassword?: string): Promise<KeysCopy | null> {
@@ -253,17 +239,17 @@ export default function NewStudyPage() {
 
   const body: ReactNode = [
     <Purpose key="0" form={form} change={change} problem={tried === 0 ? problems[0] : null} />,
-    <Data key="1" form={form} change={change} list={list} />,
+    <Data key="1" form={form} change={change} list={list} retry={reloadList} />,
     <Leaves key="2" form={form} change={change} problem={tried === 2 ? problems[2] : null} />,
     <People key="3" form={form} change={change} />,
-    <SignStep key="4" narrow={narrow} words={words} later={later} read={read} setRead={setRead} />,
+    <SignStep key="4" narrow={narrow} words={words} later={later} read={read || busy} setRead={(on) => setReadText(on ? text : '')} />,
   ][step];
 
   const status = (
     <>
       {notKept && <p role="alert" className="m-0 text-sm font-semibold text-bad">{notKept}</p>}
       {hint && <p role="status" className="m-0 text-sm leading-5 font-semibold text-bad">{hint}</p>}
-      {problem && <p role="alert" className="m-0 text-sm leading-5 font-semibold text-bad break-words">{problem}</p>}
+      <WrongLine wrong={wrong} />
     </>
   );
   const buttons = (
@@ -391,7 +377,7 @@ export default function NewStudyPage() {
           </section>
           <aside
             aria-labelledby="signing-heading"
-            className="box-border rounded-[14px] border-2 border-solid border-tint-on bg-rail px-6 pt-6 pb-4 max-[900px]:col-span-2 max-[900px]:col-start-2"
+            className="box-border rounded-[14px] border-2 border-solid border-tint-on bg-rail px-6 pt-6 pb-4 max-[900px]:col-start-2"
           >
             <h2 id="signing-heading" className="m-0 mb-1 text-lg leading-[26px] font-semibold">What you are signing</h2>
             <Signing words={words} later={later} step={step} />
@@ -427,7 +413,7 @@ function SignStep({ narrow, words, later, read, setRead }: { narrow: boolean; wo
         <input type="checkbox" className="mt-0.5 size-[18px] shrink-0 accent-action" checked={read} onChange={(e) => setRead(e.target.checked)} />
         <span className="flex flex-col">
           <b className="text-[15px] leading-[22px] font-semibold">I read what I am signing</b>
-          <span className="text-[13px] leading-[18px] text-muted">{narrow ? 'The points above, the same text everyone else reads.' : 'The points on the right, the same text everyone else reads.'}</span>
+          <span className="text-[13px] leading-[18px] text-muted">The points under “What you are signing”, the same text everyone else reads.</span>
         </span>
       </label>
     </div>
