@@ -9,14 +9,23 @@ const INLINE_TEXT_LIMIT = 100000;
 
 // The draft is saved on every change, so a value is written to IndexedDB only when it changed.
 const stored = new Map<string, unknown>();
+const writing = new Set<Promise<unknown>>();
 
 function storeOnce(id: string, value: DataValue): void {
   if (stored.get(id) === value.data) return;
   stored.set(id, value.data);
-  putBlob(id, value.data, value.kind).catch((error: unknown) => {
-    stored.delete(id);
-    logger.error(error);
-  });
+  const write = putBlob(id, value.data, value.kind)
+    .catch((error: unknown) => {
+      stored.delete(id);
+      logger.error(error);
+    })
+    .finally(() => writing.delete(write));
+  writing.add(write);
+}
+
+// Ends when nothing of the draft is left to write, so the page can be left without losing a file.
+export async function draftSaved(): Promise<void> {
+  while (writing.size > 0) await Promise.allSettled([...writing]);
 }
 
 const goesToIndexedDb = (value: DataValue) =>
