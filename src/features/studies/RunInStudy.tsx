@@ -150,7 +150,7 @@ function useSend(id: string, digest: string | null) {
         const sent = await work();
         if (sent) {
           toast({ title: sentText(sent.nodes), body: 'Its runs show in the study.' });
-          navigate(`/studies/${encodeURIComponent(id)}`);
+          navigate(`/studies/${encodeURIComponent(sent.studyId)}`);
         }
       } catch (error) {
         setWrong(wrongOf(error));
@@ -160,7 +160,7 @@ function useSend(id: string, digest: string | null) {
         refresh();
       }
     },
-    [id, navigate, refresh],
+    [navigate, refresh],
   );
   useEffect(() => {
     refresh();
@@ -169,7 +169,7 @@ function useSend(id: string, digest: string | null) {
   return { busy, wrong, unsent, send: (plan: Plan) => run(() => startSend(plan)), again: (u: Unsent) => run(() => sendAgain(u)), forget: (u: Unsent) => forgetUnsent(u).then(refresh) };
 }
 
-const TONE: Record<string, BadgeTone> = { Approved: 'ok', 'Needs approval': 'warn', Refused: 'bad', 'Not verified': 'neutral' };
+const TONE: Record<string, BadgeTone> = { Approved: 'ok', 'Needs approval': 'warn', Refused: 'bad', 'Approval taken back': 'neutral', 'Not verified': 'neutral' };
 const THREE_DAYS = 3 * 24 * 3600_000;
 
 export function RunInStudy(props: Props) {
@@ -285,7 +285,9 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
     action = ask && <Button variant="primary" onClick={ask}>Ask the nodes to approve it</Button>;
     note = ask ? 'It is in the study, and no node was asked to approve it yet.' : 'It is in the study, and no node was asked to approve it yet. Only a member can ask.';
   } else if (runnable.length === 0) {
-    note = 'Each node decides first. You can leave this page, and run it from the study once they approve it.';
+    note = waiting.length
+      ? 'Each node decides first. You can leave this page, and run it from the study once they approve it.'
+      : 'No node of the study runs it now. The page of the study says what each one decided.';
   } else {
     // A node is asked only for data the study names, so one with nothing chosen gets nothing.
     const without = ticked.filter((r) => !datasets.some((d) => d.node === r.node && !('missing' in d))).map((r) => r.node);
