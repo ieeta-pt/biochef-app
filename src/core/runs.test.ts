@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import { bar, changing, checkRefusal, latestTasks, refusalReason, runText, why, whatHappened } from './runs';
+import type { Job, Task } from './runs';
+import { base64url, canonical } from './signed';
+
+const job = (id: string, at: string, tasks: Task[], digest = 'sha256:w', state = 'running'): Job => ({
+  job_id: id, request_id: `req-${id}`, state, study_id: 's', study_version: 1, submitted_at: at, submitted_by: 'a', workflow_digest: digest, tasks,
+});
+const task = (node: string, state: string, extra: Partial<Task> = {}): Task => ({ node, state, ...extra });
+
+describe('the runs of a study', () => {
+  it('gives the last task of each workflow in each node, so running it again in one node stays in the same row', () => {
+    const jobs = [
+      job('j3', '2027-01-03T00:00:00Z', [task('node-c', 'running')]),
+      job('j1', '2027-01-01T00:00:00Z', [task('node-a', 'partial_delivered'), task('node-b', 'partial_delivered'), task('node-c', 'failed')]),
+      job('j2', '2027-01-02T00:00:00Z', [task('node-a', 'canceled'), task('node-b', 'canceled')], 'sha256:w', 'canceled'),
+      job('old', '2027-01-04T00:00:00Z', [task('node-a', 'running')], 'sha256:gone'),
+    ];
+    const latest = latestTasks(jobs, ['sha256:w']).get('sha256:w')!;
+    expect([...latest].map(([node, l]) => `${node}:${l.job.job_id}:${l.task.state}`).sort()).toEqual(['node-a:j2:canceled', 'node-b:j2:canceled', 'node-c:j3:running']);
+    expect(latestTasks(jobs, ['sha256:w']).has('sha256:gone')).toBe(false);
+    expect(changing(jobs[0])).toBe(true);
+    expect(changing(jobs[2])).toBe(false);
+  });
+
+  it('says each state in the words of the screen, and one it does not know as it came', () => {
+    const said = (state: string, extra: Partial<Task> = {}, offline = false) => runText(task('Node C', state, extra), offline);
+    expect(said('queued')).toBe('Waiting for Node C');
+    expect(said('queued', {}, true)).toBe('Waiting, Node C is offline');
+    expect(said('leased')).toBe('Node C is checking it');
+    expect(said('running', { step: { number: 2, of: 3, since: '2027-01-01T00:00:00Z' } })).toBe('Running, step 2 of 3');
+    expect(said('running')).toBe('Running');
+    expect(said('barrier_1')).toBe('Being checked before it leaves');
+    expect(said('partial_delivered')).toBe('Results ready');
+    expect(said('withheld')).toBe('Held back by Node C');
+    expect(said('canceled')).toBe('Canceled');
+    expect(said('refused')).toBe('Refused');
+    expect(said('failed', { step: { number: 2, of: 3, since: '' } })).toBe('Failed at step 2');
+    expect(said('failed')).toBe('Failed');
+    expect(said('paused')).toBe('paused');
+  });
+
+  it('gives each reason its phrase and what to do, and whether running again helps', () => {
+    const refused = (reason: string) => why(task('Node B', 'refused', { refusal: { decision: { reason }, signature: '' } }), reason);
+    expect(refused('visa_missing')).toEqual({ text: 'Your access to this data is not approved yet.', todo: 'Wait for the data access committee', again: false });
+    expect(refused('expired')).toEqual({ text: 'It reached Node B too late.', todo: 'Run it again', again: true });
+    expect(refused('cannot_decrypt')?.text).toBe('Node B could not open it. Its key may have changed.');
+    expect(refused('something_new')).toEqual({ text: 'Refused: something_new.', todo: '', again: true });
+    const failed = (reason: string) => why(task('Node C', 'failed', { reason }), null);
+    expect(failed('executor_error')).toEqual({ text: 'A step stopped with an error. Its log stays in Node C, where the manager can read it.', todo: "Write to the node's manager, or change the workflow", again: false });
+    expect(failed('lost_by_node')).toEqual({ text: 'Node C lost the run.', todo: 'Run it again', again: true });
+    expect(failed('result_too_large')?.again).toBe(false);
+    expect(failed('odd')?.text).toBe('Failed: odd.');
+    expect(why(task('Node C', 'running'), null)).toBeNull();
+    expect(refusalReason(task('n', 'refused', { refusal: { decision: { reason: 'replay' }, signature: '' } }))).toBe('replay');
+  });
+
+  it('draws a piece for each step and one for the block that joins, and nothing made up without the step', () => {
+    const at = (n: number, of: number) => ({ step: { number: n, of, since: '2027-01-01T00:00:00Z' } });
+    expect(bar(task('n', 'running', at(1, 1)), 1, false)).toEqual(['now']);
+    expect(bar(task('n', 'running', at(2, 3)), 3, false)).toEqual(['done', 'now', 'todo']);
+    expect(bar(task('n', 'running', at(2, 3)), 3, true)).toEqual(['done', 'now', 'todo', 'todo']);
+    expect(bar(task('n', 'failed', at(3, 3)), 3, true)).toEqual(['done', 'done', 'failed', 'todo']);
+    expect(bar(task('n', 'partial_delivered'), 3, true)).toEqual(['done', 'done', 'done', 'todo']);
+    expect(bar(task('n', 'partial_delivered'), 2, false)).toEqual(['done', 'done']);
+    expect(bar(task('n', 'running'), 3, false)).toBeNull();
+  });
+
+  it('counts a refusal only when the node signed it, about this request, and checks nothing with a list past its date', async () => {
+    const pair = (await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])) as CryptoKeyPair;
+    const spki = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey))));
+    const decision = { schema: 'biochef.node-decision.v1', node: 'node-b', action: 'refuse', subject_id: 'req-j1', subject_hash: null, reason: 'visa_missing', at: '2027-01-01T00:00:00Z' };
+    const signature = base64url(new Uint8Array(await crypto.subtle.sign('Ed25519', pair.privateKey, canonical(decision))));
+    const j = job('j1', '2027-01-01T00:00:00Z', []);
+    const list = { nodes: [{ node: 'node-b', signing_key: spki }], expired: false };
+    const t = (d: Record<string, unknown>, sig = signature) => task('node-b', 'refused', { refusal: { decision: d, signature: sig } });
+    expect(await checkRefusal(j, t(decision), list)).toBe('signed');
+    expect(await checkRefusal(j, t(decision, signature.replace(/^./, (c) => (c === 'A' ? 'B' : 'A'))), list)).toBe('not signed');
+    expect(await checkRefusal(j, t({ ...decision, subject_id: 'req-other' }), list)).toBe('not signed');
+    expect(await checkRefusal(j, t({ ...decision, reason: 'expired' }), list)).toBe('not signed');
+    expect(await checkRefusal(j, t(decision), { ...list, expired: true })).toBe('not checked');
+    expect(await checkRefusal(j, t(decision), { nodes: [], expired: false })).toBe('not signed');
+  });
+
+  it('puts the node, the run, the time, the step and the reason in what is copied', () => {
+    const j = job('j1', '2027-01-01T10:00:00Z', []);
+    expect(whatHappened(j, task('node-c', 'failed', { step: { number: 2, of: 3, since: '2027-01-01T10:05:00Z' } }), 'Failed at step 2', 'A step stopped with an error.')).toBe(
+      'Node: node-c\nRun: j1 (request req-j1)\nSent: 2027-01-01T10:00:00Z\nState: Failed at step 2, step 2 of 3 since 2027-01-01T10:05:00Z\nReason: A step stopped with an error.',
+    );
+  });
+});

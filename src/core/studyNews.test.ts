@@ -57,6 +57,20 @@ describe('studyNews', () => {
     expect(said(workflow('Reads', 'approved'), workflow('Not asked'))).toEqual({ text: 'Accepted by its node', tone: 'good' });
   });
 
+  it('says what the runs do, in the order of the table, and the first that is true wins', () => {
+    const refused = { name: 'Counts', nodes: [{ node: 'Node B', state: 'refused' as const }] };
+    const waiting = { name: 'Reads', nodes: [{ node: 'Node B', state: 'pending' as const }] };
+    const ok = { name: 'Reads', nodes: [{ node: 'Node B', state: 'approved' as const }] };
+    const said = (asked: StudyFacts['asked'], runs: StudyFacts['runs']) => studyNews(facts({ workflows: 2, asked, runs }), NOW);
+    const none = { failed: [], running: [], unopened: false };
+    expect(said([refused], { ...none, failed: ['Node C'], running: ['Node A'] })).toEqual({ text: 'Failed in Node C', tone: 'problem' });
+    expect(said([refused], { ...none, running: ['Node A'] }).text).toBe('Node B refused “Counts”');
+    expect(said([waiting], { ...none, running: ['Node A', 'Node B'], unopened: true })).toEqual({ text: 'Running in Node A and Node B', tone: 'waiting' });
+    expect(said([waiting], { ...none, unopened: true }).text).toBe('Waiting for Node B to approve “Reads”');
+    expect(said([ok], { ...none, unopened: true })).toEqual({ text: 'Results are ready', tone: 'good' });
+    expect(said([ok], none).text).toBe('Accepted by its node');
+  });
+
   it('says nothing of the workflows while a node has not accepted the version', () => {
     const asked = [{ name: 'Counts', nodes: [{ node: 'node-a', state: 'pending' as const }] }];
     expect(studyNews(facts({ nodes: [{ node: 'node-a', state: 'pending' }], workflows: 1, asked }), NOW).text).toBe('Waiting for node-a');
