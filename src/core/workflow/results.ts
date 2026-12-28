@@ -1,4 +1,6 @@
+import { eitherOf } from './connections';
 import { workflows } from './graph';
+import { listed } from './notices';
 import type { Canvas, CanvasEdge, CanvasNode, Rules, ToolNode } from './types';
 
 export const ONE_RESULT = 'At least one result has to come back.';
@@ -58,6 +60,36 @@ export function setResult(canvas: Canvas, step: string, output: string, on: bool
   }
   const nodes = canvas.nodes.map((node) => (node.id === step && node.type === 'workflowNode' ? { ...node, data: { ...node.data, results: next } } : node));
   return { canvas: settleResults({ ...canvas, nodes }, rules) };
+}
+
+// What the nodes of a study would keep instead of sending back: they let a file go only when every
+// type its recipe declares is one the study lets out, and one that declares none stays too.
+type Held = { step: string; type: string | null };
+function heldBack(canvas: Canvas, lets: string[], rules: Pick<Rules, 'toolOf'>): { held: Held[]; all: boolean } {
+  const allowed = new Set(lets.map((type) => type.toLowerCase()));
+  const results = resultsOf(canvas, rules);
+  const held: Held[] = [];
+  let count = 0;
+  for (const node of canvas.nodes) {
+    if (node.type !== 'workflowNode') continue;
+    for (const name of results[node.id]) {
+      count += 1;
+      const types = rules.toolOf(node.data.label)?.io?.outputs?.find((output) => output.name === name)?.types ?? [];
+      const type = types.length === 0 ? null : types.find((candidate) => !allowed.has(candidate.toLowerCase()));
+      if (type !== undefined) held.push({ step: node.data.label, type });
+    }
+  }
+  return { held, all: held.length === count };
+}
+
+// Said before anyone is asked for anything, or null when all of it can leave.
+export function heldText(canvas: Canvas, lets: string[], rules: Pick<Rules, 'toolOf'>): string | null {
+  const { held, all } = heldBack(canvas, lets, rules);
+  if (held.length === 0) return null;
+  const steps = [...new Set(held.map((h) => h.step))];
+  const types = [...new Set(held.flatMap((h) => (h.type ? [h.type] : [])))];
+  const what = types.length ? `can give ${eitherOf(types)}` : `${steps.length === 1 ? 'does' : 'do'} not say what ${steps.length === 1 ? 'it gives' : 'they give'}`;
+  return `${listed(steps)} ${what}, and this study only lets ${listed(lets, lets.length)} leave. Its nodes would ${all ? 'send nothing back' : 'keep that part'}.`;
 }
 
 const RESULT_GAP = 160;

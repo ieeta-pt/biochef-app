@@ -36,7 +36,8 @@ export function Dialog({ trigger, title, description, children, actions, open, o
             </BaseDialog.Close>
           </div>
           {children && <div className="mt-4">{children}</div>}
-          {actions && <div className="mt-5 flex flex-wrap justify-end gap-2 border-0 border-t border-solid border-line-soft pt-4">{actions}</div>}
+          {/* The buttons stay in view when what is above is longer than the window. */}
+          {actions && <div className="sticky -bottom-5 -mx-5 mt-5 -mb-5 flex flex-wrap justify-end gap-2 border-0 border-t border-solid border-line-soft bg-white px-5 pt-4 pb-5">{actions}</div>}
         </BaseDialog.Popup>
       </BaseDialog.Portal>
     </BaseDialog.Root>

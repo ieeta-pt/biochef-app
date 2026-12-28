@@ -4,7 +4,7 @@ import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import type { ToolSummary } from '../../core/tools';
-import { connectionFits, connectionProblem, typeOnEdge, typesGiven } from '../../core/workflow/connections';
+import { connectionFits, connectionProblem, lineOf, typesGiven } from '../../core/workflow/connections';
 import { boundsOf } from '../../core/workflow/graph';
 import type { Names } from '../../core/workflow/names';
 import type { CanvasNode } from '../../core/workflow/types';
@@ -154,7 +154,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
       ...canvas.edges.flatMap((edge) => {
         const source = canvas.nodes.find((node) => node.id === edge.source);
         const target = canvas.nodes.find((node) => node.id === edge.target);
-        const type = source && target && typeOnEdge(source, edge.sourceHandle, target, edge.targetHandle, workflowRules);
+        const type = source && target && lineOf(source, edge.sourceHandle, target, edge.targetHandle, workflowRules).type;
         return type ? [type] : [];
       }),
       ...canvas.nodes.flatMap((node) => typesGiven(node, workflowRules).slice(0, 1)),

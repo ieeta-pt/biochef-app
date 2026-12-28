@@ -1,3 +1,4 @@
+import { needsFile } from './parameters';
 import type { Canvas, CanvasEdge, CanvasNode, Rules } from './types';
 
 // The handles of a node, inputs first. An output node has one input with no name.
@@ -154,6 +155,19 @@ export function typeOnEdge(source: CanvasNode, sourceHandle: string | null | und
   if (target.type !== 'workflowNode') return gives[0];
   const takes = rules.toolOf(target.data.label)?.io?.inputs?.find((port) => port.name === targetHandle)?.types ?? [];
   return gives.find((type) => typesFit([type], takes, rules)) ?? gives[0];
+}
+
+// What a line shows: whether it fits, and the type it carries. A block whose data is still to come,
+// as in a workflow someone shared, has nothing to compare yet, only what its data was read as.
+export function lineOf(source: CanvasNode | undefined, sourceHandle: string | null | undefined, target: CanvasNode | undefined, targetHandle: string | null | undefined, rules: Rules): { fits: boolean; type?: string } {
+  if (!source || !target) return { fits: false };
+  if (source.type === 'inputWorkflowNode' && needsFile(source)) {
+    const takes = target.type === 'workflowNode' ? (rules.toolOf(target.data.label)?.io?.inputs?.find((port) => port.name === targetHandle)?.types ?? []) : [];
+    const { readAs } = source.data;
+    return { fits: true, type: readAs && typesFit([readAs], takes, rules) ? readAs : undefined };
+  }
+  if (!connectionFits(source, sourceHandle, target, targetHandle, rules)) return { fits: false };
+  return { fits: true, type: typeOnEdge(source, sourceHandle, target, targetHandle, rules) };
 }
 
 export interface Source {

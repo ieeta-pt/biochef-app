@@ -17,6 +17,7 @@ import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
 import { MemberSign, ProposerSign, WhoSigned } from './SignVersion';
+import { SharedWorkflows } from './SharedWorkflows';
 import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
 import { ExpiredList, studyPath } from './StudiesPage';
@@ -156,6 +157,7 @@ function Status({ study, nodes, reload }: { study: Study; nodes: ReadList; reloa
           </ul>
         </Section>
       )}
+      {version && <SharedWorkflows study={study} version={version} reload={reload} />}
     </div>
   );
 }

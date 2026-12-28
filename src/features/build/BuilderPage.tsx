@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, toFile, type WorkflowFile } from '../../core/workflow/file';
-import { fileNameOf, titleOf } from '../../core/workflow/names';
+import { fileNameOf, rename, titleOf } from '../../core/workflow/names';
 import { boundsOf } from '../../core/workflow/graph';
 import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
@@ -23,6 +23,10 @@ import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
 import { ExportDialog } from './ExportDialog';
+import { SHARE, sharedCanvas } from './share';
+import { ShareDialog } from './ShareDialog';
+import { takeForBuilder, waitsForBuilder } from '../../services/forBuilder';
+import { takeReturn } from '../../services/login/login';
 import { Start, type StartView } from './Start';
 import { Templates } from './Templates';
 import { focusRing } from '../../ui/focus';
@@ -55,6 +59,7 @@ export const sideOf = (state: unknown): Side | null => {
   return side === 'list' || side === 'panel' ? side : null;
 };
 // The block whose panel the entry has open, so that a reload opens the same one.
+export const sharingOf = (state: unknown): boolean => (state as { share?: unknown } | null)?.share === true;
 export const blockOf = (state: unknown): string | null => {
   const block = (state as { block?: unknown } | null)?.block;
   return sideOf(state) === 'panel' && typeof block === 'string' ? block : null;
@@ -112,12 +117,17 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const [panelShown, setPanelShown] = useState(false);
   const [listShown, setListShown] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [sharingShown, setSharingShown] = useState(false);
   const [chooserShown, setChooserShown] = useState<Chooser | null>(null);
   const [clearing, setClearing] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const side = phone ? sideOf(location.state) : null;
   const listOpen = phone ? side === 'list' : listShown;
+  // On a phone sharing takes the whole screen, and the back button closes it.
+  const sharing = phone ? sharingOf(location.state) : sharingShown;
+  const openShare = () => (phone ? navigate({ pathname: location.pathname, search: location.search }, { state: { share: true } }) : setSharingShown(true));
+  const closeShare = () => (phone ? sharingOf(location.state) && navigate(-1) : setSharingShown(false));
   const chooser = phone ? chooserOf(location.state) : chooserShown;
   // On a phone the start is one entry of the history and a chosen template one more: the back
   // button goes from the template to the list, and from there to the canvas.
@@ -241,7 +251,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   useEffect(() => {
     if (!opened || asked.current) return;
     asked.current = true;
-    if (!toolToAdd && (nodes.length === 0 || untouchedStart(nodes))) openStart();
+    if (!toolToAdd && !waitsForBuilder() && (nodes.length === 0 || untouchedStart(nodes))) openStart();
   }, [opened, toolToAdd, nodes, openStart]);
 
   // Where the panel goes over the canvas, only a click or Enter on a block opens it. A block that
@@ -407,6 +417,31 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
     download(fileName, toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names, testWith: workflow.testWith }, { withData, rules: workflowRules }));
   };
   const askOrExport = () => setExporting(true);
+
+  // A workflow a member opens from a study joins the canvas once, beside what is there.
+  const handed = useRef(false);
+  useEffect(() => {
+    if (!opened || handed.current) return;
+    handed.current = true;
+    const item = takeForBuilder();
+    if (!item) return;
+    sharedCanvas(item, workflowRules)
+      .then(async (shared) => {
+        if ('error' in shared) return void toast({ title: shared.error, kind: 'error' });
+        if ((await bring(shared.canvas, item.name)) && shared.notice) toast({ title: shared.notice });
+      })
+      .catch((error: unknown) => {
+        console.error(error);
+        toast({ title: 'The workflow did not open. Open it again from the study.', kind: 'error' });
+      });
+  });
+  // Back from LS Login, where sharing sent the person, it goes on from where it was.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!opened || resumed.current) return;
+    resumed.current = true;
+    if (takeReturn(SHARE)) openShare();
+  });
   const canvasTypes = [...new Set(nodes.flatMap((node) => {
     const canvasNode = node as unknown as CanvasNode;
     return canvasNode.type === 'inputWorkflowNode' && inputsWithData({ nodes: [canvasNode], edges: [] }) ? typesGiven(canvasNode, workflowRules).slice(0, 1) : [];
@@ -463,6 +498,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
               { label: 'Test with', onClick: () => openSide('panel') },
               { label: 'Import', onClick: importWorkflow },
               { label: 'Export', onClick: askOrExport, disabled: nodes.length === 0 },
+              { label: 'Share', onClick: openShare },
               { label: 'Clear the canvas', onClick: () => setClearing(true), disabled: nodes.length === 0, apart: true },
             ]}
           />
@@ -480,6 +516,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
           )}
           <Button onClick={importWorkflow}>Import</Button>
           <Button disabled={nodes.length === 0} onClick={askOrExport}>Export</Button>
+          <Button aria-haspopup="dialog" aria-expanded={sharing} onClick={openShare}>Share</Button>
         </div>
         )}
       </header>
@@ -513,6 +550,17 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
         blocks={nodes.length}
         withText={inputsWithData(asCanvas(nodes, edges))}
         onExport={exportWorkflow}
+      />
+      <ShareDialog
+        open={sharing}
+        onClose={closeShare}
+        canvas={{ ...asCanvas(nodes, edges), names, testWith: workflow.testWith }}
+        phone={phone}
+        onExport={() => {
+          closeShare();
+          askOrExport();
+        }}
+        onNamed={(members, name) => workflow.setNames(rename(asCanvas(nodes, edges), members, names, name))}
       />
 
       <div className="relative flex min-h-0 flex-1">
