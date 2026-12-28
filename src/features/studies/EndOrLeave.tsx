@@ -122,7 +122,8 @@ export function EndStudy({ study, onEnded }: { study: Study; onEnded: () => void
                   onChange={(e) => change(() => setDay(e.target.value))}
                   className={`box-border min-h-11 max-w-[220px] rounded-lg border border-solid border-line px-3 font-sans text-[15px] ${focusRing}`}
                 />
-                <span className="text-[13px] leading-[18px] text-muted">{END_WORDS.later}</span>
+                {/* Said once: as the reason the day was not taken, when it is later. */}
+                {problem !== END_WORDS.later && <span className="text-[13px] leading-[18px] text-muted">{END_WORDS.later}</span>}
               </div>
             )}
             {day !== null && day !== '' && problem && <p role="alert" className="m-0 text-sm leading-5 font-semibold text-bad">{problem}</p>}

@@ -6,7 +6,7 @@ import { keysNonce, verifyMember } from '../../core/signed';
 import type { MemberKey } from '../../core/signed';
 import type { Job } from '../../core/runs';
 import { END_WORDS } from '../../core/studyEnd';
-import { ApiError } from '../../services/http';
+import { ApiError, NotFound } from '../../services/http';
 import type { StoredKeys } from '../../services/keys/store';
 import type { StudyEnd } from '../../services/studies';
 import { at, realList, summary, V, version, view } from './fixtures';
@@ -183,6 +183,7 @@ describe('whoever created the study ends it', () => {
     expect(screen.getByText(END_WORDS.later)).toBeTruthy();
     fireEvent.change(day, { target: { value: '2027-07-01' } });
     expect(alerts()).toContain(END_WORDS.later);
+    expect(screen.getAllByText(END_WORDS.later)).toHaveLength(1);
     expect(button('End the study').hasAttribute('disabled')).toBe(true);
     fireEvent.change(day, { target: { value: '2020-01-01' } });
     expect(alerts()).toContain(END_WORDS.past);
@@ -232,6 +233,32 @@ describe('whoever created the study ends it', () => {
     await settle();
     expect(svc.ends).toHaveLength(2);
     expect((svc.ends[1] as StudyEnd).at >= (svc.ends[0] as StudyEnd).at).toBe(true);
+  });
+
+  it('signs for the newest version the registry has', async () => {
+    svc.views.set(V.study_id, view([version([at('node-a', 'pending')]), version([at('node-a', 'pending')], { version: 2 })], { role: 'proposer' }));
+    await open(members);
+    fireEvent.click(button('End the study'));
+    fireEvent.click(button('End the study'));
+    await settle();
+    expect((svc.ends[0] as StudyEnd).version).toBe(2);
+  });
+
+  it('does not sign with keys that are not the ones of the draft', async () => {
+    svc.db = new Map();
+    await keep({ ...V.people.b, sub: V.people.a.sub });
+    await open(members);
+    fireEvent.click(button('End the study'));
+    fireEvent.click(button('End the study'));
+    await settle();
+    expect(alerts()).toContain('Your keys for this study are in another browser. Bring them from your copy.');
+    expect(svc.ends).toEqual([]);
+  });
+
+  it('is not offered to leave the study, only to end it', async () => {
+    await open(members);
+    expect(screen.getByRole('heading', { name: 'End the study' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Leave the study' })).toBeNull();
   });
 
   it('sends them to their account when this browser has no keys', async () => {
@@ -293,6 +320,15 @@ describe('a member leaves', () => {
     expect(screen.getByText('Your studies')).toBeTruthy();
   });
 
+  it('goes back to their studies when they had left it already, in another tab', async () => {
+    svc.leaveFails = new NotFound('The studies registry does not have it.', 404);
+    await open(members);
+    fireEvent.click(button('Leave the study'));
+    fireEvent.click(button('Leave'));
+    await settle();
+    expect(screen.getByText('Your studies')).toBeTruthy();
+  });
+
   it('leaves a study that whoever created it ended already', async () => {
     const end = { ...V.study_end, ends_at: '2026-12-01T10:00:00Z' };
     svc.list = [summary({ ends_at: end.ends_at })];
@@ -324,5 +360,13 @@ describe('an ended study', () => {
     await open(page);
     expect(screen.getByText('1 Dec 2026 to 1 Dec 2026')).toBeTruthy();
     expect(screen.getByText(/Ended on 1 December 2026/)).toBeTruthy();
+  });
+
+  it('reads the end that holds in the header, also before the list has it', async () => {
+    asProposer();
+    svc.views.set(V.study_id, view([version([at('node-a', 'pending')])], { role: 'proposer', end: { ...V.study_end, ends_at: '2027-01-05T10:00:00Z' } as never }));
+    await keep(V.people.a);
+    await open(page);
+    expect(screen.getByText('1 Dec 2026 to 5 Jan 2027')).toBeTruthy();
   });
 });
