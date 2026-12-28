@@ -6,6 +6,9 @@ export type Names = Record<string, string>;
 
 export const FIRST_NAME = 'New workflow';
 
+// A name the builder gave, which says nothing of what the workflow does.
+export const isFreshName = (name: string) => name === FIRST_NAME || /^Workflow \d+$/.test(name);
+
 const above = (a: CanvasNode, b: CanvasNode) =>
   a.position.y - b.position.y || a.position.x - b.position.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 

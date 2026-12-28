@@ -25,9 +25,9 @@ export function sizeText(size: NonNullable<DatasetDescription['size']>): string 
   return `${size.from.toLocaleString('en-US')} to ${size.to.toLocaleString('en-US')} ${size.unit}`;
 }
 
-// The letter in the circle of a node: "silo-a" is A, "hospital" is H.
+// The letter in the circle of a node: "silo-a" and "Node A" are A, "hospital" is H.
 export function nodeLetter(node: string): string {
-  const last = node.split(/[-_.]/).filter(Boolean).pop() ?? node;
+  const last = node.split(/[-_.\s]/).filter(Boolean).pop() ?? node;
   return (last[0] ?? '?').toUpperCase();
 }
 

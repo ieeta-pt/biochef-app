@@ -2,7 +2,10 @@ import { standing } from './decisions';
 import type { AtNode, Decision, ListedNode, NodeState } from './decisions';
 import { digest, versionDigest } from './signed';
 import type { MemberSignature } from './signed';
-import { longDay } from './studyNews';
+import { shortDay } from './studyNews';
+import type { NodeStanding } from './studyNews';
+import { versionsByName } from './workflow/studyForm';
+import type { Shared } from './workflow/studyForm';
 
 // What the page knows of one node and one workflow, or one node and the study version.
 export type Known = NodeState | 'not verified' | 'not checked' | 'not sent' | 'gone';
@@ -25,45 +28,74 @@ function last(decisions: Decision[]): Decision['decision'] | undefined {
 const commentOf = (decision: Decision['decision'] | undefined) =>
   typeof decision?.comment === 'string' && decision.comment.trim() ? decision.comment : null;
 
-// The state of each node, in the order of `columns`. Only a decision that checks against the list
-// of nodes counts, and only then are its date and comment shown.
-async function cellsFor(subject: { kind: 'version'; digest: string } | { kind: 'workflow'; digest: string; studyDigest: string }, stored: AtNode[], columns: string[], list: Listed, asked: boolean): Promise<Cell[]> {
-  const nodes = columns.map((node) => stored.find((at) => at.node === node) ?? { node, state: 'pending' as const, decisions: [] });
-  const states = await standing({ ...subject, nodes }, { nodes: list.expired ? [] : list.nodes });
-  return nodes.map((at, index): Cell => {
-    const blank = { node: at.node, at: null, comment: null };
-    if (!list.nodes.some((n) => n.node === at.node)) return { ...blank, state: 'gone' };
-    if (!asked && at.decisions.length === 0) return { ...blank, state: 'not sent' };
-    if (list.expired) return { ...blank, state: 'not checked' };
-    const state = states[index].state;
-    if (state === 'not verified') return { ...blank, state };
-    const decision = last(at.decisions);
-    return { node: at.node, state, at: decision ? String(decision.at) : null, comment: commentOf(decision) };
+type Version = { study_version: { signature?: MemberSignature; nodes: { node: string }[] } };
+
+// What each node decided about the version the page shows, so its digest is of that version, and not
+// the one the registry says. The same rules as for a workflow.
+export type VersionCell = NodeStanding & { at: string | null; comment: string | null };
+export async function versionCells(version: Version & { nodes: AtNode[] }, list: Listed): Promise<VersionCell[]> {
+  const states = await standing({ kind: 'version', digest: await versionDigest(version.study_version), nodes: version.nodes }, { nodes: list.expired ? [] : list.nodes });
+  return version.nodes.map((at, index): VersionCell => {
+    const { state, signed } = states[index];
+    const decision = signed ? last(at.decisions) : undefined;
+    const listed = list.nodes.some((n) => n.node === at.node);
+    return {
+      node: at.node,
+      state: !listed ? 'gone' : list.expired && state === 'not verified' ? 'not checked' : state,
+      at: decision ? String(decision.at) : null,
+      comment: commentOf(decision),
+    };
   });
 }
 
-type Version = { study_version: { signature?: MemberSignature; nodes: { node: string }[] }; nodes: AtNode[] };
-
-// The digests come from the version and the workflow the page shows, never from what the registry
-// says they are, so an approval counts only for what the person reads.
+// What each node of the version decided about a workflow. Only a decision that checks against the list
+// of nodes counts, and only then are its date and comment shown. The digests come from the version and
+// the workflow the page shows, never from what the registry says they are, so an approval counts only
+// for what the person reads.
 // A workflow that has no digest, because it is not a document that can be signed, counts for nothing.
 export async function workflowCells(workflow: { workflow: unknown; nodes: AtNode[]; asked_at: string | null }, version: Version, list: Listed): Promise<{ digest: string | null; cells: Cell[] }> {
   const columns = version.study_version.nodes.map((n) => n.node);
   const own = await Promise.resolve().then(() => digest(workflow.workflow)).catch(() => null);
   if (own === null) return { digest: null, cells: columns.map((node) => ({ node, state: 'not verified', at: null, comment: null })) };
-  const studyDigest = await versionDigest(version.study_version);
-  return { digest: own, cells: await cellsFor({ kind: 'workflow', digest: own, studyDigest }, workflow.nodes, columns, list, workflow.asked_at !== null) };
+  const nodes = columns.map((node) => workflow.nodes.find((at) => at.node === node) ?? { node, state: 'pending' as const, decisions: [] });
+  const states = await standing({ kind: 'workflow', digest: own, studyDigest: await versionDigest(version.study_version), nodes }, { nodes: list.expired ? [] : list.nodes });
+  const cells = nodes.map((at, index): Cell => {
+    const blank = { node: at.node, at: null, comment: null };
+    if (!list.nodes.some((n) => n.node === at.node)) return { ...blank, state: 'gone' };
+    if (workflow.asked_at === null) return { ...blank, state: 'not sent' };
+    const { state } = states[index];
+    if (state === 'not verified') return { ...blank, state: list.expired ? 'not checked' : state };
+    const decision = last(at.decisions);
+    return { node: at.node, state, at: decision ? String(decision.at) : null, comment: commentOf(decision) };
+  });
+  return { digest: own, cells };
 }
 
-export async function versionCells(version: Version, list: Listed): Promise<Cell[]> {
-  const columns = version.study_version.nodes.map((n) => n.node);
-  return cellsFor({ kind: 'version', digest: await versionDigest(version.study_version) }, version.nodes, columns, list, true);
+// The workflows with the same name are versions of one. The newest that was not taken back stands
+// for them, and the others are under it.
+export type Named<T> = { name: string; main: T; others: T[]; versionOf: (item: T) => number };
+export const UNNAMED = 'A workflow without a name';
+export function byName<T extends { stored: Shared & { withdrawn: boolean } }>(items: T[]): Named<T>[] {
+  const versions = versionsByName(items.map((item) => item.stored));
+  const versionOf = (item: T) => versions.get(item.stored.digest) ?? 1;
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const name = item.stored.about?.name ?? UNNAMED;
+    groups.set(name, [...(groups.get(name) ?? []), item]);
+  }
+  return [...groups.entries()]
+    .map(([name, all]) => {
+      const newest = [...all].sort((a, b) => versionOf(b) - versionOf(a));
+      const main = newest.find((item) => !item.stored.withdrawn) ?? newest[0];
+      return { name, main, others: newest.filter((item) => item !== main), versionOf };
+    })
+    .sort((a, b) => Number(a.main.stored.withdrawn) - Number(b.main.stored.withdrawn) || Date.parse(b.main.stored.added_at) - Date.parse(a.main.stored.added_at));
 }
 
 export function cellText(cell: Cell): string {
   switch (cell.state) {
     case 'pending': return 'Waiting for approval';
-    case 'approved': return cell.at ? `Approved on ${longDay(cell.at)}` : 'Approved';
+    case 'approved': return cell.at ? `Approved on ${shortDay(cell.at)}` : 'Approved';
     case 'refused': return 'Refused';
     case 'withdrawn': return 'Approval taken back';
     case 'superseded': return 'Replaced by a newer version';
@@ -87,16 +119,18 @@ export type AccessRow = { node: string; dataset: string; title: string; state: s
 // For each dataset of the version, where the request for access stands. The node asks the data
 // access committee on behalf of the person when they accept the version; the editor only knows
 // what the node says.
-export function accessRows({ version, cells, list, acceptedAt, proposer, refusals = [] }: {
-  version: { version: number; study_version: { nodes: { node: string; datasets: string[] }[]; ends_at: string } };
-  cells: Cell[];
+export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt, refusals = [] }: {
+  version: { version: number; study_version: { nodes: { node: string; datasets: string[] }[] } };
+  // What each node decided about the version.
+  nodes: Cell[];
+  endsAt: string;
   list: { nodes: { node: string; datasets: { id: string; title: string }[] }[] };
   acceptedAt: string | null;
   proposer: boolean;
   refusals?: AccessRefusal[];
 }): AccessRow[] {
   return version.study_version.nodes.flatMap(({ node, datasets }) => {
-    const cell = cells.find((c) => c.node === node) ?? { node, state: 'pending' as const, at: null, comment: null };
+    const cell = nodes.find((c) => c.node === node) ?? { node, state: 'pending' as const, at: null, comment: null };
     const titles = list.nodes.find((n) => n.node === node)?.datasets ?? [];
     return datasets.map((dataset): AccessRow => {
       const row = { node, dataset, title: titles.find((d) => d.id === dataset)?.title ?? dataset, comment: null, note: null };
@@ -105,12 +139,12 @@ export function accessRows({ version, cells, list, acceptedAt, proposer, refusal
       if (refusal?.reason === 'access_revoked') return { ...row, state: 'Your access was taken back', tone: 'bad' };
       switch (cell.state) {
         case 'approved':
-          return { ...row, state: `Approved until ${longDay(version.study_version.ends_at)}`, tone: 'ok', note: proposer ? null : OWN_ACCESS(node) };
+          return { ...row, state: `Approved until ${shortDay(endsAt)}`, tone: 'ok', note: proposer ? null : OWN_ACCESS(node) };
         case 'refused':
           return { ...row, state: 'Refused', tone: 'bad', comment: cell.comment };
         case 'pending':
           return acceptedAt
-            ? { ...row, state: `Asked on ${longDay(acceptedAt)}`, tone: 'wait' }
+            ? { ...row, state: `Asked on ${shortDay(acceptedAt)}`, tone: 'wait' }
             : { ...row, state: `Not asked yet. ${node} asks when you sign version ${version.version}.`, tone: 'wait' };
         default:
           return { ...row, state: cellText(cell), tone: toneOf(cell.state) };
@@ -136,20 +170,24 @@ export function stepsInOrder(workflow: ApprovedWorkflow): Block[] {
   return done;
 }
 
-export type StepWords = { id: string; tool: string; digest: string; parameters: string[] };
+export type StepWords = { id: string; repo: string; tool: string; digest: string; parameters: string[] };
+
+// The same with the names and versions of the signed catalogue. A build that is not in it now has neither.
+// `held` says what the nodes would keep, by what the study lets out.
+export type ManagersRead = { steps: (StepWords & { name: string; version: string | null })[]; returns: string[]; held: string | null };
 
 // What the manager of each node reads before approving: each step, the build of its tool, the values
 // of its parameters, and what comes back.
-export function whatManagersSee(workflow: ApprovedWorkflow): { steps: StepWords[]; returns: string[] } {
+export function whatManagersSee(workflow: ApprovedWorkflow): { steps: StepWords[]; returns: { step: string; output: string }[] } {
   const steps = stepsInOrder(workflow).map((step) => {
-    const [tool, built = ''] = (step.data?.repo ?? '').split('@', 2);
+    const [repo, built = ''] = (step.data?.repo ?? '').split('@', 2);
     const parameters = Object.entries(step.data?.paramValues ?? {})
       .sort(([a], [b]) => order(a, b))
-      .map(([name, p]) => (p.value === '' ? `${name}, on` : `${name} = ${String(p.value)}`));
-    return { id: step.id, tool: tool.replace(/^biochef-plugins-/, ''), digest: built, parameters };
+      // A node uses only the values that are on.
+      .map(([name, p]) => (p.enabled !== true ? `${name}, off` : p.value === '' ? `${name}, on` : `${name} = ${String(p.value)}`));
+    return { id: step.id, repo, tool: repo.replace(/^biochef-plugins-/, ''), digest: built, parameters };
   });
-  const toolOf = new Map(steps.map((s) => [s.id, s.tool]));
   const outputs = new Set(workflow.nodes.filter((n) => n.type === 'outputWorkflowNode').map((n) => n.id));
-  const returns = workflow.edges.filter((e) => outputs.has(e.target)).map((e) => `${e.sourceHandle ?? 'out'} of ${toolOf.get(e.source) ?? e.source}`);
+  const returns = workflow.edges.filter((e) => outputs.has(e.target)).map((e) => ({ step: e.source, output: e.sourceHandle ?? 'out' }));
   return { steps, returns };
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { fromFile, toFile } from './file';
-import { ONE_RESULT, resultsOf, setResult, settleResults } from './results';
+import { heldText, ONE_RESULT, resultsOf, setResult, settleResults } from './results';
 import type { Canvas, CanvasEdge, Rules, ToolNode } from './types';
 
 const tools: Record<string, string[]> = { view: ['out'], split: ['first', 'second'], count: ['out'] };
@@ -74,6 +74,31 @@ const returned = (file: Raw) => {
   const outputs = new Set(file.nodes.filter((node) => node.type === 'outputWorkflowNode').map((node) => node.id));
   return file.edges.filter((item) => outputs.has(item.target)).map((item) => `${item.source} ${item.sourceHandle}`).sort();
 };
+
+describe('what the nodes of a study would keep', () => {
+  const types: Record<string, string[][]> = { align: [['SAM', 'TEXT']], count: [['TEXT']], report: [['TEXT'], ['HTML']], silent: [[]] };
+  const named: Pick<Rules, 'toolOf'> = { toolOf: (name) => ({ io: { outputs: types[name].map((list, index) => ({ name: `o${index}`, types: list })) } }) };
+  const lets = ['TEXT', 'NUM'];
+
+  it('is nothing when every type of every result may leave, whatever the case', () => {
+    expect(heldText({ nodes: [step('a', 'count')], edges: [] }, lets, named)).toBeNull();
+    expect(heldText({ nodes: [step('a', 'count')], edges: [] }, ['text'], named)).toBeNull();
+    // Only what comes back counts, and not what one step gives to the next.
+    expect(heldText({ nodes: [step('a', 'align'), step('b', 'count')], edges: [edge('a', 'o0', 'b')] }, lets, named)).toBeNull();
+  });
+
+  it('is a result that can be one type that may not leave, even when it can be another that may', () => {
+    expect(heldText({ nodes: [step('a', 'align')], edges: [] }, lets, named)).toBe('align can give SAM, and this study only lets TEXT and NUM leave. Its nodes would send nothing back.');
+  });
+
+  it('is only a part when the rest may leave', () => {
+    expect(heldText({ nodes: [step('a', 'report')], edges: [] }, lets, named)).toBe('report can give HTML, and this study only lets TEXT and NUM leave. Its nodes would keep that part.');
+  });
+
+  it('is a result whose recipe says no type', () => {
+    expect(heldText({ nodes: [step('a', 'silent')], edges: [] }, lets, named)).toBe('silent does not say what it gives, and this study only lets TEXT and NUM leave. Its nodes would send nothing back.');
+  });
+});
 
 describe('the examples', () => {
   it.each(EXAMPLES)('%s comes back with the same Output blocks', (name) => {

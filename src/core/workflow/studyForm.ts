@@ -123,8 +123,14 @@ export function oneWorkflow(canvas: WorkflowFile, members: string[]): WorkflowFi
 
 // The drawing the members open in the builder: what an export without the data writes. No data
 // and no name of a file go, because a name can say whose data it is, and every member reads it.
+// A value that is off does not go either: the nodes do not see it, and nobody would know it is there.
 export function drawingOf(canvas: WorkflowFile, rules: Pick<Rules, 'toolOf'>): unknown {
-  return JSON.parse(toFile(canvas, { withData: false, rules }));
+  const nodes = canvas.nodes.map((node): CanvasNode => {
+    if (node.type !== 'workflowNode') return node;
+    const on = Object.entries(node.data.paramValues ?? {}).filter(([, value]) => value.enabled);
+    return { ...node, data: { ...node.data, paramValues: Object.fromEntries(on) } };
+  });
+  return JSON.parse(toFile({ ...canvas, nodes }, { withData: false, rules }));
 }
 
 // The drawing saved with a workflow counts only when its own form gives the same digest.

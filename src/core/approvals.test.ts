@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accessRows, cellText, NOT_CHECKED, OWN_ACCESS, stepsInOrder, versionCells, whatManagersSee, workflowCells } from './approvals';
+import { accessRows, byName, cellText, NOT_CHECKED, OWN_ACCESS, stepsInOrder, UNNAMED, whatManagersSee, workflowCells } from './approvals';
 import type { ApprovedWorkflow, Cell } from './approvals';
 import type { AtNode, Decision } from './decisions';
 import { base64url, canonical, digest, versionDigest } from './signed';
@@ -30,11 +30,10 @@ async function setup() {
   const own = await digest(V.workflow);
   const onWorkflow = (node: string, change: Record<string, unknown> = {}) =>
     keys.sign(node, { ...V.decisions[1].decision, node, subject_hash: own, study_digest: studyDigest, ...change });
-  const onVersion = (node: string, change: Record<string, unknown> = {}) => keys.sign(node, { node, subject_hash: studyDigest, ...change });
   const list = { nodes: keys.list.list.nodes, expired: false };
   const cells = (nodes: AtNode[], asked: string | null = '2026-12-24T10:00:00Z', workflow: unknown = V.workflow, of = stored([])) =>
     workflowCells({ workflow, nodes, asked_at: asked }, of, list);
-  return { keys, list, own, studyDigest, onWorkflow, onVersion, cells };
+  return { keys, list, own, studyDigest, onWorkflow, cells };
 }
 
 describe('what each node decided about a workflow', () => {
@@ -43,7 +42,7 @@ describe('what each node decided about a workflow', () => {
     const yes = await onWorkflow('node-a', { at: '2027-01-03T09:00:00Z', comment: 'Fine by us' });
     const no = await onWorkflow('node-b', { action: 'refuse', comment: 'Only for cancer research' });
     const { cells: decided } = await cells([at('node-a', 'approved', [yes]), at('node-b', 'refused', [no])]);
-    expect(decided.map(cellText)).toEqual(['Approved on 3 January 2027', 'Refused']);
+    expect(decided.map(cellText)).toEqual(['Approved on 3 Jan 2027', 'Refused']);
     expect(decided.map((c) => c.comment)).toEqual(['Fine by us', 'Only for cancer research']);
 
     const back = await onWorkflow('node-a', { action: 'withdraw', at: '2027-01-04T09:00:00Z' });
@@ -93,7 +92,8 @@ describe('what each node decided about a workflow', () => {
     const { keys, own, onWorkflow } = await setup();
     const yes = await onWorkflow('node-a');
     const { cells } = await workflowCells({ workflow: V.workflow, nodes: [at('node-a', 'approved', [yes])], asked_at: 'x' }, stored([]), { nodes: keys.list.list.nodes, expired: true });
-    expect(cells.map(cellText)).toEqual([NOT_CHECKED, NOT_CHECKED]);
+    // The one that has not decided has nothing to check.
+    expect(cells.map(cellText)).toEqual([NOT_CHECKED, 'Waiting for approval']);
     expect(own).toBe(V.workflow_digest);
   });
 
@@ -111,13 +111,13 @@ describe('what each node decided about a workflow', () => {
 describe('access to data', () => {
   const list = { nodes: [{ node: 'node-a', datasets: [{ id: 'node-a-reads', title: 'Synthetic reads of node A' }] }, { node: 'node-b', datasets: [] }] };
   const cell = (node: string, state: Cell['state'], comment: string | null = null): Cell => ({ node, state, at: null, comment });
-  const rows = (cells: Cell[], change: Partial<Parameters<typeof accessRows>[0]> = {}) =>
-    accessRows({ version: { version: 1, study_version: twoNodes }, cells, list, acceptedAt: '2027-01-03T10:00:00Z', proposer: true, ...change });
+  const rows = (nodes: Cell[], change: Partial<Parameters<typeof accessRows>[0]> = {}) =>
+    accessRows({ version: { version: 1, study_version: twoNodes }, nodes, endsAt: '2027-06-30T23:59:59Z', list, acceptedAt: '2027-01-03T10:00:00Z', proposer: true, ...change });
 
   it('says asked on the day the person accepted, approved until the end, and refused with the comment', () => {
     expect(rows([cell('node-a', 'pending'), cell('node-b', 'approved')]).map((r) => [r.title, r.state, r.note])).toEqual([
-      ['Synthetic reads of node A', 'Asked on 3 January 2027', null],
-      ['node-b-exomes', 'Approved until 30 June 2027', null],
+      ['Synthetic reads of node A', 'Asked on 3 Jan 2027', null],
+      ['node-b-exomes', 'Approved until 30 Jun 2027', null],
     ]);
     const refused = rows([cell('node-a', 'refused', 'Only for cancer research'), cell('node-b', 'pending')], { acceptedAt: null });
     expect(refused.map((r) => [r.state, r.comment])).toEqual([
@@ -133,17 +133,37 @@ describe('access to data', () => {
 
   it('tells whoever did not create the study that their own access may still be waiting', () => {
     const [row] = rows([cell('node-a', 'approved')], { proposer: false });
-    expect(row.state).toBe('Approved until 30 June 2027');
+    expect(row.state).toBe('Approved until 30 Jun 2027');
     expect(row.note).toBe(OWN_ACCESS('node-a'));
     expect(rows([cell('node-a', 'not checked')])[0].state).toBe(NOT_CHECKED);
   });
 
-  it('reads the decision on the version with its own digest', async () => {
-    const { onVersion, list: shown } = await setup();
-    const yes = await onVersion('node-a');
-    const lying = stored([at('node-a', 'approved', [yes]), at('node-b', 'pending')]);
-    lying.digest = V.workflow_digest;
-    expect((await versionCells(lying, shown)).map((c) => c.state)).toEqual(['approved', 'pending']);
+  it('ends when the study ends, also when it was ended before its date', () => {
+    expect(rows([cell('node-a', 'approved')], { endsAt: '2027-02-01T00:00:00Z' })[0].state).toBe('Approved until 1 Feb 2027');
+  });
+});
+
+describe('the workflows with the same name', () => {
+  const item = (digest: string, day: number, name: string | null = 'Counts', withdrawn = false) => ({ stored: { digest, about: name === null ? null : { name }, added_at: `2026-12-0${day}T10:00:00Z`, withdrawn } });
+
+  it('are versions of one, with the newest in front, and the newest names first', () => {
+    const [counts, reads] = byName([item('a', 1), item('b', 3), item('c', 2, 'Reads'), item('d', 2)]);
+    expect([counts.name, reads.name]).toEqual(['Counts', 'Reads']);
+    expect(counts.main.stored.digest).toBe('b');
+    expect(counts.others.map((o) => [o.stored.digest, counts.versionOf(o)])).toEqual([['d', 2], ['a', 1]]);
+    expect(counts.versionOf(counts.main)).toBe(3);
+  });
+
+  it('keep their numbers when one is taken back, and the newest that was not stands for them', () => {
+    const [counts] = byName([item('a', 1), item('b', 2), item('c', 3, 'Counts', true)]);
+    expect([counts.main.stored.digest, counts.versionOf(counts.main)]).toEqual(['b', 2]);
+    expect(counts.others.map((o) => [o.stored.digest, counts.versionOf(o)])).toEqual([['c', 3], ['a', 1]]);
+  });
+
+  it('go to the end when all were taken back, and have a name of their own without one', () => {
+    const named = byName([item('a', 5, 'Gone', true), item('b', 1), item('c', 2, null)]);
+    expect(named.map((n) => n.name)).toEqual([UNNAMED, 'Counts', 'Gone']);
+    expect(named[2].main.stored.digest).toBe('a');
   });
 });
 
@@ -162,9 +182,9 @@ describe('what the managers read', () => {
     expect(steps.map((s) => s.tool)).toEqual(['bcftools.view', 'bcftools.query']);
     expect(steps[0].digest).toMatch(/^sha256:b{64}$/);
     expect(steps[1].parameters).toContain('format = %CHROM\\t%POS\\t%AF\\n');
-    expect(returns.length).toBeGreaterThan(0);
-    expect(returns.every((r) => r.includes(' of bcftools.'))).toBe(true);
-    const flag = whatManagersSee({ nodes: [{ id: 's', type: 'workflowNode', data: { repo: 'biochef-plugins-x@sha256:1', paramValues: { quiet: { enabled: true, value: '' } } } }], edges: [] });
-    expect(flag.steps[0].parameters).toEqual(['quiet, on']);
+    expect(returns).toEqual([{ step: 'bcftools.query-1766432150000', output: 'out' }]);
+    const flag = whatManagersSee({ nodes: [{ id: 's', type: 'workflowNode', data: { repo: 'biochef-plugins-x@sha256:1', paramValues: { quiet: { enabled: true, value: '' }, regions: { enabled: false, value: 'chr22' }, threads: { value: 2 } } } }], edges: [] });
+    // A value that is not on is not used, whatever it is.
+    expect(flag.steps[0].parameters).toEqual(['quiet, on', 'regions, off', 'threads, off']);
   });
 });

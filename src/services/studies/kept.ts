@@ -1,3 +1,4 @@
+import { emptyForm } from '../../core/studyDraft';
 import type { StudyForm, StudyPlan } from '../../core/studyDraft';
 import { session } from '../login/login';
 import type { Acceptance, StudyDraft, StudyVersion } from './index';
@@ -44,7 +45,11 @@ const whose = (key: (who: string) => string) => {
 };
 
 export const keptStudy = {
-  read: () => read<KeptStudy>(whose(formKey)),
+  read: (): KeptStudy | null => {
+    const kept = read<Partial<KeptStudy>>(whose(formKey));
+    // An earlier page may have kept fewer fields than the form has now.
+    return kept && { step: 0, signed: null, ...kept, form: { ...emptyForm(), ...kept.form } };
+  },
   write: (value: KeptStudy) => write(whose(formKey), value),
   clear: () => {
     const key = whose(formKey);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceptedText, names, shortDay, studyNews } from './studyNews';
+import { acceptedText, shortDay, studyNews } from './studyNews';
 import type { StudyFacts } from './studyNews';
 
 const NOW = new Date('2027-01-10T12:00:00Z');
@@ -34,13 +34,35 @@ describe('studyNews', () => {
     const news = studyNews(facts({ nodes: [{ node: 'node-a', state: 'not verified' }], workflows: 2 }), NOW);
     expect(news.tone).toBe('problem');
     expect(acceptedText([{ node: 'node-a', state: 'approved' }, { node: 'node-b', state: 'not verified' }])).toBe('accepted by 1 of 2 nodes');
-    expect(acceptedText([{ node: 'node-a', state: 'approved' }])).toBe('accepted by all 1 node');
   });
 
-  it('writes names and days the way the screens do', () => {
-    expect(names(['A'])).toBe('A');
-    expect(names(['A', 'B'])).toBe('A and B');
-    expect(names(['A', 'B', 'C'])).toBe('A, B and C');
+  it('says in plain words how many nodes accepted it', () => {
+    expect(acceptedText([{ node: 'node-a', state: 'approved' }])).toBe('accepted by its node');
+    expect(acceptedText([{ node: 'node-a', state: 'pending' }])).toBe('not accepted yet');
+    expect(studyNews(facts({ workflows: 1 }), NOW).text).toBe('Accepted by its node');
+    const yes = (...names: string[]) => acceptedText(names.map((node) => ({ node, state: 'approved' as const })));
+    expect([yes('node-a', 'node-b'), yes('node-a', 'node-b', 'node-c')]).toEqual(['accepted by both nodes', 'accepted by all 3 nodes']);
+  });
+
+  it('says what the nodes decided about a workflow, a problem before one that waits', () => {
+    const workflow = (name: string, ...states: StudyFacts['nodes'][number]['state'][]) => ({ name, nodes: states.map((state, i) => ({ node: `node-${'abc'[i]}`, state })) });
+    const said = (...asked: ReturnType<typeof workflow>[]) => studyNews(facts({ workflows: 4, asked }), NOW);
+    const waiting = workflow('Counts', 'approved', 'pending');
+    expect(said(waiting, workflow('Reads', 'approved', 'approved'))).toEqual({ text: 'Waiting for node-b to approve “Counts”', tone: 'waiting' });
+    expect(said(waiting, workflow('Reads', 'pending', 'pending')).text).toBe('Waiting for the nodes to approve 2 workflows');
+    expect(said(waiting, workflow('Reads', 'not verified', 'not verified'))).toEqual({ text: 'What node-a and node-b decided about “Reads” is not verified', tone: 'problem' });
+    expect(said(waiting, workflow('Reads', 'not verified', 'withdrawn'))).toEqual({ text: 'node-b took back its approval of “Reads”', tone: 'problem' });
+    expect(said(waiting, workflow('Reads', 'withdrawn', 'withdrawn')).text).toBe('node-a and node-b took back their approval of “Reads”');
+    expect(said(waiting, workflow('Reads', 'withdrawn'), workflow('Variants', 'refused', 'refused'))).toEqual({ text: 'node-a and node-b refused “Variants”', tone: 'problem' });
+    expect(said(workflow('Reads', 'approved'), workflow('Not asked'))).toEqual({ text: 'Accepted by its node', tone: 'good' });
+  });
+
+  it('says nothing of the workflows while a node has not accepted the version', () => {
+    const asked = [{ name: 'Counts', nodes: [{ node: 'node-a', state: 'pending' as const }] }];
+    expect(studyNews(facts({ nodes: [{ node: 'node-a', state: 'pending' }], workflows: 1, asked }), NOW).text).toBe('Waiting for node-a');
+  });
+
+  it('writes days the way the screens do', () => {
     expect(shortDay('2027-06-30T23:59:59Z')).toBe('30 Jun 2027');
   });
 });

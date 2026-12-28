@@ -2,8 +2,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../../services/http';
+import { ApiError, NeedsLogin } from '../../services/http';
 import { at, nodeKeys, realList, summary, V, version, view } from './fixtures';
+import { settle } from './settle';
 import StudiesPage from './StudiesPage';
 import StudyPage from './StudyPage';
 import { EVERY_MS } from './useLive';
@@ -12,11 +13,14 @@ const svc = vi.hoisted(() => ({
   list: [] as unknown[] | Error,
   views: new Map<string, unknown>(),
   nodes: null as unknown,
+  reads: 0,
+  logins: 0,
 }));
 
 vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
   session: () => ({ person: { issuer: 'https://login.test/', sub: 'b@example.org' } }),
+  startLogin: async () => void svc.logins++,
 }));
 vi.mock('../../services/siteList', async (original) => ({
   ...(await original<typeof import('../../services/siteList')>()),
@@ -25,10 +29,15 @@ vi.mock('../../services/siteList', async (original) => ({
 vi.mock('../../services/studies', () => ({
   studies: {
     list: async () => {
+      svc.reads++;
       if (svc.list instanceof Error) throw svc.list;
       return svc.list;
     },
-    view: async (id: string) => svc.views.get(id),
+    view: async (id: string) => {
+      const found = svc.views.get(id);
+      if (found instanceof Error) throw found;
+      return found;
+    },
     draft: async () => ({ study_id: V.study_id, draft: V.draft }),
     joinRequests: async () => [],
     invitations: async () => [],
@@ -53,10 +62,6 @@ async function open(path: string) {
   );
   await settle();
 }
-// The page of a study checks signatures and digests with Web Crypto, which answers on its own time.
-const settle = () => act(async () => {
-  for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 1));
-});
 const NOT_ANSWERING = new ApiError('The studies registry is not answering.');
 
 beforeEach(() => {
@@ -114,6 +119,33 @@ describe('the list of studies', () => {
     expect(screen.getByRole('link', { name: /Rare variants/ })).toBeTruthy();
   });
 
+  it('shows the row of a study that could not be read, and the others as they are', async () => {
+    svc.list = [summary(), summary({ study_id: 'sha256:2', name: 'QC across sites' })];
+    svc.views.set('sha256:2', new ApiError('The studies registry answered 500.', 500));
+    await open('/studies');
+    expect(screen.getByRole('link', { name: /QC across sites/ }).textContent).toContain('This study could not be read now.');
+    expect(screen.getByRole('link', { name: /Rare variants/ }).textContent).toContain('Ready for a workflow');
+  });
+
+  it('does not start again while it still reads, so a slow registry gets to answer', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    let answer = (_view: unknown) => {};
+    const slow = new Promise((resolve) => (answer = resolve));
+    svc.views.set(V.study_id, slow);
+    svc.reads = 0;
+    await open('/studies');
+    act(() => void vi.advanceTimersByTime(EVERY_MS * 3));
+    await settle();
+    expect(svc.reads).toBe(1);
+    svc.list = [];
+    answer(view([version([at('node-a', 'approved', [V.decisions[0]])])]));
+    await settle();
+    expect(screen.getByRole('link', { name: /Rare variants/ })).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(EVERY_MS));
+    await settle();
+    expect(screen.queryByRole('link', { name: /Rare variants/ })).toBeNull();
+  });
+
   it('reads again every 30 seconds and when the tab comes back, and keeps what it had when that fails', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     vi.setSystemTime(new Date('2027-01-10T10:42:00'));
@@ -131,6 +163,32 @@ describe('the list of studies', () => {
     expect(screen.getByText('Not updated since 10:42')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
+
+  it('when the session ends, stops asking and has the button that signs in, with what it had still there', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    await open('/studies');
+    svc.list = new NeedsLogin();
+    svc.logins = 0;
+    act(() => void vi.advanceTimersByTime(EVERY_MS));
+    await settle();
+    expect(screen.getByRole('link', { name: /Rare variants/ })).toBeTruthy();
+    expect(screen.getByText('Sign in again to keep this page up to date.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    svc.reads = 0;
+    act(() => void vi.advanceTimersByTime(EVERY_MS * 3));
+    await settle();
+    expect(svc.reads).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+    expect(svc.logins).toBe(1);
+  });
+
+  it('has the same button when nothing was read yet', async () => {
+    svc.list = new NeedsLogin();
+    svc.logins = 0;
+    await open('/studies');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+    expect(svc.logins).toBe(1);
+  });
 });
 
 describe('the page of a study', () => {
@@ -141,13 +199,17 @@ describe('the page of a study', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Rare variants' })).toBeTruthy();
     expect(screen.getByText('Researcher A')).toBeTruthy();
     expect(screen.getByText('1 Dec 2026 to 30 Jun 2027')).toBeTruthy();
-    expect(screen.getByText('1, accepted by all 1 node')).toBeTruthy();
+    expect(screen.getByText('1, accepted by its node')).toBeTruthy();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Status', 'Versions and members', 'Results']);
     expect(screen.queryByText('History')).toBeNull();
   });
 
   it('shows what each node decided, and a decision that does not check in red', async () => {
+    // Once every node has approved, it is only with the version.
     await open(page);
+    expect(screen.queryByText('Approved on 23 Dec 2026')).toBeNull();
+    cleanup();
+    await open(`${page}/members`);
     expect(screen.getByText('Approved on 23 Dec 2026')).toBeTruthy();
     const { list, sign } = await nodeKeys(['node-a']);
     svc.nodes = list;
@@ -157,8 +219,21 @@ describe('the page of a study', () => {
     await open(page);
     const bad = screen.getAllByText("Not verified. node-a's signature does not match the list of nodes.");
     expect(bad.some((el) => el.className.includes('text-bad'))).toBe(true);
-    expect(screen.queryByText(/Approved|accepted by all/)).toBeNull();
-    expect(screen.getByText('1, accepted by 0 of 1 node')).toBeTruthy();
+    expect(screen.queryByText(/Approved|accepted by/)).toBeNull();
+    expect(screen.queryByText(/Only for cancer research/)).toBeNull();
+    expect(screen.getByText('1, not accepted yet')).toBeTruthy();
+  });
+
+  it('asks a member to sign the version, and does not once the study has ended', async () => {
+    const missing = () => view([version([at('node-a', 'pending')], { acceptances: [{ ...V.acceptance, member: 'm-01' }] as never })]);
+    svc.views.set(V.study_id, missing());
+    await open(page);
+    expect(screen.getByRole('region', { name: 'Sign version 1 of Rare variants' })).toBeTruthy();
+    cleanup();
+    vi.setSystemTime(new Date('2027-07-01T00:00:00Z'));
+    await open(page);
+    expect(screen.getByText('Ended on 30 June 2027')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /Sign version 1/ })).toBeNull();
   });
 
   it('shows a node that left the list of nodes by its name', async () => {
@@ -173,7 +248,7 @@ describe('the page of a study', () => {
     expect(screen.getByText('Researcher B')).toBeTruthy();
     expect(screen.getByText('Created it, runs workflows')).toBeTruthy();
     expect(screen.getAllByText('Signed version 1')).toHaveLength(2);
-    expect(screen.getByText('Only counts and summaries, each from at least 10 people, can leave a node, as TEXT, NUM, LIST and JSON, up to 10 MB. Single records never leave.')).toBeTruthy();
+    expect(screen.getByText('Only counts and summaries may leave a node, each from at least 10 people, as TEXT, NUM, LIST and JSON, up to 10 MB. Single records may not.')).toBeTruthy();
     expect(screen.getByText('30 June 2027')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
     await settle();
@@ -206,23 +281,22 @@ describe('a study without version 1, for whoever created it', () => {
     svc.views.set(V.study_id, view([], { role: 'proposer' }));
   });
 
-  it('says what is left, from what this browser kept when it was signed', async () => {
+  it('has the people not invited yet, and version 1 with the end this browser kept', async () => {
     const rules = { aggregates_only: true, min_count: 10, types: ['TEXT', 'NUM', 'LIST', 'JSON'], max_bytes: 10485760 };
     localStorage.setItem(`biochef.study-plan.https://login.test/#b@example.org.${V.study_id}`, JSON.stringify({ ends_at: '2027-06-30T23:59:59Z', output_rules: rules, emails: ['c@lab.example'] }));
     await open(`/studies/${encodeURIComponent(V.study_id)}`);
-    const left = screen.getByRole('heading', { name: 'What is left' }).parentElement!;
     // The people not invited yet wait in People, with the button that sends them.
     const people = screen.getByRole('heading', { name: 'People' }).parentElement!;
     expect(people.textContent).toContain('c@lab.exampleNot invited yet');
     expect(screen.getByRole('button', { name: 'Send the invitation' })).toBeTruthy();
-    expect(left.textContent).toContain('It ends at the end of 30 June 2027, in UTC.');
+    expect(screen.getByText('It runs until the end of 30 June 2027, in UTC.')).toBeTruthy();
     // Before version 1 there is no end yet, only the start the draft says.
     expect(screen.getByText('From 1 Dec 2026')).toBeTruthy();
   });
 
   it('starts a new draft with the same values, and the signed one stays as it is', async () => {
     await open(`/studies/${encodeURIComponent(V.study_id)}`);
-    expect(screen.getByText(/This browser does not have the end and what may leave/)).toBeTruthy();
+    expect(screen.getByText(/so it cannot change\. Start a new study with the same values/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Start over from this one' }));
     await settle();
     expect(screen.getByTestId('where').textContent).toBe('/studies/new');
@@ -232,10 +306,23 @@ describe('a study without version 1, for whoever created it', () => {
     expect(kept.form.data).toEqual({ 'node-a': ['node-a-reads'] });
   });
 
+  it('says each node decides now only while one has not decided', async () => {
+    const both = [{ ...V.acceptance, member: 'm-01' }, V.acceptance] as never;
+    svc.list = [summary()];
+    svc.views.set(V.study_id, view([version([at('node-a', 'pending')], { acceptances: both })]));
+    await open(`/studies/${encodeURIComponent(V.study_id)}`);
+    expect(screen.getByText(/The node decides now\./)).toBeTruthy();
+    cleanup();
+    svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])], { acceptances: both })]));
+    await open(`/studies/${encodeURIComponent(V.study_id)}/members`);
+    expect(screen.getByText('2 of 2 signed')).toBeTruthy();
+    expect(screen.queryByText(/decides now/)).toBeNull();
+  });
+
   it('is not shown to a member, nor once there is a version', async () => {
     svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])])], { role: 'proposer' }));
     svc.list = [summary({ role: 'proposer' })];
     await open(`/studies/${encodeURIComponent(V.study_id)}`);
-    expect(screen.queryByRole('heading', { name: 'What is left' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start over from this one' })).toBeNull();
   });
 });

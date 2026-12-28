@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keyCode, tokenClaims } from '../../core/signed';
-import { NotFound } from '../../services/http';
+import { NeedsLogin, NotFound } from '../../services/http';
 import { openedInvitation } from '../../services/studies/opened';
-import { realList, summary, V } from './fixtures';
+import { realList, summary, V, view } from './fixtures';
+import { settle } from './settle';
 import StudiesPage from './StudiesPage';
 import StudyPage from './StudyPage';
 
@@ -13,7 +14,7 @@ const svc = vi.hoisted(() => ({
   narrow: false,
   list: [] as unknown[],
   views: new Map<string, unknown>(),
-  mine: [] as unknown[],
+  mine: [] as unknown[] | Error,
   requests: [] as unknown[],
   invitations: [] as unknown[],
   calls: [] as string[],
@@ -28,6 +29,7 @@ vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
   session: () => ({ person: { issuer: V.issuer, sub: 'b@example.org' }, idToken: 'x', expiresAt: Date.now() + 3600_000 }),
   loginTrust: async () => ({ issuer: V.issuer, audience: V.client_id, keys: V.jwks.keys }),
+  tokenForAction: async () => 'x',
 }));
 vi.mock('../../services/siteList', async (original) => ({ ...(await original<typeof import('../../services/siteList')>()), readSiteList: async () => realList() }));
 vi.mock('../../services/keys', () => ({
@@ -37,6 +39,7 @@ vi.mock('../../services/keys', () => ({
   createKeys: async () => ({ copy: null }),
   bindKeys: async () => undefined,
   finishBinding: async () => null,
+  tieAgain: async () => false,
   sign: async (doc: object) => ({ ...doc, signature: { alg: 'ES256', sig: 'c2ln' } }),
 }));
 vi.mock('../../services/studies', () => ({
@@ -44,7 +47,10 @@ vi.mock('../../services/studies', () => ({
     list: async () => svc.list,
     view: async (id: string) => svc.views.get(id),
     draft: async () => ({ study_id: V.study_id, draft: V.draft }),
-    myInvitations: async () => svc.mine,
+    myInvitations: async () => {
+      if (svc.mine instanceof Error) throw svc.mine;
+      return svc.mine;
+    },
     joinRequests: async () => svc.requests,
     invitations: async () => svc.invitations,
     openInvitation: async () => {
@@ -70,11 +76,6 @@ vi.mock('../../services/studies', () => ({
   },
 }));
 
-const settle = () =>
-  act(async () => {
-    for (let i = 0; i < 12; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-
 async function open(path: string) {
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -85,12 +86,10 @@ async function open(path: string) {
     </MemoryRouter>,
   );
   await settle();
-  // Checking a signature of LS Login takes a moment the first time.
-  await waitFor(() => expect(screen.queryByText(/Opening the invitation|Loading the people|Loading the stud/)).toBeNull(), { timeout: 5000 });
-  await settle();
 }
 
-const BOUND = { signingKey: V.join_request.signing_key, resultKey: V.join_request.result_key, bindingToken: 'a.b.c' };
+const NONCE = String(tokenClaims(V.join_request.binding_token).nonce);
+const BOUND = { signingKey: V.join_request.signing_key, resultKey: V.join_request.result_key, bindingToken: 'a.b.c', nonce: NONCE, code: keyCode(NONCE) };
 const request = (join_request: object = V.join_request, change: object = {}) => ({ digest: V.join_request_digest, role: 'runs_jobs', accepted: false, left_at: null, join_request, ...change });
 
 beforeEach(() => {
@@ -146,6 +145,20 @@ describe('an invitation opened from its link', () => {
     expect(openedInvitation.read()).toBeNull();
   });
 
+  it('shows the role that is signed', async () => {
+    svc.opened = { ...(svc.opened as object), role: 'receives_results' };
+    await open('/studies');
+    expect(screen.getByText('Your role: Gets results. You get the results of what others run, and run nothing.')).toBeTruthy();
+  });
+
+  it('has the button that signs in when the session ended', async () => {
+    svc.opened = new NeedsLogin();
+    await open('/studies');
+    expect(screen.getByRole('alert').textContent).toBe('The invitation did not open. Your session ended. Sign in again to go on.');
+    expect(screen.getByRole('button', { name: 'Sign in again' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it('asks before declining', async () => {
     await open('/studies');
     fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
@@ -184,13 +197,39 @@ describe('after accepting', () => {
   it('shows that the confirmation is missing, the key code and Withdraw', async () => {
     svc.list = [summary({ role: 'pending', latest_version: null })];
     svc.requests = [request()];
+    svc.keys = BOUND;
     await open('/studies');
     const card = screen.getByRole('region', { name: 'You accepted Rare variants' });
     expect(card.textContent).toContain('Waiting for Researcher A to confirm it is you.');
-    expect(card.textContent).toContain(keyCode(String(tokenClaims(V.join_request.binding_token).nonce)));
+    expect(card.textContent).toContain(BOUND.code);
     fireEvent.click(within(card).getByRole('button', { name: 'Withdraw' }));
     await settle();
+    expect(svc.calls).toEqual([]);
+    const ask = screen.getByRole('dialog');
+    expect(ask.textContent).toContain('To come back you need a new invitation.');
+    fireEvent.click(within(ask).getByRole('button', { name: 'Withdraw' }));
+    await settle();
     expect(svc.calls).toEqual(['withdraw']);
+  });
+
+  it('never shows a key code that is not of the keys in this browser, because a registry that swapped them would show its own', async () => {
+    svc.list = [summary({ role: 'pending', latest_version: null })];
+    svc.requests = [request()];
+    svc.keys = { ...BOUND, nonce: 'other-keys', code: 'othe rkey sher eabc' };
+    await open('/studies');
+    const card = screen.getByRole('region', { name: 'You accepted Rare variants' });
+    expect(card.textContent).not.toContain(keyCode(NONCE));
+    expect(card.textContent).not.toContain('othe rkey');
+    expect(card.textContent).toContain('If you accepted here, tell Researcher A not to confirm it.');
+  });
+
+  it('shows the studies when the invitations cannot be read', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    svc.mine = new Error('The studies registry answered 500.');
+    svc.list = [summary({ latest_version: null })];
+    svc.views.set(V.study_id, view([]));
+    await open('/studies');
+    expect(screen.getByRole('link', { name: /Rare variants/ }).textContent).toContain('Waiting for Researcher A to sign version 1');
   });
 
   it('says there is an invitation in the email, without a way to accept it here', async () => {
