@@ -23,7 +23,7 @@ import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
 import { ExportDialog } from './ExportDialog';
-import { SHARE, sharedCanvas } from './share';
+import { SHARE, sharedCanvas } from '../../services/share';
 import { ShareDialog } from './ShareDialog';
 import { takeForBuilder, waitsForBuilder } from '../../services/forBuilder';
 import { takeReturn } from '../../services/login/login';
@@ -308,6 +308,18 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
         onToolAdded();
       });
   }, [toolToAdd, opened, tools, addTool, onToolAdded, nodes, edges, names, workflow]);
+  // Back from the page that runs it, where the person chose this browser, the workflow runs here once.
+  const ranHere = useRef(false);
+  useEffect(() => {
+    const members = (location.state as { runHere?: unknown } | null)?.runHere;
+    if (!opened || ranHere.current || !Array.isArray(members)) return;
+    ranHere.current = true;
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+    const here = members.filter((id): id is string => typeof id === 'string' && nodes.some((node) => node.id === id));
+    if (here.length === 0) return;
+    bringIntoView(here);
+    run(here);
+  }, [opened, location, navigate, nodes, bringIntoView, run]);
   // Once its blocks are on the canvas, the try runs.
   useEffect(() => {
     if (!trying || !trying.members.every((id) => nodes.some((node) => node.id === id))) return;

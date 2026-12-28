@@ -16,6 +16,7 @@ const AccountPage = lazy(() => import('../features/account/AccountPage'));
 const StudiesPage = lazy(() => import('../features/studies/StudiesPage'));
 const StudyPage = lazy(() => import('../features/studies/StudyPage'));
 const NewStudyPage = lazy(() => import('../features/studies/NewStudyPage'));
+const RunPage = lazy(() => import('../features/studies/RunPage'));
 const INVITED = {
   title: 'Someone invites you to a study on BioChef',
   why: 'The invitation says what the study is for, who proposes it and which data it uses. Sign in with LS Login to read it, and then accept or decline.',
@@ -76,6 +77,8 @@ export function AppRoutes() {
           <Route path="/studies" element={<Screen name="Studies"><RequiresAccount {...(openedInvitation.read() ? INVITED : {})}><StudiesPage /></RequiresAccount></Screen>} />
           <Route path="/invite/:id/:secret" element={<InviteLink />} />
           <Route path="/studies/new" element={<Screen name="New study"><RequiresAccount><NewStudyPage /></RequiresAccount></Screen>} />
+          <Route path="/build/run" element={<Screen name="Run"><RunPage /></Screen>} />
+          <Route path="/studies/:id/run/:digest" element={<Screen name="Run"><RequiresAccount><RunPage /></RequiresAccount></Screen>} />
           <Route path="/studies/:id/*" element={<Screen name="Study"><RequiresAccount><StudyPage /></RequiresAccount></Screen>} />
         </>
       )}

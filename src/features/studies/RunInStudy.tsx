@@ -1,0 +1,459 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { stepsInOrder, UNNAMED } from '../../core/approvals';
+import type { ApprovedWorkflow } from '../../core/approvals';
+import { approvedText, beforeRun, datasetsFor, inputsOf, nodeReason, sendText, stops } from '../../core/beforeRun';
+import type { Check, Keys, RunFacts } from '../../core/beforeRun';
+import { digest as digestOf, keysNonce } from '../../core/signed';
+import { nodeLetter } from '../../core/siteData';
+import { shortDay } from '../../core/studyNews';
+import { toolReference } from '../../core/workflow/file';
+import type { WorkflowFile } from '../../core/workflow/file';
+import { listed } from '../../core/workflow/notices';
+import { heldBack, heldText } from '../../core/workflow/results';
+import { drawingOf, versionsByName } from '../../core/workflow/studyForm';
+import type { StudyWorkflow } from '../../core/workflow/studyForm';
+import type { CanvasNode } from '../../core/workflow/types';
+import { coordinator } from '../../services/coordinator';
+import { currentKeys } from '../../services/keys';
+import { session } from '../../services/login/login';
+import { managersRead } from '../../services/managersRead';
+import { catalogueTools } from '../../services/registry/catalog';
+import { plainName, sharedCanvas, sharedNameProblem, shareProblem, shareWith, versionNow } from '../../services/share';
+import type { Target } from '../../services/share';
+import type { StoredVersion, StoredWorkflow } from '../../services/studies';
+import { openWorkflow } from '../../services/openWorkflow';
+import { workflowRules } from '../../services/workflowRules';
+import { Badge } from '../../ui/Badge';
+import type { BadgeTone } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
+import { Dialog, DialogClose } from '../../ui/Dialog';
+import { Field } from '../../ui/Field';
+import { focusRing } from '../../ui/focus';
+import { Input } from '../../ui/Input';
+import { NodeMark } from '../../ui/NodeMark';
+import { Problem } from '../../ui/Problem';
+import { Spinner } from '../../ui/Spinner';
+import { toast } from '../../ui/Toasts';
+import { WhatManagersRead } from '../../ui/WhatManagersRead';
+import { wrongOf } from './again';
+import type { Wrong } from './again';
+import { NotUpdated, WrongLine } from './parts';
+import { card, Chain, CheckLine, heading, Place, RunShell } from './runParts';
+import { datasetKey, useRunChoices } from './runKept';
+import { isRead, latest, loadStudies, studyName } from './study';
+import type { Study } from './study';
+import { useLive } from './useLive';
+import { useWorkflowActions } from './workflowActions';
+
+// What runs: from the builder, the workflow on the canvas; from the study, one it already has.
+export type Source =
+  | { kind: 'draft'; one: WorkflowFile; workflow: StudyWorkflow; name: string; target: Target }
+  | { kind: 'study'; digest: string };
+
+export type Catalogue = { state: 'loading' | 'ready' | 'unreachable' | 'refused'; retry: () => void };
+
+type Props = { id: string; source: Source; catalogue: Catalogue; narrow: boolean; back: { label: string; go: () => void }; places?: ReactNode; above?: ReactNode; below?: ReactNode; whatRunsNote: string };
+
+type Status = 'online' | 'degraded' | 'offline';
+// Who is online, from the coordinator. Null while it reads, and false when it did not answer.
+function useSites(again: number | undefined): Map<string, Status> | null | false {
+  const [sites, setSites] = useState<Map<string, Status> | null | false>(null);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve()
+      .then(() => coordinator().GET('/api/v1/sites'))
+      .then(({ data }) => {
+        if (!data) throw new Error('The coordinator did not say who is online.');
+        if (live) setSites(new Map(data.map((site) => [site.node, site.status])));
+      })
+      .catch((error: unknown) => {
+        console.warn('The status of the nodes was not read', error);
+        if (live) setSites(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [again]);
+  return sites;
+}
+
+// Whether the keys of this browser are the ones the version has for this person.
+function useKeys(version: StoredVersion | undefined): Keys {
+  const [keys, setKeys] = useState<Keys>('reading');
+  const digest = version?.digest;
+  useEffect(() => {
+    if (!version) return;
+    let live = true;
+    const me = version.study_version.members.find((m) => 'ls_aai_id' in m && m.ls_aai_id === session()?.person.sub);
+    (async (): Promise<Keys> => {
+      if (!me || !('signing_key' in me)) return 'not a member';
+      const mine = await currentKeys().catch(() => null);
+      if (!mine) return 'none';
+      return mine.nonce === (await keysNonce(me.signing_key, me.result_key)) ? 'same' : 'other';
+    })().then((state) => live && setKeys(state), () => live && setKeys('none'));
+    return () => {
+      live = false;
+    };
+    // The version changes only with its digest.
+  }, [digest]);
+  return keys;
+}
+
+function useAsync<T>(make: () => Promise<T> | null, deps: unknown[]): T | null {
+  const [value, setValue] = useState<T | null>(null);
+  useEffect(() => {
+    const promise = make();
+    if (!promise) return;
+    let live = true;
+    promise.then((next) => live && setValue(next), (error: unknown) => console.error(error));
+    return () => {
+      live = false;
+    };
+  }, deps);
+  return value;
+}
+
+export const Centred = ({ children }: { children: ReactNode }) => <div className="box-border flex min-h-[var(--page-height,100dvh)] items-center justify-center p-6 font-sans text-[15px] leading-[22px] text-ink">{children}</div>;
+
+// The drawing saved with the workflow, or the workflow itself, with each step matched to its tool in the catalogue.
+async function studyCanvas(stored: StoredWorkflow): Promise<{ canvas: WorkflowFile } | { error: string }> {
+  const shared = await sharedCanvas({ name: stored.about?.name ?? UNNAMED, drawing: stored.about?.canvas ?? null, workflow: stored.workflow, digest: stored.digest }, workflowRules);
+  if ('error' in shared) return shared;
+  const opened = await openWorkflow(shared.canvas);
+  return 'canvas' in opened ? { canvas: opened.canvas } : { error: `${listed(opened.notLoaded)} did not load. Try again in a moment.` };
+}
+
+const TONE: Record<string, BadgeTone> = { Approved: 'ok', 'Needs approval': 'warn', Refused: 'bad', 'Approval taken back': 'neutral', 'Not verified': 'neutral' };
+const THREE_DAYS = 3 * 24 * 3600_000;
+
+export function RunInStudy(props: Props) {
+  const { id, source } = props;
+  const load = useCallback(() => loadStudies(id), [id]);
+  const live = useLive(load);
+  const study = live.data?.studies.find(isRead);
+  if (!study) {
+    if (live.problem) return <Centred><Problem title={live.problem} retry={live.again.go} label={live.again.label} /></Centred>;
+    if (live.data) return <Centred><p className="m-0">This study is not one of yours, or it is no longer there.</p></Centred>;
+    return <Centred><Spinner label="Reading the study" /></Centred>;
+  }
+  const version = latest(study.view);
+  if (!version) return <Centred><p className="m-0">This study has no signed version yet, so nothing runs in it.</p></Centred>;
+  return <Loaded {...props} study={study} version={version} live={live} key={`${id}\n${source.kind === 'study' ? source.digest : 'draft'}`} />;
+}
+
+function Loaded({ id, source, catalogue, narrow, back, places, above, below, whatRunsNote, study, version, live }: Props & { study: Study; version: StoredVersion; live: ReturnType<typeof useLive<Awaited<ReturnType<typeof loadStudies>>>> }) {
+  const navigate = useNavigate();
+  const list = live.data!.nodes;
+  const view = study.view!;
+  const lets = version.study_version.output_rules.types;
+
+  // The workflow the nodes approve, its digest, and the canvas it is drawn from.
+  const draftDigest = useAsync(() => (source.kind === 'draft' ? digestOf(source.workflow) : null), [source]);
+  const digest = source.kind === 'study' ? source.digest : draftDigest;
+  const stored = view.workflows.find((w) => w.digest === digest && w.study_version === version.version);
+  const fromStudy = useAsync(
+    () => (source.kind === 'study' && stored && catalogue.state === 'ready' ? studyCanvas(stored) : null),
+    [stored?.digest, catalogue.state],
+  );
+  const canvas = source.kind === 'draft' ? source.one : fromStudy && 'canvas' in fromStudy ? fromStudy.canvas : null;
+  const workflow = (source.kind === 'draft' ? source.workflow : stored?.workflow) as ApprovedWorkflow | undefined;
+  // Once in the study, it has the name it was shared with.
+  const name = stored?.about?.name ?? (source.kind === 'draft' ? source.name : UNNAMED);
+  const workflowVersion = stored ? (versionsByName(view.workflows).get(stored.digest) ?? 1) : source.kind === 'draft' ? versionNow(source.target, source.name) : 1;
+
+  const [choices, choose] = useRunChoices(`${id}\n${digest ?? 'draft'}`);
+  const sites = useSites(live.updatedAt?.getTime());
+  const keys = useKeys(version);
+  const actions = useWorkflowActions(study, version, live.reload);
+  const [sharing, setSharing] = useState(false);
+
+  // Each node of the version, whether it can run this workflow, and what goes to each input.
+  const cells = study.approvals?.find((a) => a.stored.digest === digest)?.cells ?? [];
+  const inputs = useMemo(() => (canvas ? inputsOf(canvas, workflowRules) : []), [canvas]);
+  const inputName = (input: string) => (canvas?.nodes.find((n) => n.id === input) as CanvasNode | undefined)?.data.label ?? 'Data';
+  const rows = version.study_version.nodes.map(({ node, datasets }) => {
+    const reason = nodeReason(study.nodes.find((c) => c.node === node)?.state ?? 'pending', cells.find((c) => c.node === node)?.state);
+    const listed = list.list.nodes.find((n) => n.node === node);
+    const described = datasets.map((dataset) => listed?.datasets.find((d) => d.id === dataset) ?? { id: dataset, title: dataset });
+    return { node, reason, listed, described, ticked: reason === null && !choices.unticked.includes(node) };
+  });
+  const ticked = rows.filter((r) => r.ticked);
+  const runnable = rows.filter((r) => r.reason === null);
+
+  const datasets: RunFacts['datasets'] = ticked.flatMap((row) =>
+    inputs.map(({ id: input, accepts }) => {
+      const options = datasetsFor(row.described, accepts);
+      const chosen = options.length === 1 ? options[0] : options.find((d) => d.id === choices.datasets[datasetKey(row.node, input)]);
+      if (!chosen) return { node: row.node, input, inputName: inputName(input), missing: true as const };
+      return { node: row.node, input, inputName: inputName(input), title: chosen.title, type: 'data_type' in chosen ? chosen.data_type : undefined, references: 'references' in chosen ? chosen.references : undefined, accepts };
+    }),
+  );
+
+  const tools: RunFacts['tools'] =
+    catalogue.state === 'ready' && workflow
+      ? stepsInOrder(workflow).map((n) => {
+          const found = catalogueTools().find((t) => toolReference(t.repo, t.digest) === n.data?.repo);
+          return { name: found?.name ?? (n.data?.repo ?? n.id).split('@')[0], listed: found !== undefined };
+        })
+      : null;
+  const held = canvas ? { text: heldText(canvas, lets, workflowRules), all: heldBack(canvas, lets, workflowRules).all } : { text: null, all: false };
+  const checks = beforeRun({
+    tools,
+    held,
+    datasets,
+    endsAt: study.facts.endsAt ?? version.study_version.ends_at,
+    version: version.version,
+    keys,
+    joins: canvas?.nodes.some((n) => n.type === 'combineNode') ?? false,
+    minCount: version.study_version.output_rules.min_count,
+    now: new Date(),
+  });
+
+  const fix = (check: Check): ReactNode => {
+    if (!check.fix) return null;
+    if (check.fix.kind === 'retry') return <Button variant="link" onClick={catalogue.retry}>Try again</Button>;
+    if (check.fix.kind === 'account') return <Link to="/account" className={`rounded-sm font-medium text-action-dark underline underline-offset-3 ${focusRing}`}>Open your account</Link>;
+    const node = check.fix.node;
+    return <Button variant="link" onClick={() => choose((now) => ({ ...now, unticked: [...now.unticked, node] }))}>Leave {node} out of this run</Button>;
+  };
+
+  const studyTitle = studyName(study.summary);
+  const waiting = rows.filter((r) => r.reason === 'Needs approval').map((r) => r.node);
+  const sub = narrow ? `Version ${workflowVersion}, in ${studyTitle}` : approvedText(workflowVersion, studyTitle, runnable.map((r) => r.node), waiting);
+
+  // What the button does, from where the workflow stands in the study.
+  let action: ReactNode;
+  let note: string | null = null;
+  if (catalogue.state === 'ready' && source.kind === 'study' && stored && !canvas && fromStudy && 'error' in fromStudy) {
+    note = fromStudy.error;
+  } else if (!stored && source.kind === 'draft') {
+    action = <Button variant="primary" onClick={() => setSharing(true)}>Share it and ask for approval</Button>;
+    note = 'Each node decides before it runs anything. You can leave this page while they decide.';
+  } else if (!stored) {
+    note = 'This study does not have this workflow.';
+  } else if (stored.withdrawn) {
+    note = 'This workflow was taken back, so it does not run again. Share a new version of it from the builder.';
+  } else if (stored.asked_at === null) {
+    const ask = actions.ask(stored);
+    action = ask && <Button variant="primary" onClick={ask}>Ask the nodes to approve it</Button>;
+    note = ask ? 'It is in the study, and no node was asked to approve it yet.' : 'It is in the study, and no node was asked to approve it yet. Only a member can ask.';
+  } else if (runnable.length === 0) {
+    note = waiting.length
+      ? 'Each node decides first. You can leave this page, and run it from the study once they approve it.'
+      : 'No node of the study runs it now. The page of the study says what each one decided.';
+  } else {
+    const blocked = stops(checks) || ticked.length === 0;
+    action = (
+      <>
+        <Button variant="primary" disabled={blocked} onClick={() => toast({ title: 'Not sent', body: 'This page checks the run. Sending it to the nodes is not here yet.' })}>
+          {ticked.length ? sendText(ticked.map((r) => r.node)) : 'Choose a node'}
+        </Button>
+        {!narrow && <Button onClick={back.go}>Cancel</Button>}
+      </>
+    );
+    note = ticked.length === 0 ? 'Tick at least one node.' : stops(checks) ? 'It does not go while a line above has a cross.' : null;
+  }
+
+  const before = (
+    <section aria-labelledby="before-heading" className={card}>
+      <h2 id="before-heading" className={heading}>Before it runs</h2>
+      <ul className="m-0 mt-2 list-none p-0">
+        {checks.map((check, index) => (
+          <CheckLine key={index} check={check} act={fix(check)} />
+        ))}
+      </ul>
+      {!narrow && (action || note) && (
+        <div className="mt-1 flex flex-col gap-2 border-0 border-t border-solid border-line-soft pt-4">
+          {action && <div className="flex flex-wrap gap-2">{action}</div>}
+          {note && <p className="m-0 text-[13px] leading-[18px] text-soft">{note}</p>}
+        </div>
+      )}
+    </section>
+  );
+
+  const steps = workflow ? stepsInOrder(workflow) : [];
+  const stepName = (step: { id: string; data?: { repo?: string } }) => (canvas?.nodes.find((n) => n.id === step.id) as CanvasNode | undefined)?.data.label ?? step.data?.repo?.split('@')[0] ?? step.id;
+  const joins = canvas?.nodes.filter((n) => n.type === 'combineNode') ?? [];
+  const whatRuns = !narrow && (
+    <section aria-labelledby="what-heading" className={card}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="what-heading" className={heading}>What runs</h2>
+        <p className="m-0 text-[13px] leading-[18px] text-soft">{whatRunsNote}</p>
+      </div>
+      <div className="mt-3">
+        <Chain steps={[{ id: 'data', name: 'Data in the nodes', kind: 'data' }, ...steps.map((s) => ({ id: s.id, name: stepName(s), kind: 'step' as const })), ...joins.map((j) => ({ id: j.id, name: `${j.data.label}, in your editor`, kind: 'join' as const }))]} />
+      </div>
+    </section>
+  );
+
+  const ends = study.facts.endsAt ?? version.study_version.ends_at;
+  const waitsUntil = (row: (typeof rows)[number]) =>
+    row.listed?.member_token === 'none' || !row.listed ? `until ${shortDay(new Date(Math.min(Date.now() + THREE_DAYS, Date.parse(ends))).toISOString())}` : 'while your sign-in for it lasts';
+
+  const nodes = (
+    <section aria-labelledby="nodes-heading" className={narrow ? '' : 'border-0 border-t border-solid border-line-soft pt-4'}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="nodes-heading" className="m-0 text-[15px] leading-[22px] font-semibold">Nodes of {studyTitle}</h2>
+        <p className="m-0 text-[13px] leading-[18px] text-soft">Untick a node to leave it out of this run</p>
+      </div>
+      {sites === false && <p className="m-0 mt-2 rounded-lg bg-rail px-3 py-2 text-[13px] leading-[18px] text-soft">The coordinator did not answer, so this page does not know which nodes are online. The rest is as the study says.</p>}
+      <ul className="m-0 mt-1 list-none p-0">
+        {rows.map((row) => {
+          const index = list.list.nodes.findIndex((n) => n.node === row.node);
+          const offline = sites && sites.get(row.node) === 'offline';
+          const choosing = row.ticked ? inputs.map((input) => ({ input, options: datasetsFor(row.described, input.accepts) })).filter((c) => c.options.length > 1) : [];
+          return (
+            <li key={row.node} className="border-0 border-b border-solid border-line-soft py-2 last:border-b-0">
+              <div className="grid grid-cols-[44px_28px_minmax(0,1fr)_auto] items-center gap-x-1">
+                <label className="flex size-11 cursor-pointer items-center justify-center has-disabled:cursor-default">
+                  <input
+                    type="checkbox"
+                    aria-label={`Run in ${row.node}`}
+                    checked={row.ticked}
+                    disabled={row.reason !== null}
+                    onChange={(event) => {
+                      const on = event.target.checked;
+                      choose((now) => ({ ...now, unticked: on ? now.unticked.filter((n) => n !== row.node) : [...now.unticked, row.node] }));
+                    }}
+                    className="size-[22px] accent-action"
+                  />
+                </label>
+                <NodeMark index={index} letter={nodeLetter(row.node)} name={row.node} size="small" />
+                <div className="min-w-0 pl-1.5">
+                  <p className="m-0 text-[15px] leading-[22px] font-semibold break-words">{row.node}</p>
+                  <p className="m-0 text-[13px] leading-[18px] break-words text-soft">{row.described.map((d) => d.title).join(', ') || 'No datasets in the study'}</p>
+                  {offline && <p className="m-0 text-[13px] leading-[18px] break-words text-warn">Offline. The request waits for it {waitsUntil(row)}.</p>}
+                </div>
+                <Badge tone={TONE[row.reason ?? 'Approved']}>{row.reason ?? 'Approved'}</Badge>
+              </div>
+              {choosing.map(({ input, options }) => (
+                <label key={input.id} className="mt-1 ml-[73px] flex flex-col gap-1 text-[13px] leading-[18px] narrow:ml-0">
+                  <span className="font-semibold text-ink">Data of {row.node} for {inputName(input.id)}</span>
+                  <select
+                    value={choices.datasets[datasetKey(row.node, input.id)] ?? ''}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      choose((now) => ({ ...now, datasets: { ...now.datasets, [datasetKey(row.node, input.id)]: value } }));
+                    }}
+                    className={`box-border min-h-11 w-full max-w-[420px] rounded-lg border border-solid border-field bg-white px-3 font-sans text-base leading-6 text-ink ${focusRing}`}
+                  >
+                    <option value="" disabled>Choose the data</option>
+                    {options.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.title}
+                        {'data_type' in d && d.data_type ? `, ${d.data_type}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+
+  const where = (
+    <section aria-labelledby="where-heading" className={card}>
+      {above && <div className="mb-4">{above}</div>}
+      <h2 id="where-heading" className={heading}>Where it runs</h2>
+      <div className={`mt-3 grid gap-3 ${narrow ? '' : 'grid-cols-[repeat(auto-fill,minmax(200px,1fr))]'}`}>
+        {places ?? <Place name={id} group="run-where" checked onChange={() => {}} title={`The study ${studyTitle}`} sub="On each node’s data, which never leaves the node" />}
+      </div>
+      {below}
+      <div className={narrow ? 'mt-6' : 'mt-4'}>{nodes}</div>
+    </section>
+  );
+
+  const problems = live.problem && live.updatedAt && <NotUpdated since={live.updatedAt} problem={live.problem} again={live.again} />;
+  return (
+    <>
+      <RunShell
+        title={name ? `Run ${name}` : 'Run this workflow'}
+        sub={sub}
+        back={back}
+        narrow={narrow}
+        left={
+          <>
+            {problems}
+            {whatRuns}
+            {where}
+          </>
+        }
+        right={before}
+        foot={narrow && (action || note) ? <>{action}{note && <p className="m-0 text-[13px] leading-[18px] text-soft">{note}</p>}</> : null}
+      />
+      {actions.dialogs}
+      {source.kind === 'draft' && (
+        <ShareAndAsk
+          open={sharing}
+          onClose={() => setSharing(false)}
+          source={source}
+          lets={lets}
+          done={() => {
+            setSharing(false);
+            live.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// Shares the workflow of the canvas with the study and asks its nodes to approve it, in one request.
+function ShareAndAsk({ open, onClose, source, lets, done }: { open: boolean; onClose: () => void; source: Extract<Source, { kind: 'draft' }>; lets: string[]; done: () => void }) {
+  const [name, setName] = useState(source.name);
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState<Wrong | null>(null);
+  const read = useMemo(() => (open ? managersRead(source.workflow as unknown as ApprovedWorkflow, lets) : null), [open, source.workflow, lets]);
+  useEffect(() => {
+    if (!open) return;
+    setName(source.name);
+    setTried(false);
+    setWrong(null);
+  }, [open, source.name]);
+  const nameWrong = sharedNameProblem(name);
+  const version = versionNow(source.target, name);
+  const send = async () => {
+    setTried(true);
+    if (nameWrong || busy) return;
+    setBusy(true);
+    setWrong(null);
+    try {
+      await shareWith(source.target, source.workflow, { name: plainName(name), canvas: drawingOf(source.one, workflowRules) }, true);
+      toast({ title: `Shared with ${source.target.name}`, body: `Its nodes were asked to approve it. This page changes when one does.` });
+      done();
+    } catch (error) {
+      setWrong({ ...wrongOf(error), text: shareProblem(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => !next && onClose()}
+      title={`Share it with ${source.target.name}, and ask for approval`}
+      description="The members see it in the study, and the manager of each node reads this and decides. It runs in a node only after that node approves it."
+      actions={
+        <>
+          <DialogClose><Button>Not now</Button></DialogClose>
+          <Button variant="primary" busy={busy} onClick={() => void send()}>Share and ask</Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Field label="Name" error={(tried && nameWrong) || undefined} help={version > 1 ? `The study has “${plainName(name)}” already, so this becomes version ${version} of it.` : 'The others see it with this name.'}>
+          <Input value={name} onChange={(event) => setName(event.target.value)} />
+        </Field>
+        {read && <WhatManagersRead read={read} />}
+        <WrongLine wrong={wrong} />
+      </div>
+    </Dialog>
+  );
+}
+

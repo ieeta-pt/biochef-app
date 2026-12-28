@@ -10,7 +10,7 @@ import type { InputNode, ToolShape } from '../../core/workflow/types';
 import { ApiError, NeedsLogin, NotFound } from '../../services/http';
 import type { SiteList } from '../../services/siteList';
 import type { StudySummary, StudyView } from '../../services/studies';
-import { ALREADY, DRAWING_DID_NOT_MATCH, NOT_ITS_DIGEST, OTHER_KEPT, SHARE, sharedCanvas, shareTargets, shareWith, TAKEN_BACK, TOO_LARGE, typesNeeded, versionNow, type Target } from './share';
+import { ALREADY, DRAWING_DID_NOT_MATCH, NOT_ITS_DIGEST, OTHER_KEPT, SHARE, sharedCanvas, shareTargets, shareWith, TAKEN_BACK, TOO_LARGE, typesNeeded, versionNow, type Target } from '../../services/share';
 import { ShareDialog } from './ShareDialog';
 
 const VIEW = `sha256:${'b'.repeat(64)}`;

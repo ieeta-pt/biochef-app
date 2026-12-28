@@ -1,0 +1,435 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AtNode } from '../../core/decisions';
+import { digest, keysNonce, versionDigest } from '../../core/signed';
+import { fromFile } from '../../core/workflow/file';
+import type { WorkflowFile } from '../../core/workflow/file';
+import { NeedsLogin } from '../../services/http';
+import type { ReadList } from '../../services/siteList';
+import type { StoredWorkflow, StudySummary, StudyView } from '../../services/studies';
+import { at, nodeKeys, summary, V, version, view } from './fixtures';
+import RunPage from './RunPage';
+import { settle } from './settle';
+
+const BCF = { view: `sha256:${'b'.repeat(64)}`, query: `sha256:${'d'.repeat(64)}` };
+const svc = vi.hoisted(() => ({
+  summary: null as unknown as StudySummary,
+  view: null as unknown as StudyView,
+  list: null as unknown as ReadList,
+  sites: [] as { node: string; status: string }[] | null,
+  nonce: '' as string | null,
+  viewFails: null as Error | null,
+  added: [] as { ask?: boolean; about?: { name: string } }[],
+  draft: null as WorkflowFile | null,
+  gives: ['TEXT'],
+}));
+vi.mock('../../services/login/login', async (original) => ({
+  ...(await original<typeof import('../../services/login/login')>()),
+  session: () => ({ person: { issuer: 'https://login.test/', sub: 'b@example.org' } }),
+  tokenForAction: async () => 'token',
+  startLogin: async () => undefined,
+}));
+vi.mock('../../services/studies', () => ({
+  studies: {
+    list: async () => [svc.summary],
+    view: async () => {
+      if (svc.viewFails) throw svc.viewFails;
+      return svc.view;
+    },
+    joinRequests: async () => [],
+    invitations: async () => [],
+    myInvitations: async () => [],
+    askWorkflow: async () => undefined,
+    addWorkflow: async (_id: string, body: { workflow: unknown; ask?: boolean; about?: { name: string } }) => {
+      svc.added.push(body);
+      const { digest: own } = await import('../../core/signed');
+      return { digest: await own(body.workflow) };
+    },
+  },
+}));
+vi.mock('../../services/siteList', async (original) => ({
+  ...(await original<typeof import('../../services/siteList')>()),
+  readSiteList: async () => svc.list,
+}));
+vi.mock('../../services/keys', async (original) => ({
+  ...(await original<typeof import('../../services/keys')>()),
+  currentKeys: async () => (svc.nonce === null ? null : { nonce: svc.nonce }),
+}));
+vi.mock('../../services/coordinator', () => ({
+  coordinator: () => ({ GET: async () => (svc.sites ? { data: svc.sites } : Promise.reject(new Error('down'))) }),
+}));
+vi.mock('../../services/drafts', () => ({ loadDraft: async () => (svc.draft ? { canvas: svc.draft } : null) }));
+vi.mock('../../services/registry/catalog', () => {
+  // The parameters of the tests of the form, so the canvas of the vectors gives its digest.
+  const VIEW = [{ name: 'command', type: 'string' }, { name: 'include', type: 'string' }, { name: 'threads', type: 'integer' }, { name: 'drop_genotypes', type: 'flag' }];
+  const QUERY = [{ name: 'command', type: 'string' }, { name: 'format', type: 'string', required: true }];
+  const tool = (name: string, gives: () => string[], parameters: object[]) => ({ name, io: { inputs: [{ name: 'in', types: ['VCF'] }], outputs: [{ name: 'out', types: gives() }] }, parameters });
+  const tools = [
+    { name: 'View (BCFtools)', repo: 'biochef-plugins-bcftools.view', digest: `sha256:${'b'.repeat(64)}`, version: '1.24' },
+    { name: 'Query (BCFtools)', repo: 'biochef-plugins-bcftools.query', digest: `sha256:${'d'.repeat(64)}`, version: '1.24' },
+  ];
+  return {
+    getTool: (name: string) =>
+      name === 'View (BCFtools)' ? tool(name, () => ['VCF'], VIEW) : name === 'Query (BCFtools)' ? tool(name, () => svc.gives, QUERY) : undefined,
+    getToolParameters: () => ({}),
+    getAllTools: () => tools,
+    loadTool: async () => true,
+    loadToolIndex: async () => true,
+    catalogueTools: () => tools,
+  };
+});
+
+const NODES = ['node-a', 'node-b', 'node-c'];
+type Decide = (node: string) => { version?: AtNode['state'] | 'swapped'; workflow?: AtNode['state'] | 'swapped' };
+
+async function make({ decide = () => ({ version: 'approved', workflow: 'approved' }), datasets = {}, asked = true, withdrawn = false, inStudy = true, expired = false }: {
+  decide?: Decide;
+  datasets?: Record<string, { id: string; title: string; data_type?: string; references?: string[] }[]>;
+  asked?: boolean;
+  withdrawn?: boolean;
+  inStudy?: boolean;
+  expired?: boolean;
+} = {}) {
+  const keys = await nodeKeys(NODES);
+  const listed = (node: string) => datasets[node] ?? [{ id: `${node}-variants`, title: `Variants of ${node}`, data_type: 'VCF', references: ['GRCh38'] }];
+  const sv = { ...V.version, nodes: NODES.map((node) => ({ ...V.version.nodes[0], node, datasets: listed(node).map((d) => d.id) })) };
+  const studyDigest = await versionDigest(sv as never);
+  const workflow = V.canvas_workflow;
+  const own = await digest(workflow);
+  const sign = async (node: string, subject: string, state: AtNode['state'] | 'swapped', extra: Record<string, unknown> = {}) => {
+    const action = state === 'refused' ? 'refuse' : state === 'withdrawn' ? 'withdraw' : 'approve';
+    const decision = await keys.sign(node, { node, subject_hash: subject, action, ...extra });
+    if (state === 'swapped') decision.signature = decision.signature.replace(/^./, (c) => (c === 'A' ? 'B' : 'A'));
+    return at(node, state === 'swapped' ? 'approved' : state, [decision]);
+  };
+  const versionNodes = await Promise.all(NODES.map((node) => sign(node, studyDigest, decide(node).version ?? 'pending')));
+  const workflowNodes = await Promise.all(NODES.flatMap((node) => (decide(node).workflow ? [sign(node, own, decide(node).workflow!, { ...V.decisions[1].decision, node, subject_hash: own, study_digest: studyDigest, action: decide(node).workflow === 'refused' ? 'refuse' : decide(node).workflow === 'withdrawn' ? 'withdraw' : 'approve' })] : [])));
+  const stored: StoredWorkflow = {
+    digest: own,
+    study_version: 1,
+    withdrawn,
+    workflow: workflow as never,
+    about: { name: 'Allele frequency', canvas: null },
+    added_by: 'm-01',
+    added_at: '2026-12-20T10:00:00Z',
+    asked_at: asked ? '2026-12-24T10:00:00Z' : null,
+    nodes: workflowNodes,
+  };
+  svc.summary = summary({ nodes: NODES });
+  svc.view = view([version(versionNodes, { study_version: sv as never })], { workflows: inStudy ? [stored] : [] });
+  svc.list = { ...keys.list, expired, list: { ...keys.list.list, nodes: keys.list.list.nodes.map((n) => ({ ...n, member_token: 'none' as const, datasets: listed(n.node) })) } };
+  const me = V.version.members.find((m) => m.member === 'm-02')!;
+  svc.nonce = await keysNonce(me.signing_key as never, me.result_key);
+  return { own };
+}
+
+function Where() {
+  const { pathname, state } = useLocation();
+  return <p>The builder {pathname} {JSON.stringify(state)}</p>;
+}
+const show = (path: string, state?: unknown) =>
+  render(
+    <MemoryRouter initialEntries={[{ pathname: path, state }]}>
+      <Routes>
+        <Route path="/build/run" element={<RunPage />} />
+        <Route path="/studies/:id/run/:digest" element={<RunPage />} />
+        <Route path="/build" element={<Where />} />
+        <Route path="/studies/:id" element={<p>The study</p>} />
+        <Route path="/account" element={<p>The account</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+const open = async (own: string) => {
+  show(`/studies/${encodeURIComponent(V.study_id)}/run/${encodeURIComponent(own)}`);
+  await settle();
+};
+const row = (node: string) => screen.getByRole('checkbox', { name: `Run in ${node}` }).closest('li') as HTMLElement;
+// What is read out of each line: the marks are drawn, and say nothing.
+const said = (element: HTMLElement) => {
+  const copy = element.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
+  return copy.textContent;
+};
+const lines = () => within(screen.getByRole('region', { name: 'Before it runs' })).getAllByRole('listitem').map(said);
+
+beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'] }));
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+});
+
+describe('choosing where it runs', () => {
+  it('lets each node that approved the version and the workflow be chosen, and says why the others cannot', async () => {
+    const { own } = await make({
+      decide: (node) => ({ 'node-a': { version: 'approved' as const, workflow: 'approved' as const }, 'node-b': { version: 'approved' as const }, 'node-c': { version: 'approved' as const, workflow: 'approved' as const } })[node]!,
+    });
+    await open(own);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Run Allele frequency');
+    expect(screen.getByText('Version 1, approved by node-a and node-c in Rare variants. node-b hasn’t approved it yet.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Nodes of Rare variants' })).toBeTruthy();
+    expect(screen.getByText('Untick a node to leave it out of this run')).toBeTruthy();
+    expect(within(row('node-b')).getByText('Needs approval')).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: 'Run in node-b' }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Send to 2 nodes' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Run in node-c' }));
+    expect(screen.getByRole('button', { name: 'Send to node-a' })).toBeTruthy();
+  });
+
+  it('says Refused, Approval taken back, and Not verified for a signature that does not check', async () => {
+    const { own } = await make({
+      decide: (node) => ({ 'node-a': { version: 'approved' as const, workflow: 'refused' as const }, 'node-b': { version: 'approved' as const, workflow: 'withdrawn' as const }, 'node-c': { version: 'approved' as const, workflow: 'swapped' as const } })[node]!,
+    });
+    await open(own);
+    expect(within(row('node-a')).getByText('Refused')).toBeTruthy();
+    expect(within(row('node-b')).getByText('Approval taken back')).toBeTruthy();
+    expect(within(row('node-c')).getByText('Not verified')).toBeTruthy();
+    // Nobody is said to be still deciding, and there is no button that does nothing.
+    expect(screen.getByText('Version 1, in Rare variants.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull();
+    expect(screen.getByText('No node of the study runs it now. The page of the study says what each one decided.')).toBeTruthy();
+    expect(screen.queryByText(/Each node decides first/)).toBeNull();
+  });
+
+  it('says that each node decides first while one has not', async () => {
+    const { own } = await make({ decide: (node) => ({ version: 'approved', workflow: node === 'node-a' ? 'refused' : undefined }) });
+    await open(own);
+    expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull();
+    expect(screen.getByText('Each node decides first. You can leave this page, and run it from the study once they approve it.')).toBeTruthy();
+  });
+
+  it('checks nothing with a list of nodes past its date', async () => {
+    const { own } = await make({ expired: true });
+    await open(own);
+    for (const node of NODES) expect(within(row(node)).getByText('Not verified')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull();
+  });
+
+  it('shows the button once a node approves, with the page open', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval'], now: new Date('2027-01-10T12:00:00Z') });
+    const { own } = await make({ decide: () => ({ version: 'approved' }) });
+    await open(own);
+    expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull();
+    await make({ decide: (node) => (node === 'node-a' ? { version: 'approved', workflow: 'approved' } : { version: 'approved' }) });
+    await act(async () => void vi.advanceTimersByTime(30_000));
+    await settle();
+    expect(screen.getByRole('button', { name: 'Send to node-a' })).toBeTruthy();
+  });
+
+  it('lets an offline node be chosen, and says until when the request waits for it', async () => {
+    svc.sites = [{ node: 'node-a', status: 'online' }, { node: 'node-b', status: 'offline' }, { node: 'node-c', status: 'online' }];
+    const { own } = await make();
+    await open(own);
+    expect(within(row('node-b')).getByText('Offline. The request waits for it until 13 Jan 2027.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send to 3 nodes' })).toBeTruthy();
+  });
+
+  it('says it does not know who is online when the coordinator does not answer, and goes on', async () => {
+    svc.sites = null;
+    const { own } = await make();
+    await open(own);
+    expect(screen.getByText(/does not know which nodes are online/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send to 3 nodes' })).toBeTruthy();
+  });
+});
+
+describe('the data of each input', () => {
+  it('chooses the only dataset of a node, and asks which one of two, with those of the right type first', async () => {
+    const { own } = await make({
+      datasets: { 'node-b': [{ id: 'b-bam', title: 'Alignments', data_type: 'BAM' }, { id: 'b-vcf', title: 'Exome variants', data_type: 'VCF', references: ['GRCh38'] }] },
+    });
+    await open(own);
+    const select = within(row('node-b')).getByRole('combobox', { name: 'Data of node-b for Input' }) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Choose the data', 'Exome variants, VCF', 'Alignments, BAM']);
+    expect(within(row('node-a')).queryByRole('combobox')).toBeNull();
+    expect(lines()).toContain('Stops the run: Choose which data of node-b goes to Input.');
+    expect((screen.getByRole('button', { name: 'Send to 3 nodes' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(select, { target: { value: 'b-vcf' } });
+    expect((screen.getByRole('button', { name: 'Send to 3 nodes' }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(select, { target: { value: 'b-bam' } });
+    expect(lines()).toContain('Warning: Alignments in node-b is BAM, and Input takes VCF.');
+  });
+});
+
+describe('before it runs', () => {
+  it('passes the tools, what leaves, the type, the date and the keys, and leaves the counts to each node', async () => {
+    const { own } = await make();
+    await open(own);
+    expect(lines()).toEqual([
+      'Passed: View (BCFtools) and Query (BCFtools) are in the signed catalogue.',
+      'Passed: What it gives may leave each node, as the study’s rules allow.',
+      'Passed: The data of each node is of a type its input takes.',
+      'Passed: The study is open until 30 Jun 2027.',
+      'Passed: The keys in this browser are the ones the study has for you.',
+      'Not checked here: Not checked yet. Each count must come from at least 10 people. Each node checks this when it runs, because it needs the data.',
+    ]);
+  });
+
+  it('stops when nothing may leave, and when the keys of this browser are others, with a way to the account', async () => {
+    svc.gives = ['BAM'];
+    const { own } = await make();
+    svc.nonce = 'other';
+    await open(own);
+    expect(lines()[1]).toBe('Stops the run: Query (BCFtools) can give BAM, and this study only lets TEXT, NUM, LIST and JSON leave. Its nodes would send nothing back.');
+    expect(lines()[4]).toMatch(/^Stops the run: The keys in this browser are not the ones version 1 has for you/);
+    expect((screen.getByRole('button', { name: 'Send to 3 nodes' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('link', { name: 'Open your account' }));
+    expect(screen.getByText('The account')).toBeTruthy();
+  });
+});
+
+describe('a workflow the study does not run yet', () => {
+  it('asks the nodes when no one did, and says when it was taken back', async () => {
+    const first = await make({ asked: false, decide: () => ({ version: 'approved' }) });
+    await open(first.own);
+    expect(screen.getByRole('button', { name: 'Ask the nodes to approve it' })).toBeTruthy();
+    cleanup();
+    const second = await make({ withdrawn: true });
+    await open(second.own);
+    expect(screen.getByText(/This workflow was taken back, so it does not run again/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Send|^Ask/ })).toBeNull();
+  });
+
+  it('shares the workflow of the canvas and asks for approval in one request, from the builder', async () => {
+    await make({ inStudy: false, decide: () => ({ version: 'approved' }) });
+    const read = fromFile(JSON.stringify(V.canvas_file));
+    svc.draft = 'canvas' in read ? read.canvas : null;
+    show('/build/run');
+    await settle();
+    expect(screen.getByRole('radio', { name: /This browser/ })).toBeTruthy();
+    expect((screen.getByRole('radio', { name: /The study Rare variants/ }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Share it and ask for approval' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Allele frequency' } });
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Share and ask' })));
+    await settle();
+    expect(svc.added).toHaveLength(1);
+    expect(svc.added[0]).toMatchObject({ ask: true, about: { name: 'Allele frequency' } });
+  });
+
+  it('goes back to the builder to run it in this browser', async () => {
+    await make({ inStudy: false });
+    const read = fromFile(JSON.stringify(V.canvas_file));
+    svc.draft = 'canvas' in read ? read.canvas : null;
+    show('/build/run');
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: /This browser/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run in this browser' }));
+    expect(screen.getByText(/The builder \/build \{"runHere":\[/)).toBeTruthy();
+  });
+});
+
+describe('the two addresses', () => {
+  const canvasOf = () => {
+    const read = fromFile(JSON.stringify(V.canvas_file));
+    return 'canvas' in read ? read.canvas : null;
+  };
+
+  it('give the same page for the same workflow, from the builder and from the study', async () => {
+    const { own } = await make({ decide: (node) => (node === 'node-b' ? { version: 'approved' } : { version: 'approved', workflow: 'approved' }) });
+    svc.draft = canvasOf();
+    show('/build/run');
+    await settle();
+    const fromBuilder = { lines: lines(), rows: NODES.map((node) => said(row(node))), button: screen.getByRole('button', { name: /^Send/ }).textContent };
+    cleanup();
+    await open(own);
+    expect({ lines: lines(), rows: NODES.map((node) => said(row(node))), button: screen.getByRole('button', { name: /^Send/ }).textContent }).toEqual(fromBuilder);
+    expect(fromBuilder.button).toBe('Send to 2 nodes');
+  });
+
+  const VIEW_STEP = 'bcftools.view-1766432100000';
+  const copy = (id: string) => `${id}-2`;
+  // Two workflows, one a copy of the other, and a block of data on its own.
+  const twoWorkflows = (): WorkflowFile => {
+    const canvas = canvasOf()!;
+    const second = canvas.nodes.filter((n) => n.type !== 'outputWorkflowNode').map((n) => ({ ...n, id: copy(n.id) }));
+    const edges = canvas.edges.filter((e) => second.some((n) => n.id === copy(e.source)) && second.some((n) => n.id === copy(e.target))).map((e) => ({ ...e, id: undefined, source: copy(e.source), target: copy(e.target) }));
+    const onlyData = { ...canvas.nodes.find((n) => n.type === 'inputWorkflowNode')!, id: 'input-alone' };
+    return { ...canvas, nodes: [...canvas.nodes, ...second, onlyData], edges: [...canvas.edges, ...edges] };
+  };
+  const which = () => screen.getByRole('combobox', { name: 'Which workflow' }) as HTMLSelectElement;
+
+  it('asks which workflow when the canvas has two, and leaves out one with only data', async () => {
+    await make({ inStudy: false });
+    svc.draft = twoWorkflows();
+    show('/build/run', { block: copy(VIEW_STEP) });
+    await settle();
+    expect(which().options).toHaveLength(2);
+    // The one of the block chosen in the builder comes chosen.
+    expect(which().value).toBe('1');
+  });
+
+  it('takes the workflow of the block chosen in the builder over one chosen here before, and keeps what is changed after', async () => {
+    await make({ inStudy: false });
+    svc.draft = twoWorkflows();
+    show('/build/run', { block: VIEW_STEP });
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: /This browser/ }));
+    cleanup();
+    show('/build/run', { block: copy(VIEW_STEP) });
+    await settle();
+    expect(which().value).toBe('1');
+    // The button in the builder said to run it in a study.
+    expect((screen.getByRole('radio', { name: /The study Rare variants/ }) as HTMLInputElement).checked).toBe(true);
+    // Changed here, and there again after signing in, which opens the page with nothing from the builder.
+    fireEvent.change(which(), { target: { value: '0' } });
+    cleanup();
+    show('/build/run');
+    await settle();
+    expect(which().value).toBe('0');
+    cleanup();
+    // With no block chosen on the canvas, the one chosen here stays.
+    show('/build/run', { block: null });
+    await settle();
+    expect(which().value).toBe('0');
+    fireEvent.change(which(), { target: { value: '1' } });
+    cleanup();
+    show('/build/run', { block: null });
+    await settle();
+    expect(which().value).toBe('1');
+  });
+
+  it('goes to a study that takes the workflow when the one chosen before no longer does', async () => {
+    await make();
+    svc.draft = canvasOf();
+    sessionStorage.setItem('biochef.run.build', JSON.stringify({ unticked: [], datasets: {}, where: 'a-study-that-ended' }));
+    show('/build/run');
+    await settle();
+    expect((screen.getByRole('radio', { name: /The study Rare variants/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Send to 3 nodes' })).toBeTruthy();
+  });
+
+  it('keeps what was unticked in a workflow of the builder, whose digest comes after the page', async () => {
+    await make();
+    svc.draft = canvasOf();
+    show('/build/run');
+    await settle();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Run in node-b' }));
+    expect(screen.getByRole('button', { name: 'Send to 2 nodes' })).toBeTruthy();
+    cleanup();
+    show('/build/run');
+    await settle();
+    expect((screen.getByRole('checkbox', { name: 'Run in node-b' }) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByRole('button', { name: 'Send to 2 nodes' })).toBeTruthy();
+  });
+});
+
+describe('when the session ends', () => {
+  it('keeps what was chosen on the page, and offers to sign in again', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval'], now: new Date('2027-01-10T12:00:00Z') });
+    const { own } = await make();
+    await open(own);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Run in node-c' }));
+    svc.viewFails = new NeedsLogin();
+    await act(async () => void vi.advanceTimersByTime(30_000));
+    await settle();
+    expect(screen.getByRole('button', { name: 'Sign in again' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send to 2 nodes' })).toBeTruthy();
+    // Back from LS Login, the page has the same nodes chosen.
+    cleanup();
+    svc.viewFails = null;
+    await open(own);
+    expect((screen.getByRole('checkbox', { name: 'Run in node-c' }) as HTMLInputElement).checked).toBe(false);
+  });
+});

@@ -64,8 +64,8 @@ export function setResult(canvas: Canvas, step: string, output: string, on: bool
 
 // What the nodes of a study would keep instead of sending back: they let a file go only when every
 // type its recipe declares is one the study lets out, and one that declares none stays too.
-type Held = { step: string; type: string | null };
-function heldBack(canvas: Canvas, lets: string[], rules: Pick<Rules, 'toolOf'>): { held: Held[]; all: boolean } {
+export type Held = { step: string; type: string | null };
+export function heldBack(canvas: Canvas, lets: string[], rules: Pick<Rules, 'toolOf'>): { held: Held[]; all: boolean } {
   const allowed = new Set(lets.map((type) => type.toLowerCase()));
   const results = resultsOf(canvas, rules);
   const held: Held[] = [];
