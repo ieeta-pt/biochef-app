@@ -160,6 +160,7 @@ describe('whoever created the study', () => {
     expect(keptConfirmed.read(V.study_id).map((c) => c.digest)).toEqual([V.join_request_digest]);
     expect(screen.getByText('Researcher B reads the same version and signs it too.')).toBeTruthy();
     expect(box().checked).toBe(false);
+    expect(screen.getByRole('button', { name: 'Sign version 1 and send it' }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(box());
     expect(screen.getByRole('button', { name: 'Sign version 1 and send it' }).hasAttribute('disabled')).toBe(false);
   });

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { canonical, digest, keysNonce, unsigned, verifyMember, versionDigest } from '../../core/signed';
+import { base64url, canonical, digest, keysNonce, unsigned, verifyMember, versionDigest } from '../../core/signed';
 import { nodeKey, VERSION_CHECK } from '../../core/studyVersion';
 import type { StoredKeys } from '../../services/keys/store';
 import type { StoredVersion, StudyVersion } from '../../services/studies';
@@ -136,13 +136,18 @@ describe('version 1, made by whoever created the study', () => {
     expect(ready.compare[0].problem).toBe('The request is not signed with the key it carries.');
   });
 
-  it('orders the others by when they were confirmed here', async () => {
-    const other = { ...request, digest: 'sha256:other', join_request: { ...V.join_request } };
-    state.requests = [request, other];
-    keptConfirmed.add(V.study_id, V.join_request_digest, new Date('2026-12-24T10:00:00Z'));
+  it('orders the others by when they were confirmed here, and not by the order the registry gives', async () => {
+    // A second request, made with the synthetic keys of person a, so it is another member.
+    const A = V.people.a;
+    const key = await crypto.subtle.importKey('jwk', { ...A.signing_key, d: A.signing_private_d }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+    const body = { ...unsigned(V.join_request), ls_aai_id: A.sub, signing_key: A.signing_key, result_key: A.result_key, binding_token: A.binding_token };
+    const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, canonical(body)));
+    const second = { ...body, signature: { alg: 'ES256', sig: base64url(sig) } };
+    state.requests = [request, { ...request, digest: await digest(second), join_request: second }];
+    keptConfirmed.add(V.study_id, await digest(second), new Date('2026-12-24T10:00:00Z'));
+    keptConfirmed.add(V.study_id, V.join_request_digest, new Date('2026-12-24T11:00:00Z'));
     const ready = await signing.loadProposing(proposing());
-    // The same request twice has one digest: it goes in once.
-    expect(ready.body?.members.map((m) => m.member)).toEqual(['m-01', 'm-02', 'm-03']);
+    expect(ready.body?.members.map((m) => [m.member, m.result_key])).toEqual([['m-01', A.result_key], ['m-02', A.result_key], ['m-03', V.people.b.result_key]]);
   });
 
   it('is a study with only whoever proposed it', async () => {
