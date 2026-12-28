@@ -58,6 +58,9 @@ interface CanvasProps {
   // A block tapped, clicked, or chosen with Enter, which opens its panel where it is not in view.
   onNodeOpen?: (id: string) => void;
   run: (members: string[]) => void;
+  stop: () => void;
+  // The workflow that runs now.
+  running: string[] | null;
   // Files let go of over the canvas.
   onDropFiles?: (files: File[]) => void;
   // What opens over the canvas, such as the start or the templates.
@@ -69,7 +72,7 @@ const REASON_WIDTH = 288;
 // Three or four templates side by side still fit.
 const LEAST_ZOOM = 0.2;
 
-export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run, onDropFiles, overlay }: CanvasProps) {
+export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run, stop, running, onDropFiles, overlay }: CanvasProps) {
   const { getNode, screenToFlowPosition, zoomIn, zoomOut, fitView, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
   const phone = useNarrow();
@@ -237,7 +240,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         minZoom={LEAST_ZOOM}
       >
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
-        <Frames canvas={canvas} names={names} setNames={setNames} run={run} />
+        <Frames canvas={canvas} names={names} setNames={setNames} run={run} stop={stop} running={running} />
         <ConnectionReason />
         {refused && <Reason text={refused.text} at={refused.at} />}
       </ReactFlow>

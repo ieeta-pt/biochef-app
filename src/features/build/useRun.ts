@@ -1,10 +1,11 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { Edge, Node } from '@xyflow/react';
-import { invocationsOf } from '../../core/workflow/invocations';
+import { hasFiles, nodeName, type TestWith } from '../../core/workflow/nodeFiles';
+import { failedNotice, overall, runEachNode, type NodeResult } from '../../core/workflow/nodeRuns';
 import { listed } from '../../core/workflow/notices';
-import { seconds, stepRun, thrownRun, type StepRun } from '../../core/workflow/run';
+import { seconds } from '../../core/workflow/run';
 import type { CanvasNode } from '../../core/workflow/types';
-import { runTools } from '../../services/runTools';
+import { runTools, Stopped } from '../../services/browserRuntime';
 import { workflowRules } from '../../services/workflowRules';
 import { toast } from '../../ui/Toasts';
 import { asCanvas } from './useWorkflow';
@@ -12,52 +13,87 @@ import { asCanvas } from './useWorkflow';
 interface Running {
   nodes: Node[];
   edges: Edge[];
+  testWith: TestWith;
   update: (id: string, patch: Record<string, unknown>) => void;
   showStep: (id: string) => void;
 }
 
-type RunTools = (invocations: unknown[], done: (id: string, outputs: Record<string, unknown>, messages: string[]) => void) => Promise<unknown>;
-const runAll = runTools as unknown as RunTools;
-
 const SEE_OUTPUT = 'Click a block and open Output to see what it gave.';
 
-// Runs one workflow here, in the browser, and says how it went: how long it took, or which step
-// failed, with a way to see it and to run again.
-export function useRun({ nodes, edges, update, showStep }: Running) {
-  const latest = useRef({ nodes, edges });
-  latest.current = { nodes, edges };
+// Runs one workflow here, in the browser, once or once for each node, and says how it went: how
+// long it took, or which step failed and on which files, with a way to see it and to run again.
+// One workflow runs at a time, and `stop` ends it at once, keeping what had finished.
+export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
+  const latest = useRef({ nodes, edges, testWith });
+  latest.current = { nodes, edges, testWith };
+  const [running, setRunning] = useState<string[] | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const stop = useCallback(() => controller.current?.abort(), []);
 
   const run = useCallback(
     async (members: string[]) => {
-      const canvas = asCanvas(latest.current.nodes, latest.current.edges);
-      const result = invocationsOf(canvas, members, workflowRules);
-      if ('reason' in result) {
-        toast({ title: result.reason, kind: 'error' });
+      if (controller.current) {
+        toast({ title: 'A workflow is running. Stop it before you test another.', kind: 'error' });
         return;
       }
-      const { invocations } = result;
-      for (const invocation of invocations) update(invocation.uniqueId, { isRunning: true, outputs: {}, run: undefined });
+      const canvas = asCanvas(latest.current.nodes, latest.current.edges);
+      const perNode = latest.current.testWith === 'files' && hasFiles(canvas, members);
+      const aborter = new AbortController();
+      controller.current = aborter;
       const started = performance.now();
-      const finished = new Set<string>();
-      let failed: { step: number; id: string; name: string } | null = null;
-      const done = (id: string, outputs: Record<string, unknown> | undefined, said: StepRun) => {
-        finished.add(id);
-        update(id, { isRunning: false, outputs: outputs ?? {}, run: said });
-        const step = invocations.findIndex((invocation) => invocation.uniqueId === id);
-        if (said.failed && !failed) failed = { step: step + 1, id, name: invocations[step]?.toolName ?? id };
-      };
+      const results: Record<string, NodeResult[]> = {};
+      let finishedSteps = 0;
+      let steps: string[] = [];
+      let tested: Awaited<ReturnType<typeof runEachNode>>;
       try {
-        await runAll(invocations, (id, outputs, messages) => done(id, outputs, stepRun(outputs, messages)));
+        tested = await runEachNode({
+          canvas,
+          members,
+          rules: workflowRules,
+          perNode,
+          runOne: (invocations, done) => runTools(invocations, (id, outputs, messages) => done(id, outputs, messages), { signal: aborter.signal }),
+          ends: (error) => error instanceof Stopped,
+          starting: (index, count, ids) => {
+            steps = ids;
+            if (index === 0) setRunning(members);
+            const progress = count > 1 ? `${nodeName(index)}, ${index + 1} of ${count}` : undefined;
+            for (const id of ids) update(id, { isRunning: true, progress, ...(index === 0 ? { outputs: {}, run: undefined, nodeRuns: undefined } : {}) });
+          },
+          finished: (id, index, result) => {
+            finishedSteps += 1;
+            (results[id] ??= [])[index] = result;
+            const all = results[id];
+            update(id, {
+              isRunning: false,
+              progress: undefined,
+              outputs: all.find(Boolean)?.outputs ?? {},
+              run: overall(all),
+              nodeRuns: perNode ? [...all] : undefined,
+            });
+          },
+        });
       } catch (error) {
-        const stopped = invocations.find((invocation) => !finished.has(invocation.uniqueId));
-        if (stopped) done(stopped.uniqueId, {}, thrownRun(error));
-        for (const invocation of invocations) if (!finished.has(invocation.uniqueId)) update(invocation.uniqueId, { isRunning: false });
+        for (const id of steps) if (!results[id]) update(id, { isRunning: false, progress: undefined });
+        for (const node of latest.current.nodes) if ((node.data as { isRunning?: boolean }).isRunning) update(node.id, { isRunning: false, progress: undefined });
+        if (error instanceof Stopped) {
+          toast({ title: 'Stopped', body: finishedSteps > 0 ? 'The steps that had finished keep what they gave.' : 'No step had finished.' });
+        } else {
+          toast({ title: 'The test could not run.', body: error instanceof Error ? error.message : String(error), kind: 'error' });
+        }
+        return;
+      } finally {
+        controller.current = null;
+        setRunning(null);
+      }
+      if ('reason' in tested) {
+        toast({ title: tested.reason, body: tested.why, kind: 'error' });
+        return;
       }
       const again = () => run(members);
-      const failure = failed as { step: number; id: string; name: string } | null;
+      const failure = tested.failures[0];
       if (failure) {
         toast({
-          title: `Step ${failure.step}, ${failure.name}, failed`,
+          ...failedNotice(tested, perNode),
           kind: 'error',
           actions: [
             { label: 'Show the step', onClick: () => showStep(failure.id) },
@@ -66,11 +102,16 @@ export function useRun({ nodes, edges, update, showStep }: Running) {
         });
         return;
       }
+      const time = seconds(performance.now() - started);
+      if (perNode && tested.count > 1) {
+        toast({ title: `Tested on ${tested.count} nodes in ${time}`, body: SEE_OUTPUT });
+        return;
+      }
       const data = (canvas.nodes as CanvasNode[]).filter((node) => node.type === 'inputWorkflowNode' && members.includes(node.id)).map((node) => (node.type === 'inputWorkflowNode' ? node.data.fileName ?? node.data.label : ''));
-      const on = data.length > 0 ? ` on ${listed(data)}` : '';
-      toast({ title: `Tested${on} in ${seconds(performance.now() - started)}`, body: SEE_OUTPUT });
+      const on = data.length > 0 ? ` on ${listed([...new Set(data)])}` : '';
+      toast({ title: `Tested${on} in ${time}`, body: SEE_OUTPUT });
     },
     [update, showStep],
   );
-  return run;
+  return { run, stop, running };
 }

@@ -30,6 +30,20 @@ export function thrownRun(error: unknown): StepRun {
   return { failed: true, message: error instanceof Error ? error.message : String(error), log: '' };
 }
 
+// How many bytes a value on the canvas holds. Counted once for each value, since the panel asks each
+// time it is drawn.
+const counted = new WeakMap<object, number>();
+export function bytesOf(value: unknown): number {
+  if (typeof value !== 'object' || value === null) return 0;
+  let bytes = counted.get(value);
+  if (bytes === undefined) {
+    const { data } = value as { data?: unknown };
+    bytes = typeof data === 'string' ? new TextEncoder().encode(data).length : data instanceof Uint8Array ? data.length : 0;
+    counted.set(value, bytes);
+  }
+  return bytes;
+}
+
 // "820 B", "2.1 kB", "2.1 MB".
 export function sizeOf(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;

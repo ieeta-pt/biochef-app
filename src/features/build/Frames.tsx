@@ -29,10 +29,12 @@ interface FramesProps {
   names: Names;
   setNames: (names: Names) => void;
   run: (members: string[]) => void;
+  stop: () => void;
+  running: string[] | null;
 }
 
 // A frame around each workflow, with its name, which changes there, and a play button when it can run here.
-export function Frames({ canvas, names, setNames, run }: FramesProps) {
+export function Frames({ canvas, names, setNames, run, stop, running }: FramesProps) {
   const phone = useNarrow();
   return (
     <ViewportPortal>
@@ -44,6 +46,7 @@ export function Frames({ canvas, names, setNames, run }: FramesProps) {
           nodes.some((node) => node.type === 'inputWorkflowNode' || (node.type === 'workflowNode' && toolHasNoInputs(node.data.label)));
         const name = nameOf(canvas, members, names);
         const frame = frameAround(bounds, phone);
+        const isRunning = running?.includes(members[0]) ?? false;
         return (
           <div key={members[0]}>
             <div
@@ -51,7 +54,20 @@ export function Frames({ canvas, names, setNames, run }: FramesProps) {
               style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
             />
             <div className="pointer-events-auto absolute flex items-center gap-2 whitespace-nowrap" style={{ left: frame.x + INSET, top: frame.y + INSET, maxWidth: frame.width - INSET * 2 }}>
-              {runs && (
+              {runs && isRunning && (
+                <button
+                  type="button"
+                  aria-label={`Stop ${name}`}
+                  title={`Stop ${name}`}
+                  onClick={stop}
+                  className={`m-0 inline-flex size-7 cursor-pointer items-center justify-center rounded-[7px] narrow:size-14 narrow:rounded-xl border-0 bg-bad p-0 text-white hover:opacity-90 ${focusRing}`}
+                >
+                  <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10">
+                    <rect width="10" height="10" rx="1.5" fill="currentColor" />
+                  </svg>
+                </button>
+              )}
+              {runs && !isRunning && (
                 <button
                   type="button"
                   aria-label={`Run ${name} here`}
@@ -66,7 +82,7 @@ export function Frames({ canvas, names, setNames, run }: FramesProps) {
               )}
               <span className="flex min-w-0 flex-col">
                 <Name name={name} save={(next) => setNames(rename(canvas, members, names, next))} />
-                {runs && <span className="text-xs leading-4 text-muted">Runs here, in your browser</span>}
+                {runs && <span className="text-xs leading-4 text-muted">{isRunning ? 'Running. Stop ends it now.' : 'Runs here, in your browser'}</span>}
               </span>
             </div>
           </div>

@@ -215,22 +215,41 @@ describe('on a phone', () => {
   const feed = [{ source: 'i', sourceHandle: 'out', target: 's', targetHandle: 'in' }];
 
   it('tests the workflow of the step from its foot, and shows what it gave', () => {
-    const phone = { back: vi.fn(), run: vi.fn() };
+    const phone = { back: vi.fn(), run: vi.fn(), stop: vi.fn(), running: null };
     open('s', feed, phone);
     fireEvent.click(screen.getByRole('button', { name: 'Test it' }));
     expect(phone.run).toHaveBeenCalledWith(['i', 's']);
     expect(screen.getByRole('tab', { name: 'Output', selected: true })).toBeTruthy();
   });
 
+  it('stops the workflow of the step from its foot while it runs', () => {
+    const phone = { back: vi.fn(), run: vi.fn(), stop: vi.fn(), running: ['i', 's'] };
+    open('s', feed, phone);
+    expect(screen.queryByRole('button', { name: 'Test it' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(phone.stop).toHaveBeenCalled();
+  });
+
+  it('goes back to the canvas and tests a workflow from Test with', () => {
+    const phone = { back: vi.fn(), run: vi.fn(), stop: vi.fn(), running: null };
+    open('none', [{ source: 'i', sourceHandle: 'out', target: 't', targetHandle: 'in' }], phone);
+    // The other two workflows of this canvas lack something, so they have no button.
+    const [play, ...others] = screen.getAllByRole('button', { name: /^Test / });
+    expect(others).toHaveLength(0);
+    fireEvent.click(play);
+    expect(phone.back).toHaveBeenCalled();
+    expect(phone.run).toHaveBeenCalledWith(['i', 't']);
+  });
+
   it('goes back to the canvas with the arrow', () => {
-    const phone = { back: vi.fn(), run: vi.fn() };
+    const phone = { back: vi.fn(), run: vi.fn(), stop: vi.fn(), running: null };
     open('s', feed, phone);
     fireEvent.click(screen.getByRole('button', { name: 'Back to the canvas' }));
     expect(phone.back).toHaveBeenCalled();
   });
 
   it('has Remove and Use another file under a data block', () => {
-    open('i', [], { back: vi.fn(), run: vi.fn() });
+    open('i', [], { back: vi.fn(), run: vi.fn(), stop: vi.fn(), running: null });
     expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Use another file' })).toBeTruthy();
   });
@@ -259,5 +278,89 @@ describe('What a step gave', () => {
     expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['chrom', 'depth']);
     fireEvent.click(screen.getByRole('button', { name: 'Save as a file' }));
     expect(saved.files).toEqual([['sort.txt', 'chrom\tdepth\nchr1\t3\nchr2\t4\n', 'text/plain']]);
+  });
+});
+
+describe('Test with', () => {
+  const file = (name: string) => ({ name, value: { kind: 'text', data: `${name}\n` } }) as never;
+
+  const rows = () => within(screen.getByRole('list', { name: 'Files of Notes' })).getAllByRole('listitem').map((item) => item.textContent);
+
+  it('gives each file of a data block a node, and the first takes the place of the data it had', () => {
+    open('none', [{ source: 'i', sourceHandle: 'out', target: 'j', targetHandle: 'left' }]);
+    expect(screen.getByRole('radio', { name: /Example data/ }).getAttribute('aria-checked')).toBe('true');
+    act(() => fireEvent.click(screen.getByRole('radio', { name: /My files, one per node/ })));
+    expect(workflow.testWith).toBe('files');
+    expect(screen.queryByRole('list', { name: 'Files of Notes' })).toBeNull();
+    expect(screen.getByText('No file yet. Add one for each node. Until then a test runs once, on the data in the block.')).toBeTruthy();
+    act(() => workflow.addNodeFiles('i', [file('reads_A.fastq'), file('reads_B.fastq')]));
+    act(() => workflow.addNodeFiles('i', [file('reads_C.fastq')]));
+    expect(rows()).toEqual([expect.stringContaining('reads_A.fastqLIST, 14 Bas Node A'), expect.stringContaining('reads_B.fastqLIST, 14 Bas Node B'), expect.stringContaining('reads_C.fastqLIST, 14 Bas Node C')]);
+    const input = workflow.nodes.find((node) => node.id === 'i')!.data as { fileName?: string; outputs?: unknown; moreFiles?: { fileName: string }[] };
+    expect([input.fileName, input.outputs]).toEqual(['reads_A.fastq', { out: { kind: 'text', data: 'reads_A.fastq\n' } }]);
+    expect(input.moreFiles?.map((each) => each.fileName)).toEqual(['reads_B.fastq', 'reads_C.fastq']);
+
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Remove reads_A.fastq, Node A' })));
+    expect(rows()).toEqual([expect.stringContaining('reads_B.fastqLIST, 14 Bas Node A'), expect.stringContaining('reads_C.fastqLIST, 14 Bas Node B')]);
+  });
+
+  it('says beside a file why it cannot run', () => {
+    open('none', [{ source: 'i', sourceHandle: 'out', target: 'j', targetHandle: 'left' }]);
+    act(() => workflow.setTestWith('files'));
+    act(() => workflow.addNodeFiles('i', [file('reads_A.fastq'), { name: 'empty.txt', value: { kind: 'text', data: '' } } as never]));
+    expect(rows()).toEqual([expect.not.stringContaining('empty'), expect.stringContaining('It is empty.')]);
+  });
+
+  it('shows the pairs of two inputs, and says which one lacks a file', () => {
+    open('none');
+    act(() => {
+      workflow.show(
+        {
+          nodes: [
+            { id: 'r', type: 'inputWorkflowNode', position: at, data: { label: 'Reads', outputs: {} } },
+            { id: 'v', type: 'inputWorkflowNode', position: at, data: { label: 'Variants', outputs: {} } },
+            nodes[3],
+          ],
+          edges: [
+            { source: 'r', sourceHandle: 'out', target: 'j', targetHandle: 'left' },
+            { source: 'v', sourceHandle: 'out', target: 'j', targetHandle: 'right' },
+          ],
+          testWith: 'files',
+        },
+        true,
+      );
+    });
+    act(() => workflow.addNodeFiles('r', [file('reads_A.fastq'), file('reads_B.fastq'), file('reads_C.fastq')]));
+    act(() => workflow.addNodeFiles('v', [file('calls_A.vcf'), file('calls_B.vcf')]));
+    expect(screen.getByRole('alert').textContent).toBe('Each data block needs one file for each node, and there are 3 nodes. Variants needs 1 more file.');
+    act(() => workflow.addNodeFiles('v', [file('calls_C.vcf')]));
+    expect(within(screen.getByRole('list', { name: 'Files of each node' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Node A: reads_A.fastq and calls_A.vcf',
+      'Node B: reads_B.fastq and calls_B.vcf',
+      'Node C: reads_C.fastq and calls_C.vcf',
+    ]);
+  });
+});
+
+describe('Output of each node', () => {
+  it('shows what each node gave, and the message of the one that failed', () => {
+    open('t');
+    const ok = (data: string) => ({ failed: false, message: '', log: '', data });
+    act(() =>
+      workflow.update('t', {
+        run: { failed: true, message: 'no INFO/AN in the file', log: '' },
+        nodeRuns: [
+          { name: 'Node A', files: 'test_A.vcf', outputs: { out: { kind: 'text', data: 'a\n' } }, run: ok('a') },
+          { name: 'Node B', files: 'test_B.vcf', outputs: {}, run: { failed: true, message: 'no INFO/AN in the file', log: '' } },
+          { name: 'Node C', files: 'test_C.vcf', outputs: { out: { kind: 'text', data: 'c\n' } }, run: ok('c') },
+        ],
+      }),
+    );
+    act(() => fireEvent.click(screen.getByRole('tab', { name: 'Output' })));
+    expect(screen.getByText('Failed on test_B.vcf')).toBeTruthy();
+    const b = screen.getByRole('region', { name: 'Node B, test_B.vcf' });
+    expect(within(b).getByText('no INFO/AN in the file')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Node A, test_A.vcf' }).textContent).toContain('a');
+    expect(screen.getByRole('region', { name: 'Node C, test_C.vcf' }).textContent).not.toContain('It failed');
   });
 });

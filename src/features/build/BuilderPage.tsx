@@ -228,7 +228,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
     },
     [nodes, onNodesChange, openSide],
   );
-  const run = useRun({ nodes, edges, update: workflow.update, showStep });
+  const { run, stop, running } = useRun({ nodes, edges, testWith: workflow.testWith, update: workflow.update, showStep });
 
   useEffect(() => {
     openDraft();
@@ -399,7 +399,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
 
   const exportWorkflow = (fileName: string, withData: boolean) => {
     setExporting(false);
-    download(fileName, toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names }, { withData, rules: workflowRules }));
+    download(fileName, toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names, testWith: workflow.testWith }, { withData, rules: workflowRules }));
   };
   const askOrExport = () => setExporting(true);
   const canvasTypes = [...new Set(nodes.flatMap((node) => {
@@ -455,6 +455,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
               </button>
             }
             items={[
+              { label: 'Test with', onClick: () => openSide('panel') },
               { label: 'Import', onClick: importWorkflow },
               { label: 'Export', onClick: askOrExport, disabled: nodes.length === 0 },
               { label: 'Clear the canvas', onClick: () => setClearing(true), disabled: nodes.length === 0, apart: true },
@@ -536,6 +537,8 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
           onSelectionChange={onSelectionChange}
           onNodeOpen={onNodeOpen}
           run={run}
+          stop={stop}
+          running={running}
           onDropFiles={(files) => void dropFiles(files)}
           overlay={
             chooser &&
@@ -589,7 +592,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
                 </button>
               </div>
             )}
-            <Panel nodes={nodes} edges={edges} names={names} chosen={chosen} tab={tab} setTab={setTab} workflow={panelWorkflow} phone={phone ? { back: closePanel, run } : undefined} />
+            <Panel nodes={nodes} edges={edges} names={names} chosen={phone ? entryBlock : chosen} tab={tab} setTab={setTab} workflow={panelWorkflow} phone={phone ? { back: closePanel, run, stop, running } : undefined} />
           </aside>
         )}
       </div>

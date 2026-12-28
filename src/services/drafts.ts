@@ -1,4 +1,4 @@
-import { fromFile, writtenNodes, type Read, type WorkflowFile } from '../core/workflow/file';
+import { fromFile, testWithOf, writtenNodes, type Read, type WorkflowFile } from '../core/workflow/file';
 import { withResultNodes } from '../core/workflow/results';
 import { makeBinaryDataValue, makeReferenceDataValue, makeTextDataValue, type DataValue } from '../utils/dataValue';
 import logger from '../utils/logger';
@@ -49,7 +49,7 @@ export function saveDraft(canvas: WorkflowFile): void {
   });
   // Forget the values of inputs that are gone, so a deleted large input does not stay in memory.
   for (const id of stored.keys()) if (!kept.has(id)) stored.delete(id);
-  localStorage.setItem(KEY, JSON.stringify({ nodes, edges: written.edges, viewport: canvas.viewport, names: canvas.names }));
+  localStorage.setItem(KEY, JSON.stringify({ nodes, edges: written.edges, viewport: canvas.viewport, names: canvas.names, ...testWithOf(canvas) }));
 }
 
 async function readBlob(id: string): Promise<DataValue> {
@@ -79,6 +79,12 @@ export async function loadDraft(): Promise<Read | null> {
       if (data.kind !== 'reference') continue;
       used.push(data.data);
       node.data.outputs![key] = await readBlob(data.data);
+    }
+    for (const file of node.data.moreFiles ?? []) {
+      const data = file.out as DataValue;
+      if (data.kind !== 'reference') continue;
+      used.push(data.data);
+      file.out = await readBlob(data.data);
     }
   }
   removeUnreferencedBlobs(used).catch((error: unknown) => logger.error(error));

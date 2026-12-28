@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { resolveCollisions } from '../../core/workflow/collisions';
 import { besideWorkflows, placeBeside, placeUnder, UNDER } from '../../core/workflow/graph';
 import { connectInput, joinWhenAdded } from '../../core/workflow/connections';
-import type { WorkflowFile } from '../../core/workflow/file';
+import { MOST_NODES, type WorkflowFile } from '../../core/workflow/file';
+import { filesOf, holding, type TestWith } from '../../core/workflow/nodeFiles';
 import { freshIds, newId } from '../../core/workflow/ids';
 import { freeName, settleNames, type Names } from '../../core/workflow/names';
 import type { Notice } from '../../core/workflow/notices';
@@ -69,6 +70,7 @@ export function useWorkflow(chosen: string | null) {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [names, setNames] = useState<Names>({});
+  const [testWith, setTestWith] = useState<TestWith>('example');
   const [opened, setOpened] = useState(false);
   const [startViewport, setStartViewport] = useState<Viewport | undefined>();
   // The tools of the draft that are in the catalogue and did not load.
@@ -92,6 +94,7 @@ export function useWorkflow(chosen: string | null) {
       setNodes(asNodes(canvas.nodes));
       setEdges(asEdges(canvas.edges));
       setNames(settleNames(null, canvas, canvas.names ?? {}));
+      setTestWith(canvas.testWith ?? 'example');
       before.current = canvas;
       if (mounted && canvas.viewport) setViewport(canvas.viewport);
       if (!mounted) setStartViewport(canvas.viewport);
@@ -139,7 +142,7 @@ export function useWorkflow(chosen: string | null) {
   useEffect(() => {
     if (!opened) return;
     try {
-      saveDraft({ ...asCanvas(nodes, edges), viewport: getViewport(), names });
+      saveDraft({ ...asCanvas(nodes, edges), viewport: getViewport(), names, testWith });
       setSavedAt(new Date());
       setSaveFailed(false);
       saveFailureShown.current = false;
@@ -150,7 +153,7 @@ export function useWorkflow(chosen: string | null) {
         toast({ title: 'The workflow could not be saved in the browser, so it will not survive a reload.', body: message(error), kind: 'error' });
       }
     }
-  }, [nodes, edges, names, opened, getViewport]);
+  }, [nodes, edges, names, testWith, opened, getViewport]);
 
   const onNodesChange = useCallback((changes: NodeChange[]) => setNodes((previous) => applyNodeChanges(changes, previous)), []);
   const onEdgesChange = useCallback((changes: EdgeChange[]) => setEdges((previous) => applyEdgeChanges(changes, previous)), []);
@@ -357,6 +360,30 @@ export function useWorkflow(chosen: string | null) {
     [insertFiles, update],
   );
 
+  // Files for the nodes of a test: each one after those the data block has. The first takes the
+  // place of data that is not a file.
+  const addNodeFiles = useCallback((into: string, files: ReadFile[]) => {
+    const taken = files.map((file) => ({ fileName: file.name, out: file.value }));
+    setNodes((previous) =>
+      previous.map((node) => {
+        const block = node as unknown as CanvasNode;
+        if (node.id !== into || block.type !== 'inputWorkflowNode') return node;
+        const kept = filesOf(block);
+        return { ...node, data: { ...node.data, label: ownName(block.data.label), ...holding([...kept, ...taken].slice(0, MOST_NODES)), readAs: kept.length > 0 ? block.data.readAs : undefined } };
+      }),
+    );
+  }, []);
+
+  const removeNodeFile = useCallback((from: string, index: number) => {
+    setNodes((previous) =>
+      previous.map((node) => {
+        const block = node as unknown as CanvasNode;
+        if (node.id !== from || block.type !== 'inputWorkflowNode') return node;
+        return { ...node, data: { ...node.data, ...holding(filesOf(block).filter((_, at) => at !== index)) } };
+      }),
+    );
+  }, []);
+
   // A data block with the example of a type, in an empty block that is alone or in a new one.
   // Gives its id.
   const addExample = useCallback(
@@ -392,6 +419,7 @@ export function useWorkflow(chosen: string | null) {
     setNodes([]);
     setEdges([]);
     setNames({});
+    setTestWith('example');
     setChoice(null);
   }, []);
 
@@ -409,6 +437,8 @@ export function useWorkflow(chosen: string | null) {
     edges,
     names,
     setNames,
+    testWith,
+    setTestWith,
     opened,
     startViewport,
     notLoaded,
@@ -434,6 +464,8 @@ export function useWorkflow(chosen: string | null) {
     setInput,
     setResultOf,
     addFiles,
+    addNodeFiles,
+    removeNodeFile,
     choose,
   };
 }

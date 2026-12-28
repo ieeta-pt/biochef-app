@@ -8,9 +8,11 @@ import { nameOf, type Names } from '../../core/workflow/names';
 import { hasValue, lacksOf, setParameter, shownParameters, workflowLacks, type Values } from '../../core/workflow/parameters';
 import { fileNameOf, kindOf, type ResultKind } from '../../core/result';
 import { resultsOf } from '../../core/workflow/results';
-import { firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
+import { bytesOf, firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
+import type { NodeResult } from '../../core/workflow/nodeRuns';
+import { listed } from '../../core/workflow/notices';
 import { isExample, ownName } from '../../core/workflow/tryTool';
-import type { CanvasNode, InputNode, ToolNode, ToolParameter } from '../../core/workflow/types';
+import type { CanvasNode, InputNode, ToolNode, ToolParameter, ToolPort } from '../../core/workflow/types';
 import { chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
 import { getTool } from '../../services/registry/catalog';
 import { workflowRules } from '../../services/workflowRules';
@@ -26,9 +28,10 @@ import { TextArea } from '../../ui/TextArea';
 import { toast } from '../../ui/Toasts';
 import { TypeTag } from '../../ui/TypeTag';
 import { getDefaultExtension } from '../../utils/typeDefinitions';
+import { NodeFiles, TestWith, type TestWithWorkflow } from './TestWith';
 import { asCanvas } from './useWorkflow';
 
-export interface PanelWorkflow {
+export interface PanelWorkflow extends TestWithWorkflow {
   update: (id: string, patch: Record<string, unknown>) => void;
   remove: (id: string) => void;
   setInput: (step: string, input: string, source: { node: string; handle: string } | null) => void;
@@ -36,11 +39,14 @@ export interface PanelWorkflow {
   addFiles: (files: ReadFile[], into: string) => void;
 }
 
-// On a phone the panel takes the whole screen: an arrow back, and in its foot what the frame
-// around the workflow does on a big screen.
+// On a phone the panel takes the whole screen: an arrow back, and in it what the frame around the
+// workflow does on a big screen.
 export interface PhonePanel {
   back: () => void;
   run: (members: string[]) => void;
+  stop: () => void;
+  // The workflow that runs now.
+  running: string[] | null;
 }
 
 interface PanelProps {
@@ -74,20 +80,6 @@ const textOf = (value: unknown): string | null => {
   if (typeof value !== 'object' || value === null || !('kind' in value)) return null;
   const data = value as { kind: string; data: unknown };
   return data.kind === 'text' && typeof data.data === 'string' ? data.data : null;
-};
-
-// Counted once for each value, since the panel asks each time it is drawn.
-const counted = new WeakMap<object, number>();
-const bytesOf = (value: unknown): number => {
-  if (typeof value !== 'object' || value === null) return 0;
-  let bytes = counted.get(value);
-  if (bytes === undefined) {
-    const text = textOf(value);
-    const data = (value as { data?: unknown }).data;
-    bytes = text !== null ? new TextEncoder().encode(text).length : data instanceof Uint8Array ? data.length : 0;
-    counted.set(value, bytes);
-  }
-  return bytes;
 };
 
 function Row({ name, children }: { name: string; children: ReactNode }) {
@@ -149,14 +141,14 @@ const TIPS = [
   'Pull the dot under a block to an empty spot. You only see steps that take what it gives.',
 ];
 
-function CanvasPanel({ nodes, edges, names, phone }: PanelProps) {
+function CanvasPanel({ nodes, edges, names, phone, workflow }: PanelProps) {
   const canvas = asCanvas(nodes, edges);
   const all = workflows(canvas);
   return (
     <section className={`px-5 pb-5 ${phone ? 'pt-2' : 'pt-5'}`}>
       <div className="flex items-center gap-1">
         {phone && <Back back={phone.back} />}
-        <h2 className="m-0 text-[17px] leading-6 font-semibold">This canvas</h2>
+        <h2 className="m-0 text-[17px] leading-6 font-semibold">{phone ? 'Test with' : 'This canvas'}</h2>
       </div>
       <p className="m-0 mt-1 text-sm leading-5 text-soft">Each box is a workflow. Its play button tests it here in the browser.</p>
       {all.length === 0 ? (
@@ -166,24 +158,41 @@ function CanvasPanel({ nodes, edges, names, phone }: PanelProps) {
           {all.map((members) => {
             const steps = canvas.nodes.filter((member) => members.includes(member.id) && member.type === 'workflowNode').length;
             const lacks = workflowLacks(canvas, members, workflowRules);
+            const name = nameOf(canvas, members, names);
             return (
-              <li key={members[0]} className="rounded-xl bg-rail px-4 py-3">
-                <p className="m-0 text-[15px] leading-5 font-semibold">{nameOf(canvas, members, names)}</p>
-                <p className="m-0 mt-0.5 text-[13px] leading-[18px] text-soft">
-                  {steps} {steps === 1 ? 'step' : 'steps'}. {lacks.length === 0 ? (steps > 0 ? 'Ready to test here.' : 'Add a step to test it.') : 'Before it can run:'}
-                </p>
-                {lacks.length > 0 && (
-                  <ul className="m-0 mt-1 list-disc pl-5 text-[13px] leading-[18px] text-soft">
-                    {lacks.map((lack) => (
-                      <li key={lack}>{lack}</li>
-                    ))}
-                  </ul>
+              <li key={members[0]} className="flex items-center gap-3 rounded-xl bg-rail px-4 py-3">
+                {phone && steps > 0 && lacks.length === 0 && (
+                  <button
+                    type="button"
+                    aria-label={`Test ${name}`}
+                    onClick={() => {
+                      phone.back();
+                      phone.run(members);
+                    }}
+                    className={`m-0 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-action p-0 text-white hover:bg-action-dark ${focusRing}`}
+                  >
+                    <Play aria-hidden="true" size={14} fill="currentColor" />
+                  </button>
                 )}
+                <div className="min-w-0">
+                  <p className="m-0 text-[15px] leading-5 font-semibold break-words">{name}</p>
+                  <p className="m-0 mt-0.5 text-[13px] leading-[18px] text-soft">
+                    {steps} {steps === 1 ? 'step' : 'steps'}. {lacks.length === 0 ? (steps > 0 ? 'Ready to test here.' : 'Add a step to test it.') : 'Before it can run:'}
+                  </p>
+                  {lacks.length > 0 && (
+                    <ul className="m-0 mt-1 list-disc pl-5 text-[13px] leading-[18px] text-soft">
+                      {lacks.map((lack) => (
+                        <li key={lack}>{lack}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </li>
             );
           })}
         </ul>
       )}
+      <TestWith nodes={nodes} edges={edges} names={names} workflow={workflow} />
       <ol className="m-0 mt-5 flex list-none flex-col gap-3 p-0 text-[13px] leading-[18px] text-muted">
         {TIPS.map((tip, index) => (
           <li key={tip} className="flex gap-2.5">
@@ -222,18 +231,24 @@ function StepPanel(props: StepProps) {
       </Head>
       <Foot>
         <Button onClick={() => workflow.remove(node.id)}>Remove</Button>
-        {phone && (
-          <Button
-            variant="primary"
-            onClick={() => {
-              const members = workflows(asCanvas(nodes, edges)).find((ids) => ids.includes(node.id)) ?? [node.id];
-              setTab('output');
-              phone.run(members);
-            }}
-          >
-            <Play aria-hidden="true" size={14} fill="currentColor" />
-            Test it
+        {phone?.running?.includes(node.id) ? (
+          <Button variant="danger" onClick={phone.stop}>
+            Stop
           </Button>
+        ) : (
+          phone && (
+            <Button
+              variant="primary"
+              onClick={() => {
+                const members = workflows(asCanvas(nodes, edges)).find((ids) => ids.includes(node.id)) ?? [node.id];
+                setTab('output');
+                phone.run(members);
+              }}
+            >
+              <Play aria-hidden="true" size={14} fill="currentColor" />
+              Test it
+            </Button>
+          )
         )}
       </Foot>
     </>
@@ -320,56 +335,87 @@ function ParametersTab({ node, workflow, recipe }: StepProps & { recipe: string 
   );
 }
 
+// One output as it can be seen and saved.
+function OutputView({ step, output, value, many, node }: { step: string; output: ToolPort; value: unknown; many: boolean; node?: string }) {
+  const text = textOf(value);
+  const size = bytesOf(value);
+  if (size === 0) return <p className="m-0 text-sm leading-5 text-soft">It gave nothing.</p>;
+  const kind = kindOf(output.types, text !== null);
+  return (
+    <ResultView
+      name={[node, readable(output.name)].filter(Boolean).join(', ')}
+      kind={kind}
+      text={text}
+      bytes={size}
+      type={output.types[0] ?? ''}
+      csv={output.types.includes('CSV')}
+      onSave={() => {
+        const data = (value as { data: string | Uint8Array<ArrayBuffer> }).data;
+        const extension = output.types[0] ? getDefaultExtension(output.types[0]) : text !== null ? '.txt' : '.bin';
+        const part = [many ? output.name : null, node ? node.replace('Node ', 'node_') : null].filter(Boolean).join('_');
+        download(fileNameOf(step, part || null, extension), data, MIME[kind]);
+      }}
+    />
+  );
+}
+
+// What each node gave, one after the other, and what it said when it failed.
+function NodeOutputs({ step, runs, outputs }: { step: string; runs: NodeResult[]; outputs: ToolPort[] }) {
+  const failed = runs.filter((result) => result?.run.failed);
+  return (
+    <div className="flex flex-col gap-3">
+      {failed.length > 0 && (
+        <p className="m-0 self-start rounded-md bg-bad-bg px-2 py-1 text-[13px] leading-[18px] text-bad">Failed on {listed(failed.map((result) => result.files))}</p>
+      )}
+      {runs.map((result) =>
+        result ? (
+          <section key={result.name} aria-label={`${result.name}, ${result.files}`} className="flex flex-col gap-2 border-0 border-t border-solid border-line-soft pt-3">
+            <h4 className="m-0 text-sm leading-5 font-semibold">
+              {result.name}, <span className="font-mono font-normal">{result.files}</span>
+            </h4>
+            {result.run.failed ? (
+              <Failure run={result.run} />
+            ) : (
+              outputs.map((output) => <OutputView key={output.name} step={step} output={output} value={result.outputs[output.name]} many={outputs.length > 1} node={result.name} />)
+            )}
+          </section>
+        ) : null,
+      )}
+    </div>
+  );
+}
+
 function OutputTab({ node, nodes, edges, workflow }: StepProps) {
   const [refused, setRefused] = useState<string | null>(null);
   const outputs = workflowRules.toolOf(node.data.label)?.io?.outputs ?? [];
   const coming = resultsOf(asCanvas(nodes, edges), workflowRules)[node.id] ?? [];
-  const shown = node.data as ToolNode['data'] & { run?: StepRun; outputs?: Record<string, unknown>; isRunning?: boolean };
+  const shown = node.data as ToolNode['data'] & { run?: StepRun; outputs?: Record<string, unknown>; isRunning?: boolean; progress?: string; nodeRuns?: NodeResult[] };
+  const perNode = shown.nodeRuns !== undefined;
   return (
     <div className="flex flex-col gap-4">
-      {shown.isRunning && <p className="m-0 text-sm leading-5 text-soft">Running.</p>}
+      {shown.isRunning && <p className="m-0 text-sm leading-5 text-soft">Running{shown.progress ? `, ${shown.progress}` : ''}.</p>}
       {!shown.run && !shown.isRunning && <p className="m-0 text-sm leading-5 text-muted">Test its workflow to see what this step gives.</p>}
-      {shown.run?.failed && <Failure run={shown.run} />}
-      {outputs.map((output) => {
-        const value = shown.outputs?.[output.name];
-        const text = textOf(value);
-        const size = bytesOf(value);
-        return (
-          <section key={output.name} aria-label={readable(output.name)} className="flex flex-col gap-2">
-            {outputs.length > 1 && <h3 className="m-0 text-sm leading-5 font-semibold">{readable(output.name)}</h3>}
-            <Row name="Gives">
-              <Types types={output.types} />
-            </Row>
-            <Checkbox
-              label="Send this back from the nodes"
-              checked={coming.includes(output.name)}
-              onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
-            />
-            {shown.run && !shown.run.failed && size === 0 && <p className="m-0 text-sm leading-5 text-soft">It gave nothing.</p>}
-            {shown.run && !shown.run.failed && size > 0 && (
-              <ResultView
-                name={readable(output.name)}
-                kind={kindOf(output.types, text !== null)}
-                text={text}
-                bytes={size}
-                type={output.types[0] ?? ''}
-                csv={output.types.includes('CSV')}
-                onSave={() => {
-                  const data = (value as { data: string | Uint8Array<ArrayBuffer> }).data;
-                  const kind = kindOf(output.types, text !== null);
-                  const extension = output.types[0] ? getDefaultExtension(output.types[0]) : text !== null ? '.txt' : '.bin';
-                  download(fileNameOf(node.data.label, outputs.length > 1 ? output.name : null, extension), data, MIME[kind]);
-                }}
-              />
-            )}
-          </section>
-        );
-      })}
+      {!perNode && shown.run?.failed && <Failure run={shown.run} />}
+      {outputs.map((output) => (
+        <section key={output.name} aria-label={readable(output.name)} className="flex flex-col gap-2">
+          {outputs.length > 1 && <h3 className="m-0 text-sm leading-5 font-semibold">{readable(output.name)}</h3>}
+          <Row name="Gives">
+            <Types types={output.types} />
+          </Row>
+          <Checkbox
+            label="Send this back from the nodes"
+            checked={coming.includes(output.name)}
+            onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
+          />
+          {!perNode && shown.run && !shown.run.failed && <OutputView step={node.data.label} output={output} value={shown.outputs?.[output.name]} many={outputs.length > 1} />}
+        </section>
+      ))}
       {refused && (
         <p role="alert" className="m-0 text-[13px] leading-[18px] font-semibold text-bad">
           {refused}
         </p>
       )}
+      {perNode && <NodeOutputs step={node.data.label} runs={shown.nodeRuns!} outputs={outputs} />}
     </div>
   );
 }
@@ -398,7 +444,7 @@ export function Failure({ run }: { run: StepRun }) {
 type DataProps = PanelProps & { node: InputNode };
 
 function DataPanel(props: DataProps) {
-  const { node, tab, setTab, workflow, phone } = props;
+  const { node, nodes, edges, tab, setTab, workflow, phone } = props;
   const value = node.data.outputs?.out;
   const text = textOf(value);
   const size = bytesOf(value);
@@ -445,7 +491,16 @@ function DataPanel(props: DataProps) {
           <p className="m-0 mt-1.5 text-[13px] leading-[18px] text-muted">Its content fits more than one type. The steps after it read it as this one.</p>
         </div>
       )}
-      <Button onClick={choose}>{empty ? 'Choose a file' : 'Replace the file'}</Button>
+      {workflow.testWith === 'files' ? (
+        <section aria-labelledby={`node-files-${node.id}`} className="flex flex-col gap-1">
+          <h3 id={`node-files-${node.id}`} className="m-0 text-[13px] leading-[18px] font-semibold text-soft">
+            Files, one per node
+          </h3>
+          <NodeFiles node={node} nodes={nodes} edges={edges} workflow={workflow} />
+        </section>
+      ) : (
+        <Button onClick={choose}>{empty ? 'Choose a file' : 'Replace the file'}</Button>
+      )}
       {!node.data.fileName && (text !== null || empty) && (text ?? '').length <= TYPING_LIMIT && (
         <Field label={empty ? 'Or type it here' : example ? 'What it holds' : 'Typed here'}>
           <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { label: ownName(node.data.label), outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined })} />

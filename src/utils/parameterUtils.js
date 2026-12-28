@@ -1,5 +1,5 @@
 import { getToolParameters } from "../services/registry/catalog";
-import { runTools } from "../services/runTools";
+import { runTools } from "../services/browserRuntime";
 
 export function validateParameters(toolName, parameters) {
   const errors = {};

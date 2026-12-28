@@ -20,7 +20,8 @@ vi.mock('../../services/registry/catalog', () => ({
   toolReferenceOf: (tool: Tool) => tool.repo,
   toolHasNoInputs: () => false,
 }));
-vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: () => undefined }));
+const drafts = vi.hoisted(() => [] as { testWith?: string }[]);
+vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: (canvas: { testWith?: string }) => drafts.push(canvas) }));
 const toasts = vi.hoisted(() => [] as { title: string; body?: string }[]);
 vi.mock('../../ui/Toasts', () => ({ toast: (notice: { title: string; body?: string }) => toasts.push(notice) }));
 
@@ -177,12 +178,24 @@ describe('files chosen from a data block', () => {
   });
 });
 
+describe('what a test runs on', () => {
+  it('is kept with the draft, and goes back to the usual when the canvas is cleared', () => {
+    act(() => workflow.setTestWith('files'));
+    expect(drafts.at(-1)?.testWith).toBe('files');
+    act(() => workflow.clear());
+    expect(drafts.at(-1)?.testWith).toBe('example');
+  });
+});
+
 describe('a file in the place of an example', () => {
   it('takes the name of the example off the block, and leaves another name as it is', () => {
     const file = { name: 'a.fa', size: 4, value: { kind: 'text', data: 'ACGT' } } as ReadFile;
     act(() => workflow.update('input-1', { label: 'Example FASTA', outputs: { out: { kind: 'text', data: '>x' } } }));
     act(() => workflow.addFiles([file], 'input-1'));
     expect(workflow.nodes[0].data).toMatchObject({ label: 'Input', fileName: 'a.fa' });
+    act(() => workflow.update('input-1', { label: 'Example FASTA', outputs: { out: { kind: 'text', data: '>x' } }, fileName: undefined }));
+    act(() => workflow.addNodeFiles('input-1', [file, { ...file, name: 'b.fa' }]));
+    expect(workflow.nodes[0].data).toMatchObject({ label: 'Input', fileName: 'a.fa', moreFiles: [{ fileName: 'b.fa' }] });
     act(() => workflow.update('input-1', { label: 'Tumour reads' }));
     act(() => workflow.addFiles([file], 'input-1'));
     expect(workflow.nodes[0].data.label).toBe('Tumour reads');

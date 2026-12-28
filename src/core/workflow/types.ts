@@ -44,10 +44,17 @@ interface NodeBase {
   selected?: boolean;
 }
 
+// One file of a data block, for one node of a test.
+export interface NodeFile {
+  fileName?: string;
+  out: unknown;
+}
+
 export interface InputNode extends NodeBase {
   type: 'inputWorkflowNode';
   // The name of the file it holds, and the type chosen for it when its content fits more than one.
-  data: { label: string; outputs?: Record<string, unknown>; fileName?: string; readAs?: string };
+  // When each file stands for a node, the first is the one it holds and the others are in moreFiles.
+  data: { label: string; outputs?: Record<string, unknown>; fileName?: string; readAs?: string; moreFiles?: NodeFile[] };
 }
 
 export interface OutputNode extends NodeBase {
