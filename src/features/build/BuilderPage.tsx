@@ -24,9 +24,11 @@ import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
 import { ExportDialog } from './ExportDialog';
 import { SHARE, sharedCanvas } from '../../services/share';
+import { goToRun, runInLabel } from './runIn';
 import { ShareDialog } from './ShareDialog';
 import { takeForBuilder, waitsForBuilder } from '../../services/forBuilder';
-import { takeReturn } from '../../services/login/login';
+import { session, takeReturn } from '../../services/login/login';
+import { settings } from '../../services/settings';
 import { Start, type StartView } from './Start';
 import { Templates } from './Templates';
 import { focusRing } from '../../ui/focus';
@@ -48,6 +50,8 @@ import { withJoins } from './join';
 // take the whole screen.
 const NO_LEFT = 1100;
 const NO_RIGHT = 900;
+// Below this one the name of the workflow has no room beside every button.
+const FEW_BUTTONS = 960;
 
 const COMMON_STEPS = 'Common steps. Click a block on the canvas to see what can come after it.';
 
@@ -111,6 +115,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const phone = useNarrow();
   const withLeft = useWideEnough(NO_LEFT + 1);
   const withRight = useWideEnough(NO_RIGHT + 1);
+  const roomy = useWideEnough(FEW_BUTTONS + 1);
   // Which block is chosen, apart from whether its panel is open: on a phone the panel
   // closes and the block stays chosen.
   const [chosen, setChosen] = useState<string | null>(null);
@@ -466,6 +471,24 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const startWorkflow = { ...workflow, addData: openStart, clear: clearCanvas };
 
   const title = titleOf(asCanvas(nodes, edges), names);
+  // Running in a study needs an account, and studies in the settings.
+  const runLabel = runInLabel({ studies: Boolean(settings().studies), signedIn: session() !== null });
+  const runIn = runLabel && {
+    label: runLabel,
+    go: () =>
+      void goToRun(session() !== null, chosen, navigate).catch((error: unknown) => toast({ title: error instanceof Error ? error.message : String(error), kind: 'error' })),
+  };
+  // What goes under More when the header has no room for a button for each.
+  const files = [
+    { label: 'Import', onClick: importWorkflow },
+    { label: 'Export', onClick: askOrExport, disabled: nodes.length === 0 },
+    { label: 'Share', onClick: openShare },
+  ];
+  const more = (look: string) => (
+    <button type="button" aria-label="More" className={`m-0 inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-solid bg-white text-ink hover:bg-hover data-popup-open:bg-hover ${look} ${focusRing}`}>
+      <Ellipsis aria-hidden="true" size={22} />
+    </button>
+  );
   const time = workflow.savedAt?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const subtitle = nodes.length === 0 ? 'Nothing on the canvas yet.' : workflow.saveFailed ? 'Not saved in this browser.' : time ? `Saved only in this browser at ${time}.` : '';
   const showRight = (withRight && !phone) || panelOpen;
@@ -501,16 +524,11 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
         </div>
         {phone ? (
           <Menu
-            trigger={
-              <button type="button" aria-label="More" className={`m-0 inline-flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-ink hover:bg-hover data-popup-open:bg-hover ${focusRing}`}>
-                <Ellipsis aria-hidden="true" size={22} />
-              </button>
-            }
+            trigger={more('size-12 border-transparent')}
             items={[
               { label: 'Test with', onClick: () => openSide('panel') },
-              { label: 'Import', onClick: importWorkflow },
-              { label: 'Export', onClick: askOrExport, disabled: nodes.length === 0 },
-              { label: 'Share', onClick: openShare },
+              ...files,
+              ...(runIn ? [{ label: runIn.label, onClick: runIn.go }] : []),
               { label: 'Clear the canvas', onClick: () => setClearing(true), disabled: nodes.length === 0, apart: true },
             ]}
           />
@@ -526,9 +544,16 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
               Test with
             </Button>
           )}
-          <Button onClick={importWorkflow}>Import</Button>
-          <Button disabled={nodes.length === 0} onClick={askOrExport}>Export</Button>
-          <Button aria-haspopup="dialog" aria-expanded={sharing} onClick={openShare}>Share</Button>
+          {roomy ? (
+            <>
+              <Button onClick={importWorkflow}>Import</Button>
+              <Button disabled={nodes.length === 0} onClick={askOrExport}>Export</Button>
+              <Button aria-haspopup="dialog" aria-expanded={sharing} onClick={openShare}>Share</Button>
+            </>
+          ) : (
+            <Menu trigger={more('size-11 border-line')} items={files} />
+          )}
+          {runIn && <Button variant="primary" onClick={runIn.go}>{runIn.label}</Button>}
         </div>
         )}
       </header>

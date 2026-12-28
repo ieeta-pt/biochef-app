@@ -50,6 +50,10 @@ export interface Return {
   then: Then;
   idToken?: string;
   accessToken?: string;
+  // When the access token stops working, in ms.
+  accessEnds?: number;
+  // Only in memory, for whoever must revoke it.
+  refreshToken?: string;
   error?: string;
 }
 
@@ -234,7 +238,10 @@ export async function finishLogin(): Promise<void> {
     const claims = oauth.getValidatedIdTokenClaims(result)!;
     const idToken = result.id_token!;
     sessionStorage.removeItem(SILENT_ASKED);
-    if (pending.then) returns.set(pending.then.kind, { then: pending.then, idToken, accessToken: result.access_token });
+    if (pending.then) {
+      const accessEnds = typeof result.expires_in === 'number' ? Date.now() + result.expires_in * 1000 : undefined;
+      returns.set(pending.then.kind, { then: pending.then, idToken, accessToken: result.access_token, accessEnds, refreshToken: result.refresh_token });
+    }
     if (!pending.nonce.startsWith(LOGIN_NONCE_PREFIX)) return;
     const person: Person = {
       issuer: claims.iss,
@@ -265,6 +272,12 @@ export function idToken(): string {
   const current = session();
   if (!current || current.expiresAt - Date.now() < USABLE_FOR) throw new NeedsLogin();
   return current.idToken;
+}
+
+// Ends a refresh token at LS Login. It ends the access tokens of that login too.
+export async function revokeToken(token: string): Promise<void> {
+  const response = await oauth.revocationRequest(await authorizationServer(), login().client, oauth.None(), token, patience);
+  await oauth.processRevocationResponse(response);
 }
 
 // What finishLogin left for a page, once.

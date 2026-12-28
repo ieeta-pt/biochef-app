@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { stepsInOrder, UNNAMED } from '../../core/approvals';
 import type { ApprovedWorkflow } from '../../core/approvals';
 import { approvedText, beforeRun, datasetsFor, inputsOf, nodeReason, sendText, stops } from '../../core/beforeRun';
-import type { Check, Keys, RunFacts } from '../../core/beforeRun';
+import type { Check, Chosen, Keys, RunFacts } from '../../core/beforeRun';
+import { sentText } from '../../core/jobRequest';
 import { digest as digestOf, keysNonce } from '../../core/signed';
 import { nodeLetter } from '../../core/siteData';
-import { shortDay } from '../../core/studyNews';
+import { names, shortDay } from '../../core/studyNews';
 import { toolReference } from '../../core/workflow/file';
 import type { WorkflowFile } from '../../core/workflow/file';
 import { listed } from '../../core/workflow/notices';
@@ -17,6 +18,9 @@ import type { StudyWorkflow } from '../../core/workflow/studyForm';
 import type { CanvasNode } from '../../core/workflow/types';
 import { coordinator } from '../../services/coordinator';
 import { currentKeys } from '../../services/keys';
+import { comeBack, forgetUnsent, sendAgain, startSend, unsentOf } from '../../services/submitJob';
+import type { Plan, Sent } from '../../services/submitJob';
+import type { Unsent } from '../../services/sendStore';
 import { session } from '../../services/login/login';
 import { managersRead } from '../../services/managersRead';
 import { catalogueTools } from '../../services/registry/catalog';
@@ -125,6 +129,46 @@ async function studyCanvas(stored: StoredWorkflow): Promise<{ canvas: WorkflowFi
   return 'canvas' in opened ? { canvas: opened.canvas } : { error: `${listed(opened.notLoaded)} did not load. Try again in a moment.` };
 }
 
+// Sends what was chosen, goes on with it after LS Login, and keeps a run the coordinator did not answer.
+function useSend(id: string, digest: string | null) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState<Wrong | null>(null);
+  const [unsent, setUnsent] = useState<Unsent[]>([]);
+  // A second press before the first answer sends nothing more.
+  const going = useRef(false);
+  const refresh = useCallback(() => {
+    unsentOf(id).then((all) => setUnsent(all.filter((u) => u.digest === digest)), (error: unknown) => console.warn('The runs not sent were not read', error));
+  }, [id, digest]);
+  const run = useCallback(
+    async (work: () => Promise<Sent | null>) => {
+      if (going.current) return;
+      going.current = true;
+      setBusy(true);
+      setWrong(null);
+      try {
+        const sent = await work();
+        if (sent) {
+          toast({ title: sentText(sent.nodes), body: 'Its runs show in the study.' });
+          navigate(`/studies/${encodeURIComponent(sent.studyId)}`);
+        }
+      } catch (error) {
+        setWrong(wrongOf(error));
+      } finally {
+        going.current = false;
+        setBusy(false);
+        refresh();
+      }
+    },
+    [navigate, refresh],
+  );
+  useEffect(() => {
+    refresh();
+    void run(comeBack);
+  }, [refresh, run]);
+  return { busy, wrong, unsent, send: (plan: Plan) => run(() => startSend(plan)), again: (u: Unsent) => run(() => sendAgain(u)), forget: (u: Unsent) => forgetUnsent(u).then(refresh) };
+}
+
 const TONE: Record<string, BadgeTone> = { Approved: 'ok', 'Needs approval': 'warn', Refused: 'bad', 'Approval taken back': 'neutral', 'Not verified': 'neutral' };
 const THREE_DAYS = 3 * 24 * 3600_000;
 
@@ -168,6 +212,7 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
   const keys = useKeys(version);
   const actions = useWorkflowActions(study, version, live.reload);
   const [sharing, setSharing] = useState(false);
+  const sending = useSend(id, digest);
 
   // Each node of the version, whether it can run this workflow, and what goes to each input.
   const cells = study.approvals?.find((a) => a.stored.digest === digest)?.cells ?? [];
@@ -187,7 +232,7 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
       const options = datasetsFor(row.described, accepts);
       const chosen = options.length === 1 ? options[0] : options.find((d) => d.id === choices.datasets[datasetKey(row.node, input)]);
       if (!chosen) return { node: row.node, input, inputName: inputName(input), missing: true as const };
-      return { node: row.node, input, inputName: inputName(input), title: chosen.title, type: 'data_type' in chosen ? chosen.data_type : undefined, references: 'references' in chosen ? chosen.references : undefined, accepts };
+      return { node: row.node, input, inputName: inputName(input), dataset: chosen.id, title: chosen.title, type: 'data_type' in chosen ? chosen.data_type : undefined, references: 'references' in chosen ? chosen.references : undefined, accepts };
     }),
   );
 
@@ -244,16 +289,27 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
       ? 'Each node decides first. You can leave this page, and run it from the study once they approve it.'
       : 'No node of the study runs it now. The page of the study says what each one decided.';
   } else {
-    const blocked = stops(checks) || ticked.length === 0;
+    // A node is asked only for data the study names, so one with nothing chosen gets nothing.
+    const without = ticked.filter((r) => !datasets.some((d) => d.node === r.node && !('missing' in d))).map((r) => r.node);
+    const blocked = stops(checks) || ticked.length === 0 || without.length > 0;
     action = (
       <>
-        <Button variant="primary" disabled={blocked} onClick={() => toast({ title: 'Not sent', body: 'This page checks the run. Sending it to the nodes is not here yet.' })}>
+        <Button variant="primary" disabled={blocked} busy={sending.busy} onClick={() => digest && void sending.send({ studyId: id, digest, nodes: ticked.map((r) => ({ node: r.node, inputs: Object.fromEntries(datasets.filter((d): d is Chosen => d.node === r.node && !('missing' in d)).map((d) => [d.input, d.dataset])) })) })}>
           {ticked.length ? sendText(ticked.map((r) => r.node)) : 'Choose a node'}
         </Button>
         {!narrow && <Button onClick={back.go}>Cancel</Button>}
       </>
     );
-    note = ticked.length === 0 ? 'Tick at least one node.' : stops(checks) ? 'It does not go while a line above has a cross.' : null;
+    note =
+      ticked.length === 0
+        ? 'Tick at least one node.'
+        : stops(checks)
+          ? 'It does not go while a line above has a cross.'
+          : !canvas
+            ? 'It does not go until the page has read which data each input takes.'
+            : without.length
+              ? `It does not go until ${names(without)} ${without.length === 1 ? 'has' : 'have'} data for this workflow.`
+              : null;
   }
 
   const before = (
@@ -264,6 +320,16 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
           <CheckLine key={index} check={check} act={fix(check)} />
         ))}
       </ul>
+      {sending.unsent.map((u) => (
+        <div key={u.key} role="status" className="mt-2 flex flex-col gap-2 rounded-lg bg-warn-bg px-3 py-2.5 text-sm leading-5 text-warn">
+          <p className="m-0 break-words">A run to {names(u.nodes)} was not sent, or its answer did not come back. Send it again to send the same request.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button busy={sending.busy} onClick={() => void sending.again(u)}>Send again</Button>
+            <Button onClick={() => void sending.forget(u)}>Forget it</Button>
+          </div>
+        </div>
+      ))}
+      {sending.wrong && <div className="mt-2"><WrongLine wrong={sending.wrong} /></div>}
       {!narrow && (action || note) && (
         <div className="mt-1 flex flex-col gap-2 border-0 border-t border-solid border-line-soft pt-4">
           {action && <div className="flex flex-wrap gap-2">{action}</div>}

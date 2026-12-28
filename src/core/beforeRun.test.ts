@@ -3,7 +3,7 @@ import { approvedText, beforeRun, datasetsFor, inputsOf, nodeReason, notChecked,
 import type { Chosen, RunFacts } from './beforeRun';
 import type { Canvas, Rules } from './workflow/types';
 
-const chosen = (node: string, change: Partial<Chosen> = {}): Chosen => ({ node, input: 'in-1', inputName: 'Variants', title: `Variants of ${node}`, type: 'VCF', references: ['GRCh38'], accepts: ['VCF'], ...change });
+const chosen = (node: string, change: Partial<Chosen> = {}): Chosen => ({ node, input: 'in-1', inputName: 'Variants', dataset: `${node}-variants`, title: `Variants of ${node}`, type: 'VCF', references: ['GRCh38'], accepts: ['VCF'], ...change });
 const facts = (change: Partial<RunFacts> = {}): RunFacts => ({
   tools: [{ name: 'View (BCFtools)', listed: true }, { name: 'Query (BCFtools)', listed: true }],
   held: { text: null, all: false },

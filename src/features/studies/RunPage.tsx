@@ -11,7 +11,7 @@ import { NeedsLogin } from '../../services/http';
 import { PHRASES, session, startLogin, takeReturn, tokenForAction, whenSignedOut } from '../../services/login/login';
 import { openWorkflow } from '../../services/openWorkflow';
 import { catalogueTools } from '../../services/registry/catalog';
-import { shareProblem, shareTargets, typesNeeded } from '../../services/share';
+import { RUN, shareProblem, shareTargets, typesNeeded } from '../../services/share';
 import type { Target } from '../../services/share';
 import { useCatalogue } from '../../services/useCatalogue';
 import { workflowRules } from '../../services/workflowRules';
@@ -27,7 +27,6 @@ import { useRunChoices } from './runKept';
 import { Centred, RunInStudy } from './RunInStudy';
 import type { Catalogue } from './RunInStudy';
 
-const RUN = 'run';
 const HERE = 'here';
 // Studies shown before searching for the others, as in Share.
 const SHOWN = 3;
@@ -92,14 +91,19 @@ function FromBuilder() {
   const [choices, choose] = useRunChoices('build');
   const [login, setLogin] = useState<'in' | 'out' | 'ended'>(() => (session() ? 'in' : 'out'));
   useEffect(() => whenSignedOut(() => setLogin('out')), []);
-  // Back from LS Login, it goes on with what was chosen, which this tab kept.
-  useEffect(() => void takeReturn(RUN), []);
+  // Back from LS Login, which the person asked for to run it in a study: with the block chosen in the
+  // builder, when they signed in from there, or with what was chosen here, which this tab kept.
+  const [signedIn, setSignedIn] = useState<{ block: unknown } | null>(null);
+  useEffect(() => {
+    const then = takeReturn(RUN)?.then;
+    if (then) setSignedIn({ block: then.block });
+  }, []);
 
   const canvas = opened && 'canvas' in opened ? opened.canvas : null;
   const groups = useMemo(() => (canvas ? workflows(canvas).filter((ids) => canvas.nodes.some((n) => n.type === 'workflowNode' && ids.includes(n.id))) : []), [canvas]);
   // Coming from the builder, it is the workflow of the block chosen there, and it goes to a study,
   // whatever was chosen on this page before.
-  const came = location.state as { block?: unknown } | null;
+  const came = (location.state as { block?: unknown } | null) ?? signedIn;
   const fromBlock = came ? groups.findIndex((ids) => ids.includes(String(came.block))) : -1;
   const picked = Math.min(fromBlock === -1 ? (choices.picked ?? 0) : fromBlock, Math.max(groups.length - 1, 0));
   const chosenWhere = came && choices.where === HERE ? undefined : choices.where;
@@ -107,6 +111,7 @@ function FromBuilder() {
     if (!came || !canvas) return;
     choose((now) => ({ ...now, picked, where: chosenWhere }));
     // Once taken it goes, so a reload keeps what the person changed here since.
+    setSignedIn(null);
     navigate(location.pathname, { replace: true, state: null });
   }, [came, canvas]);
   const members = groups[picked] ?? [];

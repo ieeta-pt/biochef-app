@@ -10,7 +10,7 @@ export type Fix = { kind: 'retry' } | { kind: 'account' } | { kind: 'leave out';
 export type Check = { mark: Mark; text: string; fix?: Fix };
 
 // One dataset chosen for one input in one node.
-export type Chosen = { node: string; input: string; inputName: string; title: string; type?: string; references?: string[]; accepts: string[] };
+export type Chosen = { node: string; input: string; inputName: string; dataset: string; title: string; type?: string; references?: string[]; accepts: string[] };
 export type Keys = 'same' | 'other' | 'none' | 'not a member' | 'reading';
 
 export type RunFacts = {

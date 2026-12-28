@@ -92,8 +92,9 @@ async function fetchList(): Promise<SiteList> {
   return list;
 }
 
-export async function readSiteList(): Promise<ReadList> {
-  if (!kept || Date.now() - kept.at > KEEP_FOR) kept = { at: Date.now(), list: await fetchList() };
+// `fresh` reads it again, as before sealing anything to the keys it lists.
+export async function readSiteList({ fresh = false } = {}): Promise<ReadList> {
+  if (fresh || !kept || Date.now() - kept.at > KEEP_FOR) kept = { at: Date.now(), list: await fetchList() };
   return { list: kept.list, expired: Date.parse(kept.list.expires_at) <= Date.now() };
 }
 

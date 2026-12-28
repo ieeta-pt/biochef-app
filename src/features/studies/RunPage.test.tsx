@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AtNode } from '../../core/decisions';
 import { digest, keysNonce, versionDigest } from '../../core/signed';
@@ -24,12 +24,42 @@ const svc = vi.hoisted(() => ({
   added: [] as { ask?: boolean; about?: { name: string } }[],
   draft: null as WorkflowFile | null,
   gives: ['TEXT'],
+  // What LS Login brings back to the page.
+  back: null as { then: { kind: string; block?: string | null } } | null,
+  // The study of the run that comes back from being sent.
+  sentTo: 'a-study',
+  plans: [] as unknown[],
+  unsent: [] as { key: string; nodes: string[]; digest: string }[],
+  agained: [] as string[],
+  release: null as null | (() => void),
+  hang: false,
+}));
+vi.mock('../../services/submitJob', () => ({
+  comeBack: async () => null,
+  unsentOf: async () => svc.unsent,
+  forgetUnsent: async (u: { key: string }) => void (svc.unsent = svc.unsent.filter((x) => x.key !== u.key)),
+  sendAgain: async (u: { key: string; nodes: string[] }) => {
+    svc.agained.push(u.key);
+    svc.unsent = [];
+    return { jobId: 'job-1', studyId: svc.sentTo, nodes: u.nodes };
+  },
+  startSend: (plan: { nodes: { node: string }[] }) => {
+    svc.plans.push(plan);
+    return new Promise((resolve) => {
+      svc.release = () => resolve({ jobId: 'job-1', studyId: svc.sentTo, nodes: plan.nodes.map((n) => n.node) });
+    });
+  },
 }));
 vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
   session: () => ({ person: { issuer: 'https://login.test/', sub: 'b@example.org' } }),
   tokenForAction: async () => 'token',
   startLogin: async () => undefined,
+  takeReturn: () => {
+    const back = svc.back;
+    svc.back = null;
+    return back;
+  },
 }));
 vi.mock('../../services/studies', () => ({
   studies: {
@@ -75,7 +105,7 @@ vi.mock('../../services/registry/catalog', () => {
       name === 'View (BCFtools)' ? tool(name, () => ['VCF'], VIEW) : name === 'Query (BCFtools)' ? tool(name, () => svc.gives, QUERY) : undefined,
     getToolParameters: () => ({}),
     getAllTools: () => tools,
-    loadTool: async () => true,
+    loadTool: () => (svc.hang ? new Promise<boolean>(() => undefined) : Promise.resolve(true)),
     loadToolIndex: async () => true,
     catalogueTools: () => tools,
   };
@@ -129,6 +159,9 @@ function Where() {
   const { pathname, state } = useLocation();
   return <p>The builder {pathname} {JSON.stringify(state)}</p>;
 }
+function Study() {
+  return <p>The study {useParams().id}</p>;
+}
 const show = (path: string, state?: unknown) =>
   render(
     <MemoryRouter initialEntries={[{ pathname: path, state }]}>
@@ -136,7 +169,7 @@ const show = (path: string, state?: unknown) =>
         <Route path="/build/run" element={<RunPage />} />
         <Route path="/studies/:id/run/:digest" element={<RunPage />} />
         <Route path="/build" element={<Where />} />
-        <Route path="/studies/:id" element={<p>The study</p>} />
+        <Route path="/studies/:id" element={<Study />} />
         <Route path="/account" element={<p>The account</p>} />
       </Routes>
     </MemoryRouter>,
@@ -154,7 +187,7 @@ const said = (element: HTMLElement) => {
 };
 const lines = () => within(screen.getByRole('region', { name: 'Before it runs' })).getAllByRole('listitem').map(said);
 
-beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'] }));
+beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'], plans: [], unsent: [], agained: [], release: null, hang: false }));
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
@@ -390,6 +423,33 @@ describe('the two addresses', () => {
     expect(which().value).toBe('1');
   });
 
+  it('takes the workflow of the block chosen in the builder before signing in', async () => {
+    await make({ inStudy: false });
+    svc.draft = twoWorkflows();
+    svc.back = { then: { kind: 'run', block: copy(VIEW_STEP) } };
+    show('/build/run');
+    await settle();
+    expect(which().value).toBe('1');
+    // After it, what is chosen here stands.
+    fireEvent.change(which(), { target: { value: '0' } });
+    expect(which().value).toBe('0');
+    cleanup();
+  });
+
+  it('goes to a study after a sign-in from this page, with the workflow chosen here', async () => {
+    await make({ inStudy: false });
+    svc.draft = twoWorkflows();
+    show('/build/run', { block: copy(VIEW_STEP) });
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: /This browser/ }));
+    cleanup();
+    svc.back = { then: { kind: 'run' } };
+    show('/build/run');
+    await settle();
+    expect(which().value).toBe('1');
+    expect((screen.getByRole('radio', { name: /The study Rare variants/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
   it('goes to a study that takes the workflow when the one chosen before no longer does', async () => {
     await make();
     svc.draft = canvasOf();
@@ -431,5 +491,50 @@ describe('when the session ends', () => {
     svc.viewFails = null;
     await open(own);
     expect((screen.getByRole('checkbox', { name: 'Run in node-c' }) as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe('sending it', () => {
+  it('does not send before the page knows which data goes to each input', async () => {
+    svc.hang = true;
+    const { own } = await make();
+    await open(own);
+    expect((screen.getByRole('button', { name: 'Send to 3 nodes' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('It does not go until the page has read which data each input takes.')).toBeTruthy();
+  });
+
+  it('sends what was chosen once for two presses, and opens the study with the nodes it went to', async () => {
+    const { own } = await make();
+    await open(own);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Run in node-b' }));
+    const send = screen.getByRole('button', { name: 'Send to 2 nodes' });
+    await act(async () => {
+      fireEvent.click(send);
+      fireEvent.click(send);
+    });
+    expect(svc.plans).toEqual([{ studyId: V.study_id, digest: own, nodes: [{ node: 'node-a', inputs: { 'input-1766432000000': 'node-a-variants' } }, { node: 'node-c', inputs: { 'input-1766432000000': 'node-c-variants' } }] }]);
+    await act(async () => svc.release!());
+    await settle();
+    // The study of the run, whatever study the page had.
+    expect(screen.getByText('The study a-study')).toBeTruthy();
+  });
+
+  it('shows a run that was not sent, to send again or forget', async () => {
+    const { own } = await make();
+    svc.unsent = [{ key: 'k-1', nodes: ['node-a', 'node-b'], digest: own }];
+    await open(own);
+    expect(screen.getByText('A run to node-a and node-b was not sent, or its answer did not come back. Send it again to send the same request.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forget it' }));
+    await settle();
+    expect(screen.queryByText(/was not sent, or its answer/)).toBeNull();
+
+    svc.unsent = [{ key: 'k-2', nodes: ['node-a'], digest: own }];
+    cleanup();
+    await open(own);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send again' })));
+    await settle();
+    expect(svc.agained).toEqual(['k-2']);
+    // The study of the run, whatever study the page had.
+    expect(screen.getByText('The study a-study')).toBeTruthy();
   });
 });
