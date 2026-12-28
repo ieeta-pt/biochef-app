@@ -74,6 +74,26 @@ describe('opening what a node sent', () => {
     expect(await checkPartial(five.partial, run, five.nodes, five.open)).toEqual({ problem: CHANGED });
   });
 
+  it('takes as not from the node one signed by it about another study version, workflow or node', async () => {
+    const good = [{ name: 'step-1-out', data: 'a\n' }];
+    for (const predicate of [{ study_digest: `sha256:${'1'.repeat(64)}` }, { workflow_digest: `sha256:${'2'.repeat(64)}` }, { node: 'node-y' }]) {
+      const one = await made(good, { predicate });
+      expect(await checkPartial(one.partial, run, one.nodes, one.open)).toEqual({ problem: notFrom('node-x') });
+    }
+  });
+
+  it('refuses a tar without a file the statement names', async () => {
+    const digest = async (text: string) => (await sha256(new TextEncoder().encode(text))).slice(7);
+    const fewer = await made([{ name: 'step-1-out', data: 'a\n' }], { subject: [{ name: 'step-1-out', digest: { sha256: await digest('a\n') } }, { name: 'step-2-out', digest: { sha256: await digest('b\n') } }] });
+    expect(await checkPartial(fewer.partial, run, fewer.nodes, fewer.open)).toEqual({ problem: CHANGED });
+  });
+
+  it('refuses a file named .. on its own', async () => {
+    // The tar reads it as a file without a name, and that is refused too.
+    const up = await made([{ name: '..', data: 'a\n' }]);
+    expect(await checkPartial(up.partial, run, up.nodes, up.open)).toEqual({ problem: CHANGED });
+  });
+
   it('takes a good result of another run as not from the node, signature and all', async () => {
     const checked = await checkPartial(V.partial_released, { ...run, request_id: 'run-0002' }, list, openWithA);
     expect(checked).toEqual({ problem: notFrom('node-a') });
@@ -126,6 +146,16 @@ describe('opening what a node sent', () => {
     expect('files' in opened && opened.files[0].bytes.length).toBe(big.length);
     expect(ticks).toBeGreaterThan(0);
   }, 60_000);
+
+  it('lets the page draw between the megabytes of base64 it reads', async () => {
+    const bytes = new Uint8Array(4 * (1 << 20));
+    const text = b64(bytes);
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 0);
+    await fromBase64InPieces(text);
+    clearInterval(timer);
+    expect(ticks).toBeGreaterThan(0);
+  }, 30_000);
 
   it('reads base64 in pieces as atob does whole', async () => {
     const bytes = Uint8Array.from({ length: 3 * (1 << 20) + 2 }, (_, i) => i % 251);

@@ -214,6 +214,14 @@ describe('the results of a study', () => {
     expect(screen.getByText(/has no column of numbers to join/)).toBeTruthy();
   });
 
+  it('sends the person to How it joins when the rows do not go together', async () => {
+    const run = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'partial_delivered')]);
+    await send(run, 'Node A', [{ name: step('fastq-info-1'), data: 'chr1\t10\nchr1\t20\n' }]);
+    await send(run, 'Node B', [{ name: step('fastq-info-1'), data: 'chr1\t5\n' }]);
+    show(studyWith([run]));
+    expect(await screen.findByText(/Choose under How it joins what names the rows\.$/)).toBeTruthy();
+  });
+
   it('shows each node in its own tab when the workflow has no block that joins', async () => {
     const run = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'partial_delivered')]);
     await send(run, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);
