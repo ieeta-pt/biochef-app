@@ -18,7 +18,7 @@ import { Input } from '../../ui/Input';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
 import { Back, Foot } from './PanelParts';
-import { plainName, SHARE, sharedNameProblem, shareProblem, shareTargets, shareWith, typesNeeded, versionNow, type Target } from './share';
+import { plainName, SHARE, sharedNameProblem, shareProblem, shareTargets, shareWith, typesNeeded, versionNow, type Target } from '../../services/share';
 
 interface ShareDialogProps {
   open: boolean;

@@ -1,18 +1,18 @@
-import { inTurns } from '../../core/inTurns';
-import { digest, tokenClaims } from '../../core/signed';
-import { cleanName, MAX_NAME } from '../../core/studyDraft';
-import { shortDay } from '../../core/studyNews';
-import { eitherOf, typesFit } from '../../core/workflow/connections';
-import { fromFile, type WorkflowFile } from '../../core/workflow/file';
-import { listed } from '../../core/workflow/notices';
-import { drawingMatches, drawingOfApproved, type StudyWorkflow } from '../../core/workflow/studyForm';
-import type { Canvas, Rules } from '../../core/workflow/types';
-import type { ForBuilder } from '../../services/forBuilder';
-import { ApiError, NeedsLogin, NotFound } from '../../services/http';
-import { session } from '../../services/login/login';
-import { openWorkflow } from '../../services/openWorkflow';
-import { readSiteList, SiteListError, type ReadList } from '../../services/siteList';
-import { studies, type StudySummary, type StudyView } from '../../services/studies';
+import { inTurns } from '../core/inTurns';
+import { digest, tokenClaims } from '../core/signed';
+import { cleanName, MAX_NAME } from '../core/studyDraft';
+import { shortDay } from '../core/studyNews';
+import { eitherOf, typesFit } from '../core/workflow/connections';
+import { fromFile, type WorkflowFile } from '../core/workflow/file';
+import { listed } from '../core/workflow/notices';
+import { drawingMatches, drawingOfApproved, type StudyWorkflow } from '../core/workflow/studyForm';
+import type { Canvas, Rules } from '../core/workflow/types';
+import type { ForBuilder } from './forBuilder';
+import { ApiError, NeedsLogin, NotFound } from './http';
+import { session } from './login/login';
+import { openWorkflow } from './openWorkflow';
+import { readSiteList, SiteListError, type ReadList } from './siteList';
+import { studies, type StudySummary, type StudyView } from './studies';
 
 // What the page wanted to do when it left for LS Login, so that it comes back to it.
 export const SHARE = 'share';

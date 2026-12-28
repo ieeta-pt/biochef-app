@@ -23,7 +23,7 @@ import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
 import { ExportDialog } from './ExportDialog';
-import { SHARE, sharedCanvas } from './share';
+import { SHARE, sharedCanvas } from '../../services/share';
 import { ShareDialog } from './ShareDialog';
 import { takeForBuilder, waitsForBuilder } from '../../services/forBuilder';
 import { takeReturn } from '../../services/login/login';
