@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { keysNonce, verifyMember } from '../../core/signed';
 import type { StoredKeys } from './store';
 
+// Locking and opening a copy takes about a second each time, on purpose, so a busy machine can
+// need more than the five seconds a test has.
+vi.setConfig({ testTimeout: 30_000 });
+
 const state = vi.hoisted(() => ({
   person: { issuer: 'https://login.example.org/oidc/', sub: 'a@example.org' } as { issuer: string; sub: string },
   db: new Map<string, unknown>(),
