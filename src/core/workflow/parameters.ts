@@ -115,6 +115,11 @@ export function workflowLacks(canvas: Canvas, members: string[], rules: Pick<Rul
       lacks.push(`${node.data.label} is not loaded`);
       continue;
     }
+    const inputs = tool.io?.inputs ?? [];
+    for (const input of inputs) {
+      if (canvas.edges.some((edge) => edge.target === node.id && edge.targetHandle === input.name)) continue;
+      lacks.push(inputs.length > 1 ? `${node.data.label} has nothing in ${input.name}` : `${node.data.label} has nothing to read`);
+    }
     for (const lack of lacksOf(tool, node.data.paramValues)) lacks.push(`${node.data.label} needs a value for ${lack.parameter}`);
   }
   return lacks;

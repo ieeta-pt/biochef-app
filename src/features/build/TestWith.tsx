@@ -4,10 +4,11 @@ import { RadioGroup } from '@base-ui/react/radio-group';
 import { X } from 'lucide-react';
 import { workflows } from '../../core/workflow/graph';
 import { nameOf, type Names } from '../../core/workflow/names';
-import { filesOf, nodeName, nodesOf, type TestWith as Choice } from '../../core/workflow/nodeFiles';
-import { sizeOf } from '../../core/workflow/run';
+import { calledIn, fileProblem, filesOf, hasFiles, nodeName, nodesOf, type TestWith as Choice } from '../../core/workflow/nodeFiles';
+import { needsFile } from '../../core/workflow/parameters';
+import { bytesOf, sizeOf } from '../../core/workflow/run';
 import type { InputNode } from '../../core/workflow/types';
-import { ACCEPT, chooseFiles, readFiles, type ReadFile } from '../../services/files';
+import { chooseFiles, readFiles, type ReadFile } from '../../services/files';
 import { workflowRules } from '../../services/workflowRules';
 import { focusRing } from '../../ui/focus';
 import { toast } from '../../ui/Toasts';
@@ -27,17 +28,15 @@ const CHOICES: { value: Choice; label: string; help: string }[] = [
 
 const linkStyle = `m-0 cursor-pointer self-start border-0 bg-transparent p-0 font-sans text-sm leading-5 font-semibold text-action underline underline-offset-2 narrow:min-h-11 narrow:text-base ${focusRing}`;
 
-const bytesOf = (value: unknown): number => {
-  const data = (value as { data?: unknown } | undefined)?.data;
-  if (typeof data === 'string') return new TextEncoder().encode(data).length;
-  return data instanceof Uint8Array ? data.length : 0;
-};
-
-// The files of one data block, each with the node it stands for, and a way to add more.
-export function NodeFiles({ node, workflow }: { node: InputNode; workflow: TestWithWorkflow }) {
+// The files of one data block, each with the node it stands for, why it cannot run when it cannot,
+// and a way to add more.
+export function NodeFiles({ node, nodes, edges, workflow }: { node: InputNode; nodes: Node[]; edges: Edge[]; workflow: TestWithWorkflow }) {
   const files = filesOf(node);
+  const canvas = asCanvas(nodes, edges);
+  const members = workflows(canvas).find((ids) => ids.includes(node.id)) ?? [node.id];
+  const called = calledIn(canvas, members).get(node.id);
   const add = async () => {
-    const chosen = await chooseFiles(ACCEPT);
+    const chosen = await chooseFiles();
     if (chosen.length === 0) return;
     const { files: read, problems } = await readFiles(chosen);
     for (const problem of problems) toast({ title: problem, kind: 'error' });
@@ -46,17 +45,21 @@ export function NodeFiles({ node, workflow }: { node: InputNode; workflow: TestW
   return (
     <div className="flex flex-col gap-1">
       {files.length === 0 ? (
-        <p className="m-0 text-[13px] leading-[18px] text-muted">No file yet. Add one for each node.</p>
+        <p className="m-0 text-[13px] leading-[18px] text-muted">
+          No file yet. Add one for each node.{needsFile(node) || hasFiles(canvas, members) ? '' : ' Until then a test runs once, on the data in the block.'}
+        </p>
       ) : (
-        <ul aria-label={`Files of ${node.data.label}`} className="m-0 flex list-none flex-col p-0">
+        <ul aria-label={`Files of ${called}`} className="m-0 flex list-none flex-col p-0">
           {files.map((file, index) => {
-            const name = file.fileName ?? 'Typed here';
+            const name = file.fileName ?? 'A file';
             const type = workflowRules.detectTypes(file.out)[0];
+            const problem = fileProblem(canvas, node, file, workflowRules);
             return (
               <li key={`${index}-${name}`} className="flex items-start gap-2 py-1.5">
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-mono text-[13px] leading-[18px] text-ink">{name}</span>
                   <span className="text-xs leading-4 text-muted">{[type, sizeOf(bytesOf(file.out))].filter(Boolean).join(', ')}</span>
+                  {problem && <span className="text-xs leading-4 font-semibold text-bad">{problem}</span>}
                 </span>
                 <span className="shrink-0 text-xs leading-[18px] font-semibold text-deep">as {nodeName(index)}</span>
                 <button
@@ -136,8 +139,8 @@ export function TestWith({ nodes, edges, names, workflow }: { nodes: Node[]; edg
               {all.length > 1 && <h4 className="m-0 text-[13px] leading-[18px] font-semibold">{nameOf(canvas, members, names)}</h4>}
               {blocks.map((block) => (
                 <div key={block.id} className="flex flex-col gap-1">
-                  {blocks.length > 1 && <h5 className="m-0 text-xs leading-4 font-semibold text-soft">{block.data.label}</h5>}
-                  <NodeFiles node={block} workflow={workflow} />
+                  {blocks.length > 1 && <h5 className="m-0 text-xs leading-4 font-semibold text-soft">{calledIn(canvas, members).get(block.id)}</h5>}
+                  <NodeFiles node={block} nodes={nodes} edges={edges} workflow={workflow} />
                 </div>
               ))}
               {blocks.length > 1 && <Pairs nodes={nodes} edges={edges} members={members} />}

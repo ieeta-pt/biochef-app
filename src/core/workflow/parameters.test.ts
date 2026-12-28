@@ -76,6 +76,21 @@ describe('what a step lacks', () => {
   });
 });
 
+describe('what a workflow lacks', () => {
+  const step = (label: string): ToolNode => ({ id: 's', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label, paramValues: {} } });
+  const two: ToolShape = { io: { inputs: [{ name: 'query', types: ['FASTA'] }, { name: 'target', types: ['FASTA'] }], outputs: [] } };
+  const one: ToolShape = { io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [] } };
+  const shapes: Rules = { ...rules, toolOf: (name) => ({ one, two, random: { io: { inputs: [], outputs: [] } } })[name] };
+
+  it('says which input of a step nothing goes into', () => {
+    const data = { id: 'i', type: 'inputWorkflowNode' as const, position: { x: 0, y: 0 }, data: { label: 'Input', outputs: { out: { kind: 'text', data: 'x' } } } };
+    const canvas: Canvas = { nodes: [data, step('two')], edges: [{ source: 'i', sourceHandle: 'out', target: 's', targetHandle: 'query' }] };
+    expect(workflowLacks(canvas, ['i', 's'], shapes)).toEqual(['two has nothing in target']);
+    expect(workflowLacks({ nodes: [step('one')], edges: [] }, ['s'], shapes)).toEqual(['one has nothing to read']);
+    expect(workflowLacks({ nodes: [step('random')], edges: [] }, ['s'], shapes)).toEqual([]);
+  });
+});
+
 describe('the values of a saved step', () => {
   const saved = (paramValues: ToolNode['data']['paramValues']): Canvas => ({ nodes: [{ id: 'f', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Filter (BCFtools)', paramValues } }], edges: [] });
 

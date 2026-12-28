@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { Edge, Node } from '@xyflow/react';
-import { nodeName, type TestWith } from '../../core/workflow/nodeFiles';
-import { overall, runEachNode, type NodeResult } from '../../core/workflow/nodeRuns';
+import { hasFiles, nodeName, type TestWith } from '../../core/workflow/nodeFiles';
+import { failedNotice, overall, runEachNode, type NodeResult } from '../../core/workflow/nodeRuns';
 import { listed } from '../../core/workflow/notices';
 import { seconds } from '../../core/workflow/run';
 import type { CanvasNode } from '../../core/workflow/types';
@@ -37,7 +37,7 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
         return;
       }
       const canvas = asCanvas(latest.current.nodes, latest.current.edges);
-      const perNode = latest.current.testWith === 'files';
+      const perNode = latest.current.testWith === 'files' && hasFiles(canvas, members);
       const aborter = new AbortController();
       controller.current = aborter;
       const started = performance.now();
@@ -56,7 +56,7 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
           starting: (index, count, ids) => {
             steps = ids;
             if (index === 0) setRunning(members);
-            const progress = count > 1 ? `Running, ${nodeName(index)}, ${index + 1} of ${count}` : undefined;
+            const progress = count > 1 ? `${nodeName(index)}, ${index + 1} of ${count}` : undefined;
             for (const id of ids) update(id, { isRunning: true, progress, ...(index === 0 ? { outputs: {}, run: undefined, nodeRuns: undefined } : {}) });
           },
           finished: (id, index, result) => {
@@ -86,18 +86,14 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
         setRunning(null);
       }
       if ('reason' in tested) {
-        toast({ title: tested.reason, kind: 'error' });
+        toast({ title: tested.reason, body: tested.why, kind: 'error' });
         return;
       }
       const again = () => run(members);
       const failure = tested.failures[0];
       if (failure) {
-        const said = results[failure.id]?.find((result) => result?.files === failure.files)?.run.message.split('\n')[0].trim();
-        const message = said && !/[.!?]$/.test(said) ? `${said}.` : said;
-        const others = tested.ran.length > 0 ? `The other ${tested.ran.length === 1 ? 'node' : 'nodes'} ran, on ${listed(tested.ran)}.` : '';
         toast({
-          title: perNode ? `Step ${failure.step}, ${failure.name}, failed on ${failure.files}` : `Step ${failure.step}, ${failure.name}, failed`,
-          body: perNode ? [message, others].filter(Boolean).join(' ') : undefined,
+          ...failedNotice(tested, perNode),
           kind: 'error',
           actions: [
             { label: 'Show the step', onClick: () => showStep(failure.id) },
@@ -112,7 +108,7 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
         return;
       }
       const data = (canvas.nodes as CanvasNode[]).filter((node) => node.type === 'inputWorkflowNode' && members.includes(node.id)).map((node) => (node.type === 'inputWorkflowNode' ? node.data.fileName ?? node.data.label : ''));
-      const on = data.length > 0 ? ` on ${listed(data)}` : '';
+      const on = data.length > 0 ? ` on ${listed([...new Set(data)])}` : '';
       toast({ title: `Tested${on} in ${time}`, body: SEE_OUTPUT });
     },
     [update, showStep],

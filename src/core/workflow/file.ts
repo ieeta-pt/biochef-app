@@ -1,6 +1,7 @@
 import type { Names } from './names';
 import type { TestWith } from './nodeFiles';
 import { withResultNodes } from './results';
+import { ownName } from './tryTool';
 import type { Canvas, CanvasEdge, CanvasNode, ParameterValue, Position, Rules } from './types';
 
 export interface Viewport {
@@ -50,7 +51,8 @@ const EMPTY_RUN = { outputs: {}, output: {}, toolMessages: {}, isRunning: false,
 
 // What a node keeps when it is written down: no run results, no messages, and of the
 // input data only what keepValue returns. The files a data block holds for the other nodes are
-// asked for as "more0", "more1" and on.
+// asked for as "more0", "more1" and on. The name of a file goes only with what it holds, because
+// a name can say whose data it is.
 export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, node: string, key: string) => unknown): CanvasNode[] {
   return nodes.map((node) => {
     const outputs: Plain = {};
@@ -70,6 +72,10 @@ export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, no
         return value === undefined ? [] : [{ ...(file.fileName ? { fileName: file.fileName } : {}), out: value }];
       });
       if (more.length > 0) data.moreFiles = more;
+      if (Object.keys(outputs).length === 0) {
+        delete data.fileName;
+        data.label = ownName(node.data.label);
+      }
     }
     return { ...node, data } as CanvasNode;
   });

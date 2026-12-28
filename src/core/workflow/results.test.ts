@@ -46,6 +46,18 @@ describe('the results of a canvas', () => {
     expect(setResult(off.canvas, 'a', 'out', false, rules)).toEqual({ error: ONE_RESULT });
   });
 
+  it('come from the usual steps again when the one that gave them is gone', () => {
+    const canvas: Canvas = { nodes: [step('a', 'view'), step('b', 'count', []), step('c', 'count')], edges: [edge('a', 'out', 'b'), edge('a', 'out', 'c')] };
+    expect(resultsOf(canvas, rules)).toEqual({ a: [], b: [], c: ['out'] });
+    const without: Canvas = { nodes: canvas.nodes.slice(0, 2), edges: canvas.edges.slice(0, 1) };
+    expect(resultsOf(without, rules)).toEqual({ a: [], b: ['out'] });
+  });
+
+  it('are looked at one workflow at a time', () => {
+    const canvas: Canvas = { nodes: [step('a', 'view', []), step('b', 'count')], edges: [] };
+    expect(resultsOf(canvas, rules)).toEqual({ a: ['out'], b: ['out'] });
+  });
+
   it('keep a list of their own only when it is not the default', () => {
     const canvas = { nodes: [step('a', 'view', []), step('b', 'count', ['out'])], edges: [edge('a', 'out', 'b')] };
     expect(settleResults(canvas, rules).nodes.map((node) => (node as ToolNode).data.results)).toEqual([undefined, undefined]);

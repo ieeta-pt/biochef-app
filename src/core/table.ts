@@ -1,5 +1,6 @@
 // Reads what a step gave as one or more tables, when its lines have the shape of one.
-// What is not a table stays text, and nothing is cut without saying so.
+// What is not a table stays text, and nothing is cut without saying so, but for the number of the
+// file that bcftools repeats on each line.
 
 export interface Table {
   // "SN" for the part of a bcftools stats file that starts with "SN", empty for a whole file.
@@ -136,7 +137,13 @@ function labelled(lines: string[]): Table[] | null {
       const name = names?.get(column + 2);
       return name ? capital(name) : `Column ${column + 1}`;
     });
-    return { label, title: titleIn(part.comments, label), columns, rows, numeric: numericColumns(rows, width) };
+    const title = titleIn(part.comments, label);
+    // An "id" that is the same on every line numbers the only file there is, and says nothing.
+    const id = columns.findIndex((column, at) => column === 'Id' && width > 2 && rows.every((row) => row[at] === rows[0][at]));
+    if (id === -1) return { label, title, columns, rows, numeric: numericColumns(rows, width) };
+    const without = <T,>(row: T[]) => row.filter((_, at) => at !== id);
+    const kept = rows.map(without);
+    return { label, title, columns: without(columns), rows: kept, numeric: numericColumns(kept, width - 1) };
   });
 }
 

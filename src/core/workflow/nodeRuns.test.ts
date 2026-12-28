@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ToolInvocation } from './invocations';
 import { holding } from './nodeFiles';
-import { overall, runEachNode, type RunOne } from './nodeRuns';
+import { failedNotice, overall, runEachNode, type Ran, type RunOne } from './nodeRuns';
 import type { Canvas, CanvasNode, Rules } from './types';
 
 const rules: Rules = {
@@ -119,10 +119,50 @@ describe('a test with one file for each node', () => {
     expect(gaveOn(result, 'sum')[1]).toBe('reads_B>Count>Sum');
   });
 
+  it('runs nothing when a file cannot stand for its node, and says which and why', async () => {
+    const calls: string[][] = [];
+    const picky: Rules = { ...rules, detectTypes: (value) => ((value as { data: string }).data === 'reads_B' ? ['PNG'] : ['TEXT']), isBinaryType: (type) => type === 'PNG' };
+    const result = await runEachNode({ ...base, rules: picky, canvas: chain(3), runOne: runner(undefined, calls) });
+    expect(result).toEqual({ reason: 'reads_B.fastq cannot run as Node B.', why: 'Count takes TEXT, and this gives PNG.' });
+    expect(calls).toHaveLength(0);
+  });
+
   it('runs the data in each block once when it is not one file for each node', async () => {
     const calls: string[][] = [];
     const result = await runEachNode({ ...base, perNode: false, canvas: chain(3), runOne: runner(undefined, calls) });
     expect(calls).toHaveLength(1);
     expect(gaveOn(result, 'sum')).toEqual(['reads_A>Count>Sum']);
+  });
+});
+
+describe('what is said of the nodes that failed', () => {
+  const failed = (log: string, message = log) => ({ failed: true, message, log });
+  const ran = async (fails: (tool: string, input: string) => boolean) => (await runEachNode({ ...base, canvas: chain(3), runOne: runner(fails) })) as Ran;
+
+  it('names every file a step failed on, and the nodes that ran', async () => {
+    expect(failedNotice(await ran((tool, input) => tool === 'Count' && input === 'reads_B'), true)).toEqual({
+      title: 'Step 1, Count, failed on reads_B.fastq',
+      body: 'Count could not read reads_B. The other nodes ran, on reads_A.fastq and reads_C.fastq.',
+    });
+    expect(failedNotice(await ran((tool, input) => tool === 'Count' && input !== 'reads_A'), true)).toEqual({
+      title: 'Step 1, Count, failed on reads_B.fastq and reads_C.fastq',
+      body: 'Count could not read reads_B. The other node ran, on reads_A.fastq.',
+    });
+  });
+
+  it('does not say that a node ran when it failed at another step, or when none did', async () => {
+    expect(failedNotice(await ran((tool, input) => (tool === 'Count' && input === 'reads_A') || (tool === 'Sum' && input.startsWith('reads_C'))), true)).toEqual({
+      title: 'Step 1, Count, failed on reads_A.fastq',
+      body: 'Count could not read reads_A. Step 2, Sum, failed on reads_C.fastq. The other node ran, on reads_B.fastq.',
+    });
+    expect(failedNotice(await ran((tool) => tool === 'Count'), true).body).toBe('Count could not read reads_A.');
+  });
+
+  it('takes the last line the tool wrote, or what the runner said when the tool wrote nothing', () => {
+    const notice = (run: ReturnType<typeof failed>) =>
+      failedNotice({ count: 1, ran: [], failures: [{ step: 1, id: 'a', name: 'A', files: 'a.vcf' }], results: { a: [{ name: 'Node A', files: 'a.vcf', outputs: {}, run }] } }, false);
+    expect(notice(failed('reading\n[E::hts] no such tag\n\n', 'reading\n[E::hts] no such tag\nOutput "out" did not come'))).toEqual({ title: 'Step 1, A, failed', body: '[E::hts] no such tag.' });
+    expect(notice(failed('', 'The tool could not be loaded')).body).toBe('The tool could not be loaded.');
+    expect(notice(failed('Is it a VCF?')).body).toBe('Is it a VCF?');
   });
 });

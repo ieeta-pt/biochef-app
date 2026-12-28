@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fromFile, toFile } from './file';
-import { asNode, filesOf, holding, nodeName, nodesOf } from './nodeFiles';
-import type { Canvas, InputNode, NodeFile } from './types';
+import { asNode, badFile, calledIn, fileProblem, filesOf, hasFiles, holding, nodeName, nodesOf } from './nodeFiles';
+import type { Canvas, InputNode, NodeFile, Rules } from './types';
 
 const text = (data: string) => ({ kind: 'text', data });
 const file = (name: string): NodeFile => ({ fileName: name, out: text(`@${name}`) });
@@ -29,8 +29,18 @@ describe('files, one per node', () => {
     expect(filesOf(block('x', 'X', [file('a.vcf'), file('b.vcf')])).map((each) => each.fileName)).toEqual(['a.vcf', 'b.vcf']);
   });
 
-  it('counts an empty data block as no file', () => {
-    expect(filesOf({ id: 'x', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'X', outputs: { out: text('') } } })).toEqual([]);
+  it('counts data that is not a file as no file, and neither does the name of a file that stayed behind', () => {
+    const holds = (data: InputNode['data']) => filesOf({ id: 'x', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data });
+    expect(holds({ label: 'X', outputs: { out: text('') } })).toEqual([]);
+    expect(holds({ label: 'Example VCF', outputs: { out: text('typed') } })).toEqual([]);
+    // As in a workflow exported without its data.
+    expect(holds({ label: 'X', outputs: {}, fileName: 'a.vcf' })).toEqual([]);
+    expect(holds({ label: 'X', outputs: { out: text('') }, fileName: 'empty.vcf' })).toHaveLength(1);
+  });
+
+  it('runs as no node while no block has a file', () => {
+    expect([hasFiles(twoInputs(0, 0), members), hasFiles(twoInputs(0, 1), members)]).toEqual([false, true]);
+    expect(nodesOf(twoInputs(0, 0), members)).toEqual({ count: 0, pairs: [] });
   });
 
   it('names the nodes by letter', () => {
@@ -51,6 +61,34 @@ describe('files, one per node', () => {
   it('says which input lacks files when two inputs have three and two', () => {
     const result = nodesOf(twoInputs(3, 2), members);
     expect(result).toEqual({ problem: 'Each data block needs one file for each node, and there are 3 nodes. Variants needs 1 more file.' });
+    expect(nodesOf(twoInputs(3, 0), members)).toEqual({ problem: 'Each data block needs one file for each node, and there are 3 nodes. Variants needs 3 files.' });
+    expect(nodesOf(twoInputs(0, 1), members)).toEqual({ problem: 'Each data block needs one file for each node, and there is 1 node. Reads needs 1 file.' });
+  });
+
+  it('tells two blocks with the same label apart by the input each goes into', () => {
+    const canvas = twoInputs(3, 0);
+    const same: Canvas = { ...canvas, nodes: canvas.nodes.map((node) => (node.type === 'inputWorkflowNode' ? { ...node, data: { ...node.data, label: 'Input' } } : node)) };
+    expect([...calledIn(canvas, members).values()]).toEqual(['Reads', 'Variants']);
+    expect([...calledIn(same, members).values()]).toEqual(['Input, for reads', 'Input, for variants']);
+    expect(nodesOf(same, members)).toEqual({ problem: 'Each data block needs one file for each node, and there are 3 nodes. Input, for variants needs 3 files.' });
+  });
+
+  it('says why a file cannot run, and as which node, before anything runs', () => {
+    const rules: Rules = {
+      toolOf: () => ({ io: { inputs: [{ name: 'reads', types: ['FASTQ'] }, { name: 'variants', types: ['VCF'] }], outputs: [] } }),
+      detectTypes: (value) => [(value as { data: string }).data.endsWith('.vcf') ? 'VCF' : 'FASTQ'],
+      isBinaryType: () => false,
+    };
+    const canvas = twoInputs(3, 3);
+    expect(badFile(canvas, members, rules)).toBeNull();
+    const variants = canvas.nodes[1] as InputNode;
+    const wrong = file('reads_D.fastq');
+    expect(fileProblem(canvas, variants, wrong, rules)).toBe('Query (BCFtools) takes VCF, and this gives FASTQ.');
+    expect(fileProblem(canvas, variants, { fileName: 'empty.vcf', out: text('') }, rules)).toBe('It is empty.');
+    const mixed = { ...canvas, nodes: [canvas.nodes[0], block('variants', 'Variants', [file('calls_A.vcf'), wrong, file('calls_C.vcf')]), step] };
+    expect(badFile(mixed, members, rules)).toEqual({ name: 'reads_D.fastq', node: 'Node B', problem: 'Query (BCFtools) takes VCF, and this gives FASTQ.' });
+    // Nothing is said of a workflow that does not run.
+    expect(badFile(mixed, ['reads'], rules)).toBeNull();
   });
 
   it('gives each node the canvas with its own files', () => {
@@ -71,9 +109,11 @@ describe('files, one per node', () => {
     expect(read.canvas.testWith).toBe('files');
     expect(filesOf(read.canvas.nodes[0] as InputNode).map((each) => each.fileName)).toEqual(['reads_A.fastq', 'reads_B.fastq', 'reads_C.fastq']);
 
-    const shared = fromFile(toFile(canvas, { withData: false, rules: { toolOf: () => undefined } }));
-    if (!('canvas' in shared)) throw new Error(shared.error);
-    expect((shared.canvas.nodes[0] as InputNode).data.moreFiles).toBeUndefined();
+    const shared = toFile(canvas, { withData: false, rules: { toolOf: () => undefined } });
+    expect(shared).not.toContain('.fastq');
+    const again = fromFile(shared);
+    if (!('canvas' in again)) throw new Error(again.error);
+    expect((again.canvas.nodes[0] as InputNode).data.moreFiles).toBeUndefined();
   });
 
   it('reads only well formed files for the other nodes, and references only in a draft', () => {

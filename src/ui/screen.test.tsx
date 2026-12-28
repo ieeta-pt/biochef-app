@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NARROW_WIDTH, useNarrow } from './screen';
@@ -28,6 +29,10 @@ describe('the width of a phone', () => {
     expect(NARROW_WIDTH).toBe(760);
     render(<At width={760} />);
     expect(screen.getByText('phone')).toBeTruthy();
+  });
+
+  it('is the same in the CSS', () => {
+    expect(readFileSync('src/ui/theme.css', 'utf8')).toContain(`@custom-variant narrow (@media (max-width: ${NARROW_WIDTH}px));`);
   });
 
   it('is not 761 px', () => {

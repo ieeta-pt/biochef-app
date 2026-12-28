@@ -1,5 +1,6 @@
 import { invocationsOf, type ToolInvocation } from './invocations';
-import { asNode, nodeName, nodesOf } from './nodeFiles';
+import { asNode, badFile, nodeName, nodesOf } from './nodeFiles';
+import { listed } from './notices';
 import { stepRun, thrownRun, type StepRun } from './run';
 import type { Canvas, Rules } from './types';
 
@@ -35,13 +36,24 @@ export interface Failure {
   files: string;
 }
 
-export type Tested = { reason: string } | { count: number; results: Record<string, NodeResult[]>; failures: Failure[]; ran: string[] };
+export interface Ran {
+  count: number;
+  results: Record<string, NodeResult[]>;
+  failures: Failure[];
+  // The files of each node where every step ran.
+  ran: string[];
+}
+
+// Why nothing ran, with what is behind it when there is more to say, or how it went.
+export type Tested = { reason: string; why?: string } | Ran;
 
 // Runs a workflow once for each node, one node after the other, each on its own files. A node that
 // fails does not stop the others. What can stop them all is an error that `ends` says ends it.
 export async function runEachNode({ canvas, members, rules, perNode, runOne, ends, starting, finished }: EachNode): Promise<Tested> {
   const nodes = perNode ? nodesOf(canvas, members) : { count: 1, pairs: [] };
   if ('problem' in nodes) return { reason: nodes.problem };
+  const bad = perNode ? badFile(canvas, members, rules) : null;
+  if (bad) return { reason: `${bad.name} cannot run as ${bad.node}.`, why: bad.problem };
   const count = Math.max(1, nodes.count);
   const plans: ToolInvocation[][] = [];
   for (let index = 0; index < count; index += 1) {
@@ -88,4 +100,22 @@ export function overall(results: NodeResult[]): StepRun {
   const failed = results.find((result) => result?.run.failed);
   if (!failed) return results.find(Boolean)?.run ?? { failed: false, message: '', log: '' };
   return { failed: true, message: failed.run.message, log: failed.run.log };
+}
+
+// The last line the tool wrote, which is where most say what went wrong, as a sentence.
+function lastWords(run: StepRun | undefined): string {
+  const said = (run?.log.trim() || run?.message.trim() || '').split('\n').pop()!.trim();
+  return said && !/[.!?]$/.test(said) ? `${said}.` : said;
+}
+
+// What the person is told when a step failed: which, every file it failed on when there is one for
+// each node, what the tool said, what failed at another step, and which nodes ran to the end.
+export function failedNotice({ failures, results, ran }: Ran, perNode: boolean): { title: string; body: string } {
+  const [first] = failures;
+  const failedOn = ({ step, id, name }: Failure) => `Step ${step}, ${name}, failed on ${listed(failures.filter((failure) => failure.id === id).map((failure) => failure.files))}`;
+  const said = lastWords(results[first.id].find((result) => result?.run.failed)?.run);
+  if (!perNode) return { title: `Step ${first.step}, ${first.name}, failed`, body: said };
+  const others = failures.filter((failure, index) => failure.id !== first.id && failures.findIndex(({ id }) => id === failure.id) === index);
+  const rest = ran.length > 0 ? `The other ${ran.length === 1 ? 'node' : 'nodes'} ran, on ${listed(ran)}.` : '';
+  return { title: failedOn(first), body: [said, ...others.map((failure) => `${failedOn(failure)}.`), rest].filter(Boolean).join(' ') };
 }
