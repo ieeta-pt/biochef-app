@@ -54,10 +54,12 @@ const world = vi.hoisted(() => ({
   workflow: null as unknown,
   approved: new Set<string>(),
   jobs: [] as unknown[],
+  cached: null as null | { node: string; encryption_key: string; member_token: string; member_token_scope?: string }[],
 }));
 vi.mock('./siteList', () => ({
   SiteListExpired: class SiteListExpired extends Error {},
-  readSiteList: async () => ({ list: { nodes: world.nodes }, expired: false }),
+  // What the page read when it opened stays, unless the list is read again.
+  readSiteList: async ({ fresh = false } = {}) => ({ list: { nodes: fresh ? world.nodes : (world.cached ?? world.nodes) }, expired: false }),
 }));
 vi.mock('./studies', () => ({ studies: { view: async () => ({ versions: [world.version], workflows: [world.workflow] }) } }));
 vi.mock('../core/approvals', () => ({
@@ -123,6 +125,7 @@ beforeEach(() => {
   login.revoked = [];
   login.tokenNull = false;
   world.jobs = [];
+  world.cached = null;
   posted.length = 0;
   sessionStorage.clear();
   localStorage.clear();
@@ -186,8 +189,9 @@ describe('sending a run', () => {
     expect(kept.unsent.size).toBe(0);
 
     // The refresh token is revoked when the access token ends, and only then.
+    await vi.advanceTimersByTimeAsync(3599_000);
     expect(login.revoked).toEqual([]);
-    await vi.advanceTimersByTimeAsync(3600_000);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(login.revoked).toEqual(['refresh-c']);
   });
 
@@ -270,6 +274,7 @@ describe('sending a run', () => {
     const a = await nodeOf('node-a', 'none');
     const b = await nodeOf('node-b', 'none');
     await study([a, b]);
+    world.cached = structuredClone(world.nodes);
     world.nodes[1] = { ...world.nodes[1], encryption_key: await identityToRecipient(await generateIdentity()) };
     await expect(startSend(plan(['node-a', 'node-b']))).rejects.toThrow('node-b has other keys than the study names, so nothing was sent.');
 
