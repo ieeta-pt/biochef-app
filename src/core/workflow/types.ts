@@ -1,3 +1,5 @@
+import type { ColumnUse, CombineKind } from '../combine';
+
 // What the rules need of a tool. A catalogue entry with its bundle has all of it.
 export interface ToolPort {
   name: string;
@@ -75,7 +77,14 @@ export interface ToolNode extends NodeBase {
   };
 }
 
-export type CanvasNode = InputNode | OutputNode | ToolNode;
+// Joins what one output of a step sent from each node, in the editor. It gives to no step.
+// `leaveOut` has the nodes the person chose to go on without, for the test shown now.
+export interface CombineNode extends NodeBase {
+  type: 'combineNode';
+  data: { label: string; kind: CombineKind; columns?: Record<string, ColumnUse>; leaveOut?: string[] };
+}
+
+export type CanvasNode = InputNode | OutputNode | ToolNode | CombineNode;
 
 export interface CanvasEdge {
   id?: string;

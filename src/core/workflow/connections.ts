@@ -4,6 +4,7 @@ import type { Canvas, CanvasEdge, CanvasNode, Rules } from './types';
 export function handlesOf(node: CanvasNode, { toolOf }: Pick<Rules, 'toolOf'>): [(string | undefined)[], string[]] {
   if (node.type === 'inputWorkflowNode') return [[], ['out']];
   if (node.type === 'outputWorkflowNode') return [[undefined], []];
+  if (node.type === 'combineNode') return [['in'], []];
   const { inputs = [], outputs = [] } = toolOf(node.data.label)?.io ?? {};
   return [inputs.map((input) => input.name), outputs.map((output) => output.name)];
 }
@@ -71,6 +72,8 @@ export function connectionFits(
   }
   if (!sourceTypes) return false;
 
+  // What the nodes send back from a step, as text, can be joined.
+  if (target.type === 'combineNode') return source.type === 'workflowNode' && sourceTypes.some((type) => !rules.isBinaryType(type));
   if (target.type !== 'workflowNode') return false;
   const targetTypes = rules.toolOf(target.data.label)!.io!.inputs!.find((port) => port.name === targetHandle)!.types;
   if (!targetTypes) return false;

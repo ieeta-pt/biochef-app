@@ -4,7 +4,7 @@ import { ArrowLeft, Ellipsis, Plus } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import { orderTools, toolsThatFit, typesInCatalogue } from '../../core/tools';
+import { orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, toFile, type WorkflowFile } from '../../core/workflow/file';
 import { fileNameOf, titleOf } from '../../core/workflow/names';
@@ -38,6 +38,7 @@ import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
 import { asCanvas, message, showNotices, untouchedStart, useWorkflow } from './useWorkflow';
 import { useRun } from './useRun';
+import { withJoins } from './join';
 
 // The two widths where the sides of the editor go over the canvas. Below the phone width they
 // take the whole screen.
@@ -314,9 +315,13 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const order = useMemo(() => typesInCatalogue(tools), [tools]);
   const context = chosenNode && given.length ? `Can come after ${chosenNode.data.label}, they take ${given[0]}` : COMMON_STEPS;
 
+  const listedSteps = withJoins(steps, asCanvas(nodes, edges), chosenNode, workflow.testWith, workflowRules);
+  const stepsAfter = (id: string, types: string[]) =>
+    withJoins(toolsThatFit(tools, types, workflowRules.isBinaryType), asCanvas(nodes, edges), nodes.find((node) => node.id === id) as unknown as CanvasNode | undefined, workflow.testWith, workflowRules);
+
   // The start stays only while there is nothing to work on.
   const closeStart = () => !phone && setChooserShown(null);
-  const add = (tool: Tool) => {
+  const add = (tool: ToolSummary) => {
     const after = chosen;
     closeStart();
     Promise.resolve(addTool(tool.name)).then(() => (phone ? bringIntoView(null, after) : showNew(null)));
@@ -517,7 +522,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
             onKeyDown={(event) => (phone || !withLeft) && event.key === 'Escape' && closeList()}
             className={`box-border flex w-[280px] shrink-0 flex-col border-0 border-r border-solid border-line bg-white ${phone ? 'fixed inset-0 z-30 w-full border-r-0' : withLeft ? '' : 'absolute inset-y-0 left-0 z-[14] shadow-[6px_0_24px_rgba(23,28,27,.14)]'}`}
           >
-            <StepList tools={steps} context={context} add={add} loading={workflow.loading} order={[...given, ...order]} onClose={withLeft && !phone ? undefined : closeList} />
+            <StepList tools={listedSteps} context={context} add={add} loading={workflow.loading} order={[...given, ...order]} onClose={withLeft && !phone ? undefined : closeList} />
           </aside>
         )}
 
@@ -529,7 +534,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           startViewport={workflow.startViewport}
-          tools={tools}
+          stepsAfter={stepsAfter}
           order={order}
           loading={workflow.loading}
           choice={workflow.choice}

@@ -3,7 +3,7 @@ import type { Edge, EdgeTypes, FinalConnectionState, IsValidConnection, Node, No
 import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
-import { toolsThatFit } from '../../core/tools';
+import type { ToolSummary } from '../../core/tools';
 import { connectionFits, connectionProblem, typeOnEdge, typesGiven } from '../../core/workflow/connections';
 import { boundsOf } from '../../core/workflow/graph';
 import type { Names } from '../../core/workflow/names';
@@ -39,7 +39,8 @@ interface CanvasProps {
   nodeTypes: NodeTypes;
   edgeTypes: EdgeTypes;
   startViewport?: Viewport;
-  tools: Tool[];
+  // The steps that can come after a block that gives these types.
+  stepsAfter: (id: string, types: string[]) => ToolSummary[];
   // The types of the catalogue, the most used first.
   order: string[];
   loading: string[];
@@ -72,7 +73,7 @@ const REASON_WIDTH = 288;
 // Three or four templates side by side still fit.
 const LEAST_ZOOM = 0.2;
 
-export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run, stop, running, onDropFiles, overlay }: CanvasProps) {
+export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, stepsAfter, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run, stop, running, onDropFiles, overlay }: CanvasProps) {
   const { getNode, screenToFlowPosition, zoomIn, zoomOut, fitView, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
   const phone = useNarrow();
@@ -276,7 +277,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
           canvasWidth={rect.width}
           canvasHeight={rect.height}
           types={picking.types}
-          tools={toolsThatFit(tools, picking.types, workflowRules.isBinaryType)}
+          tools={stepsAfter(picking.node, picking.types)}
           loading={loading}
           order={order}
           close={() => setPicking(null)}

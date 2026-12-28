@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CanvasNode } from '../../core/workflow/types';
 import type { Tool } from '../../services/registry/types';
 import { stateOf } from './Blocks';
-import { Failure, Panel, type PhonePanel } from './Panel';
+import { Failure, Panel } from './Panel';
+import type { PhonePanel } from './PanelParts';
 import { useWorkflow } from './useWorkflow';
 
 const registry = vi.hoisted(() => ({ tools: [] as Tool[] }));
@@ -271,7 +272,7 @@ describe('What a step gave', () => {
         <Harness chosen="s" />
       </ReactFlowProvider>,
     );
-    const ran = { ...nodes[1], data: { ...nodes[1].data, outputs: { out: { kind: 'text', data: 'chrom\tdepth\nchr1\t3\nchr2\t4\n' } }, run: { failed: false, message: '', log: '' } } };
+    const ran = { ...nodes[1], data: { ...nodes[1].data, outputs: { out: { kind: 'text', data: 'chrom\tdepth\nchr1\t3\nchr2\t4\n' } }, run: { failed: false, message: '', log: '' } } } as unknown as CanvasNode;
     act(() => workflow.show({ nodes: [nodes[0], ran], edges: [] }, true));
     fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
     const table = screen.getByRole('region', { name: 'What Out gave' });

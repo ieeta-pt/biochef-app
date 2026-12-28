@@ -1,6 +1,7 @@
 import { addEdge, applyEdgeChanges, applyNodeChanges, useReactFlow, useStoreApi } from '@xyflow/react';
 import type { Edge, EdgeChange, Node, NodeChange, Viewport, XYPosition } from '@xyflow/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { COMBINE_KINDS, COMBINE_NAMES } from '../../core/combine';
 import { resolveCollisions } from '../../core/workflow/collisions';
 import { besideWorkflows, placeBeside, placeUnder, UNDER } from '../../core/workflow/graph';
 import { connectInput, joinWhenAdded } from '../../core/workflow/connections';
@@ -166,7 +167,11 @@ export function useWorkflow(chosen: string | null) {
     return { x: middle.x - BLOCK_WIDTH / 2, y: middle.y - BLOCK_HEIGHT / 2 };
   }, [store, screenToFlowPosition]);
 
-  const connect = useCallback((edge: CanvasEdge) => setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, previous)), []);
+  // A block that joins takes from one output only, so a new edge to it takes the place of the old.
+  const connect = useCallback((edge: CanvasEdge) => {
+    const joins = latest.current.nodes.some((node) => node.id === edge.target && node.type === 'combineNode');
+    setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, joins ? previous.filter((other) => other.target !== edge.target) : previous));
+  }, []);
 
   // A new block goes where it was dropped, or under the one it joins, or in the middle.
   // A data block is never joined to anything by itself.
@@ -199,6 +204,9 @@ export function useWorkflow(chosen: string | null) {
 
   const addTool = useCallback(
     async (name: string, where: { position?: XYPosition; from?: { node: string; handle: string } } = {}) => {
+      // The blocks that join what the nodes sent are in the lists with the tools, and no registry has them.
+      const kind = COMBINE_KINDS.find((each) => COMBINE_NAMES[each] === name);
+      if (kind) return insert({ id: newId('join', ids()), type: 'combineNode', position: { x: 0, y: 0 }, data: { label: name, kind } }, where);
       if (adding.current.has(name)) return;
       adding.current.add(name);
       setLoading([...adding.current]);

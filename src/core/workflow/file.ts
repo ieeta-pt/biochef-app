@@ -1,8 +1,9 @@
+import { COLUMN_USES, COMBINE_KINDS, COMBINE_NAMES, type ColumnUse, type CombineKind } from '../combine';
 import type { Names } from './names';
 import type { TestWith } from './nodeFiles';
 import { withResultNodes } from './results';
 import { ownName } from './tryTool';
-import type { Canvas, CanvasEdge, CanvasNode, ParameterValue, Position, Rules } from './types';
+import type { Canvas, CanvasEdge, CanvasNode, CombineNode, ParameterValue, Position, Rules } from './types';
 
 export interface Viewport {
   x: number;
@@ -18,6 +19,15 @@ export interface WorkflowFile extends Canvas {
 }
 
 export type Read = { canvas: WorkflowFile } | { error: string };
+
+// A block that joins what the nodes sent, as a file keeps it.
+export interface CombineEntry {
+  id: string;
+  kind: CombineKind;
+  position: Position;
+  from?: { node: string; output: string };
+  columns?: Record<string, ColumnUse>;
+}
 
 export const NOT_JSON = 'This file is not JSON.';
 export const NOT_A_WORKFLOW = 'This JSON is not a BioChef workflow.';
@@ -83,12 +93,33 @@ export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, no
 
 const isText = (value: unknown) => isPlain(value) && value.kind === 'text' && typeof value.data === 'string';
 
+// The blocks that join what the nodes sent go apart, in "combine": a builder that does not know
+// them opens and runs the rest, as it would refuse an edge to a block it does not know.
+export function splitCombine(canvas: Canvas): { canvas: Canvas; combine: CombineEntry[] } {
+  const joins = canvas.nodes.filter((node): node is CombineNode => node.type === 'combineNode');
+  const ids = new Set(joins.map((node) => node.id));
+  const combine = joins.map((node): CombineEntry => {
+    const edge = canvas.edges.find((candidate) => candidate.target === node.id);
+    const columns = node.data.columns && Object.keys(node.data.columns).length > 0 ? { columns: node.data.columns } : {};
+    return { id: node.id, kind: node.data.kind, position: node.position, ...(edge?.sourceHandle ? { from: { node: edge.source, output: edge.sourceHandle } } : {}), ...columns };
+  });
+  const nodes = canvas.nodes.filter((node) => !ids.has(node.id));
+  const edges = canvas.edges.filter((edge) => !ids.has(edge.source) && !ids.has(edge.target));
+  return { canvas: { ...canvas, nodes, edges }, combine };
+}
+
+// What a file or a draft writes of a canvas: the workflow as other readers expect it, with the
+// results as Output blocks, and the blocks that join apart. `keepValue` says what data stays.
+export function written(canvas: WorkflowFile, rules: Pick<Rules, 'toolOf'>, keepValue: (value: unknown, node: string, key: string) => unknown): Record<string, unknown> {
+  const { canvas: workflow, combine } = splitCombine(canvas);
+  const withResults = withResultNodes(workflow, rules);
+  const nodes = writtenNodes(withResults.nodes, keepValue);
+  return { nodes, edges: withResults.edges, viewport: canvas.viewport, names: canvas.names, ...testWithOf(canvas), ...(combine.length > 0 ? { combine } : {}) };
+}
+
 // The data of the input nodes stays out unless asked for: the file is meant to be shared.
-// The results go in as Output blocks, as other readers of the file expect them.
 export function toFile(canvas: WorkflowFile, { withData, rules }: { withData: boolean; rules: Pick<Rules, 'toolOf'> }): string {
-  const written = withResultNodes(canvas, rules);
-  const nodes = writtenNodes(written.nodes, (value) => (withData && isText(value) ? value : undefined));
-  return JSON.stringify({ nodes, edges: written.edges, viewport: canvas.viewport, names: canvas.names, ...testWithOf(canvas) }, null, 2);
+  return JSON.stringify(written(canvas, rules, (value) => (withData && isText(value) ? value : undefined)), null, 2);
 }
 
 // Written only when it is not the usual.
@@ -183,6 +214,38 @@ function readNode(value: unknown, references: boolean): CanvasNode | string {
   };
 }
 
+const MOST_COLUMNS = 500;
+
+function readColumns(value: unknown): { columns?: Record<string, ColumnUse> } {
+  if (!isPlain(value)) return {};
+  const columns: Record<string, ColumnUse> = {};
+  for (const [key, use] of entries(value).slice(0, MOST_COLUMNS)) {
+    if (key.length <= NAME_LENGTH && COLUMN_USES.includes(use as ColumnUse)) columns[key] = use as ColumnUse;
+  }
+  return Object.keys(columns).length > 0 ? { columns } : {};
+}
+
+// The blocks that join, each with the edge from the step whose output it joins, when that step
+// is in the file.
+function readCombine(value: unknown, nodes: CanvasNode[], taken: Set<string>): { nodes: CombineNode[]; edges: CanvasEdge[] } {
+  const read: { nodes: CombineNode[]; edges: CanvasEdge[] } = { nodes: [], edges: [] };
+  if (!Array.isArray(value)) return read;
+  for (const entry of value.slice(0, MOST_NODES)) {
+    if (!isPlain(entry) || !text(entry.id) || taken.has(entry.id as string) || !COMBINE_KINDS.includes(entry.kind as CombineKind)) continue;
+    const id = entry.id as string;
+    const kind = entry.kind as CombineKind;
+    taken.add(id);
+    read.nodes.push({ id, type: 'combineNode', position: readPosition(entry.position), data: { label: COMBINE_NAMES[kind], kind, ...readColumns(entry.columns) } });
+    const from = isPlain(entry.from) ? entry.from : {};
+    const step = nodes.find((node) => node.id === from.node && node.type === 'workflowNode');
+    if (step && text(from.output)) {
+      const output = from.output as string;
+      read.edges.push({ id: `${step.id}-${output}-${id}-in`, type: 'workflowEdge', source: step.id, sourceHandle: output, target: id, targetHandle: 'in' });
+    }
+  }
+  return read;
+}
+
 function readNames(value: unknown, ids: Set<string>): Names | undefined {
   if (!isPlain(value)) return;
   const names: Names = {};
@@ -240,12 +303,13 @@ export function fromFile(fileText: string, { references = false }: { references?
   const ids = new Set(nodes.map((node) => node.id));
   const edges = allEdges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
 
-  const canvas: WorkflowFile = { nodes, edges };
+  const joins = readCombine(raw.combine, nodes, new Set(all));
+  const canvas: WorkflowFile = { nodes: [...nodes, ...joins.nodes], edges: [...edges, ...joins.edges] };
   const viewport = raw.viewport;
   if (isPlain(viewport) && isNumber(viewport.x) && isNumber(viewport.y) && isNumber(viewport.zoom)) {
     canvas.viewport = { x: viewport.x, y: viewport.y, zoom: viewport.zoom };
   }
-  const names = readNames(raw.names, ids);
+  const names = readNames(raw.names, new Set([...ids, ...joins.nodes.map((node) => node.id)]));
   if (names) canvas.names = names;
   if (raw.testWith === 'files') canvas.testWith = 'files';
   return { canvas };
