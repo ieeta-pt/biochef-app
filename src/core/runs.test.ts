@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bar, changing, checkRefusal, latestTasks, refusalReason, runText, why, whatHappened } from './runs';
+import { accessSaid, bar, changing, checkRefusal, latestTasks, refusalReason, runText, started, why, whatHappened } from './runs';
 import type { Job, Task } from './runs';
 import { base64url, canonical } from './signed';
 
@@ -69,8 +69,31 @@ describe('the runs of a study', () => {
     expect(bar(task('n', 'refused'), 3, false)).toEqual(['failed', 'todo', 'todo']);
     expect(bar(task('n', 'queued'), 2, false)).toEqual(['todo', 'todo']);
     expect(bar(task('n', 'canceled'), 2, true)).toEqual(['todo', 'todo', 'todo']);
+    // Cancelled on its second step: the first is done, and nothing looks as if it still ran.
+    expect(bar(task('n', 'canceled', at(2, 3)), 3, false)).toEqual(['done', 'todo', 'todo']);
     // Being checked, the steps are all done, though the node did not say the last one.
     expect(bar(task('n', 'barrier_1'), 3, true)).toEqual(['done', 'done', 'done', 'todo']);
+  });
+
+  it('knows whether the node started it, from its step, its state or its reason', () => {
+    for (const state of ['running', 'barrier_1', 'partial_delivered', 'withheld']) expect(started(task('n', state))).toBe(true);
+    for (const reason of ['tool_unavailable', 'tool_verification_failed', 'executor_error', 'system_error', 'result_too_large']) expect(started(task('n', 'failed', { reason }))).toBe(true);
+    for (const reason of ['expired', 'not_delivered', 'not_on_site_list', 'lost_by_node']) expect(started(task('n', 'failed', { reason }))).toBe(false);
+    for (const state of ['queued', 'leased', 'refused', 'canceled']) expect(started(task('n', state))).toBe(false);
+    expect(started(task('n', 'canceled', { step: { number: 1, of: 2, since: '2027-01-01T00:00:00Z' } }))).toBe(true);
+  });
+
+  it('takes what a node says of access from the last run that got to that check', () => {
+    const refused = (reason: string) => task('node-b', 'refused', { refusal: { decision: { reason }, signature: '' } });
+    const runs = (...tasks: Task[]) => tasks.map((t, i) => job(`j${i}`, `2027-01-0${i + 1}T00:00:00Z`, [t]));
+    const said = (...tasks: Task[]) => accessSaid(runs(...tasks), ['sha256:w']).get('node-b')?.job.job_id;
+    expect(said(refused('visa_missing'))).toBe('j0');
+    // Waiting, being checked, or stopped before the check: the refusal still stands.
+    for (const next of [task('node-b', 'queued'), task('node-b', 'leased'), task('node-b', 'canceled'), task('node-b', 'failed', { reason: 'expired' }), refused('token_invalid')]) expect(said(refused('visa_missing'), next)).toBe('j0');
+    // Started, or refused for what is only looked at after it.
+    for (const next of [task('node-b', 'running'), task('node-b', 'failed', { reason: 'executor_error' }), refused('dataset_not_bound'), refused('access_revoked')]) expect(said(refused('visa_missing'), next)).toBe('j1');
+    expect(said(task('node-b', 'queued'))).toBeUndefined();
+    expect(accessSaid(runs(refused('visa_missing')), ['sha256:other']).size).toBe(0);
   });
 
   it('counts a refusal only when the node signed it, about this request, and checks nothing with a list past its date', async () => {

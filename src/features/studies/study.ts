@@ -1,10 +1,10 @@
 import { byName, versionCells, workflowCells } from '../../core/approvals';
 import type { Cell, VersionCell } from '../../core/approvals';
 import { inTurns } from '../../core/inTurns';
-import { checkRefusal, latestTasks, refusalReason, STILL } from '../../core/runs';
+import { accessSaid, checkRefusal, latestTasks, refusalReason, STILL } from '../../core/runs';
 import type { Job, Latest, RefusalCheck } from '../../core/runs';
 import { keysNonce, tokenClaims } from '../../core/signed';
-import { studyNews } from '../../core/studyNews';
+import { ended, studyNews } from '../../core/studyNews';
 import type { News, StudyFacts } from '../../core/studyNews';
 import { ApiError, NeedsLogin, NotFound } from '../../services/http';
 import { currentKeys } from '../../services/keys';
@@ -34,18 +34,27 @@ export type Study = {
   // The person's own runs. Null when the coordinator did not answer: what the registry says still shows.
   runs?: Runs | null;
 };
-export type Runs = { jobs: Job[]; latest: Map<string, Map<string, Latest>>; checks: Map<string, RefusalCheck> };
+export type Runs = { jobs: Job[]; latest: Map<string, Map<string, Latest>>; access: Map<string, Latest>; checks: Map<string, RefusalCheck> };
 export const checkKey = (jobId: string, node: string) => `${jobId}/${node}`;
 type Listed = { nodes: ReadList['list']['nodes']; expired: boolean };
 
-// The last task of each workflow in each node, and whether each refusal among them is signed by its node.
+// Whether a node would take a run of this workflow now: it approves both the version and the workflow,
+// nobody took the workflow back, and the study goes on.
+export const takesRuns = (study: Study, { stored, cells }: Approvals, node: string): boolean =>
+  !stored.withdrawn &&
+  cells.find((c) => c.node === node)?.state === 'approved' &&
+  study.nodes.find((n) => n.node === node)?.state === 'approved' &&
+  !ended(study.facts, new Date());
+
+// The last task of each workflow in each node, what the runs say of access to the data of each, and
+// whether each refusal among them is signed by its node.
 export async function runsFrom(jobs: Job[], digests: string[], listed: Listed, known = new Map<string, RefusalCheck>()): Promise<Runs> {
   const latest = latestTasks(jobs, digests);
+  const access = accessSaid(jobs, digests);
   const checks = new Map(known);
-  for (const byNode of latest.values())
-    for (const { job, task } of byNode.values())
-      if (task.state === 'refused' && !checks.has(checkKey(job.job_id, task.node))) checks.set(checkKey(job.job_id, task.node), await checkRefusal(job, task, listed));
-  return { jobs, latest, checks };
+  for (const { job, task } of [...[...latest.values()].flatMap((byNode) => [...byNode.values()]), ...access.values()])
+    if (task.state === 'refused' && !checks.has(checkKey(job.job_id, task.node))) checks.set(checkKey(job.job_id, task.node), await checkRefusal(job, task, listed));
+  return { jobs, latest, access, checks };
 }
 
 // What the runs add to the phrase of the study.
@@ -63,21 +72,14 @@ export function runFacts(runs: Runs, sub: string | undefined): StudyFacts['runs'
   return { failed: [...failed], running: [...running], unopened };
 }
 
-// The data the nodes refused for, from the last run in each node. A newer run that went through there
-// leaves the old refusal out.
+// The data the nodes refused for, until a run goes through there. The refusal does not say which
+// dataset it was, so it counts for all those of the node in the study.
 export function accessRefusals(runs: Runs | null | undefined, version: StoredVersion) {
-  const out: { node: string; datasets: string[]; reason: 'visa_missing' | 'access_revoked' }[] = [];
-  const newest = new Map<string, { at: number; reason: string | null }>();
-  for (const byNode of runs?.latest.values() ?? [])
-    for (const { job, task } of byNode.values()) {
-      const at = Date.parse(job.submitted_at);
-      if ((newest.get(task.node)?.at ?? -Infinity) > at) continue;
-      const signed = task.state === 'refused' && runs!.checks.get(checkKey(job.job_id, task.node)) === 'signed';
-      newest.set(task.node, { at, reason: signed ? refusalReason(task) : null });
-    }
-  for (const [node, { reason }] of newest)
-    if (reason === 'visa_missing' || reason === 'access_revoked') out.push({ node, reason, datasets: version.study_version.nodes.find((n) => n.node === node)?.datasets ?? [] });
-  return out;
+  return [...(runs?.access ?? [])].flatMap(([node, { job, task }]) => {
+    const reason = task.state === 'refused' && runs!.checks.get(checkKey(job.job_id, node)) === 'signed' ? refusalReason(task) : null;
+    if (reason !== 'visa_missing' && reason !== 'access_revoked') return [];
+    return [{ node, reason: reason as 'visa_missing' | 'access_revoked', datasets: version.study_version.nodes.find((n) => n.node === node)?.datasets ?? [] }];
+  });
 }
 
 // One that could not be read. It has its row all the same, and the others are not lost with it.

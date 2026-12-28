@@ -26,7 +26,7 @@ const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const b64 = (bytes: Uint8Array) => btoa(Array.from(bytes, (c) => String.fromCharCode(c)).join(''));
 
 // A node of the test's own, which can sign any partial, and a key of this browser to open it.
-async function made(files: { name: string; data: string }[], change: { tar?: Uint8Array; subject?: { name: string; digest: { sha256: string } }[]; predicate?: Record<string, unknown>; ciphertext?: (c: Uint8Array) => Uint8Array; digest?: string } = {}) {
+async function made(files: { name: string; data: string }[], change: { tar?: Uint8Array; subject?: { name: string; digest: { sha256: string } }[]; predicate?: Record<string, unknown>; statement?: Record<string, unknown>; ciphertext?: (c: Uint8Array) => Uint8Array; digest?: string } = {}) {
   const pair = (await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify'])) as CryptoKeyPair;
   const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
   const identity = await generateX25519Identity();
@@ -36,7 +36,7 @@ async function made(files: { name: string; data: string }[], change: { tar?: Uin
   const sealed = await e.encrypt(tar);
   const ciphertext = change.ciphertext ? change.ciphertext(sealed) : sealed;
   const subject = change.subject ?? (await Promise.all(files.map(async (f) => ({ name: f.name, digest: { sha256: (await sha256(new TextEncoder().encode(f.data))).slice(7) } }))));
-  const statement = { ...V.partial_released.statement, subject, predicate: { ...V.partial_released.statement.predicate, node: 'node-x', ciphertext_digest: change.digest ?? (await sha256(sealed as Uint8Array<ArrayBuffer>)), ...change.predicate } };
+  const statement = { ...V.partial_released.statement, subject, predicate: { ...V.partial_released.statement.predicate, node: 'node-x', ciphertext_digest: change.digest ?? (await sha256(sealed as Uint8Array<ArrayBuffer>)), ...change.predicate }, ...change.statement };
   const signature = base64url(new Uint8Array(await crypto.subtle.sign('Ed25519', pair.privateKey, canonical(statement))));
   const partial = { node: 'node-x', attempt: 1, statement, signature, ciphertext: b64(ciphertext) } as Partial;
   const nodes = { nodes: [{ node: 'node-x', signing_key: btoa(String.fromCharCode(...spki)) }], expired: false };
@@ -49,6 +49,14 @@ async function made(files: { name: string; data: string }[], change: { tar?: Uin
 }
 
 describe('opening what a node sent', () => {
+  it('takes only what a node signs for a result, and nothing else it signs with the same key', async () => {
+    const good = [{ name: 'step-1-out', data: 'Total reads : 40\n' }];
+    for (const statement of [{ predicateType: 'https://biochef.app/other/v1' }, { _type: 'https://in-toto.io/Statement/v0.1' }, { predicateType: null, predicate: null }]) {
+      const one = await made(good, { statement });
+      expect(await checkPartial(one.partial, run, one.nodes, one.open)).toEqual({ problem: notFrom('node-x') });
+    }
+  });
+
   it('opens the one of the vectors and gives the text the node sent', async () => {
     const checked = await checkPartial(V.partial_released, run, list, openWithA);
     expect('files' in checked && checked.files.map((f) => [f.name, text(f.bytes)])).toEqual([[V.partial_file.name, V.partial_file.text]]);

@@ -12,6 +12,8 @@ export type Partial = {
   ciphertext?: string | null;
   signature: string;
   statement: {
+    _type: string;
+    predicateType: string;
     subject: Subject[];
     predicate: {
       request_id: string;
@@ -34,6 +36,11 @@ export const gone = (node: string) => `${node} is no longer in the list of nodes
 export const notFrom = (node: string) => `This result is not from ${node}. It was not opened.`;
 export const CHANGED = 'This result changed on the way. It was not opened.';
 export const LOCKED = 'This result is locked to other keys. If you made new keys since you ran it, it does not open any more.';
+export const NO_KEYS = 'There are no keys in this browser, so this result does not open here yet. Bring the copy of your keys.';
+
+// What a node signs for a result. It signs other things with the same key, and none of them is one.
+const STATEMENT = 'https://in-toto.io/Statement/v1';
+const RESULT = 'https://biochef.app/partial/v1';
 
 // Lets the page draw between the pieces of a large result.
 const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -65,6 +72,7 @@ export async function checkPartial(partial: Partial, run: RunOf, list: { nodes: 
   if (!listed) return { problem: gone(partial.node) };
   const { statement, signature } = partial;
   if (!(await verifyNode(listed.signing_key, statement, signature))) return { problem: notFrom(partial.node) };
+  if (statement._type !== STATEMENT || statement.predicateType !== RESULT) return { problem: notFrom(partial.node) };
   const p = statement.predicate;
   if (p.node !== partial.node || p.request_id !== run.request_id || p.study_digest !== run.study_digest || p.workflow_digest !== run.workflow_digest) return { problem: notFrom(partial.node) };
   if (p.decision === 'withheld') return { withheld: p.withheld_because ?? null };

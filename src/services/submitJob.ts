@@ -2,14 +2,15 @@ import { Encrypter } from 'age-encryption';
 import { versionCells, workflowCells } from '../core/approvals';
 import { jobRequest, notAfter, payloadOf, requestId, tooLarge } from '../core/jobRequest';
 import type { JobRequest, Mode } from '../core/jobRequest';
+import { started } from '../core/runs';
 import { sha256 } from '../core/signed';
 import { coordinator } from './coordinator';
 import { ApiError, NeedsLogin, refused, send } from './http';
 import { sign } from './keys';
-import { revokeToken, session, startLogin, takeReturn, tokenForAction, whenSignedOut } from './login/login';
+import { revokeToken, session, startLogin, takeReturn, tokenForAction } from './login/login';
 import { readSiteList, SiteListExpired } from './siteList';
 import type { SiteNode } from './siteList';
-import { keyOf, sentRuns, unsentRuns } from './sendStore';
+import { keyOf, SENDING, sentRuns, unsentRuns } from './sendStore';
 import type { Unsent } from './sendStore';
 import { studiesSettings } from './studiesConfig';
 import { studies } from './studies';
@@ -21,7 +22,7 @@ const SEND_SIGNED_IN = 'send-run-signed-in';
 
 // What the person chose on the page: the nodes, and the dataset of each input in each.
 export type Plan = { studyId: string; digest: string; nodes: { node: string; inputs: Record<string, string> }[] };
-export type Sent = { jobId: string; nodes: string[] };
+export type Sent = { jobId: string; studyId: string; nodes: string[] };
 
 // Nothing was sent, and why. With `unsent`, the bytes are kept and can be sent again.
 export class NotSent extends Error {
@@ -34,21 +35,15 @@ export class NotSent extends Error {
 // and only what is sealed is kept, with the time the token ends.
 type Sealed = { ciphertext: string; ends: number };
 type Sending = { plan: Plan; sealed: Record<string, Sealed>; loud: string[] };
-const STATE = 'biochef.sending';
 const readState = (): Sending | null => {
   try {
-    return JSON.parse(sessionStorage.getItem(STATE) ?? 'null') as Sending | null;
+    return JSON.parse(sessionStorage.getItem(SENDING) ?? 'null') as Sending | null;
   } catch {
     return null;
   }
 };
-const keepState = (state: Sending) => sessionStorage.setItem(STATE, JSON.stringify(state));
-const dropState = () => sessionStorage.removeItem(STATE);
-
-whenSignedOut(() => {
-  dropState();
-  unsentRuns.clear().catch((error: unknown) => console.warn('The runs not sent were not cleared', error));
-});
+const keepState = (state: Sending) => sessionStorage.setItem(SENDING, JSON.stringify(state));
+const dropState = () => sessionStorage.removeItem(SENDING);
 
 const toBase64 = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
@@ -75,6 +70,9 @@ async function readAgain(plan: Plan) {
   const version = newest(view.versions);
   const stored = view.workflows.find((w) => w.digest === plan.digest && w.study_version === version?.version);
   if (!version || !stored || stored.withdrawn) throw new NotSent('This workflow no longer runs in the study, so nothing was sent.');
+  // Whoever created the study can end it before the date of the version.
+  const endsAt = view.end?.ends_at ?? version.study_version.ends_at;
+  if (Date.parse(endsAt) <= Date.now()) throw new NotSent('The study ended, so nothing was sent.');
   const listed = { nodes: list.nodes, expired };
   const [forVersion, forWorkflow] = await Promise.all([versionCells(version, listed), workflowCells(stored, version, listed)]);
   const nodes = new Map<string, SiteNode>();
@@ -89,19 +87,15 @@ async function readAgain(plan: Plan) {
     }
     nodes.set(node, site);
   }
-  return { version, stored, nodes };
+  return { version, stored, nodes, endsAt };
 }
-
-const TOOK = new Set(['running', 'barrier_1', 'partial_delivered', 'withheld']);
-const RAN_AND_FAILED = new Set(['tool_unavailable', 'tool_verification_failed', 'executor_error', 'system_error', 'result_too_large']);
 
 // A node in `own` that already took a run of this person with this version keeps it longer.
 async function tookOneBefore(studyId: string, version: number): Promise<Set<string>> {
   try {
     const { data } = await coordinator().GET('/api/v1/studies/{study_id}/jobs', { params: { path: { study_id: studyId } } });
     // It took it when it started it. A run that failed before the node had it was never taken.
-    const took = (t: { state: string; reason?: string | null }) => TOOK.has(t.state) || (t.state === 'failed' && !!t.reason && RAN_AND_FAILED.has(t.reason));
-    return new Set((data ?? []).filter((job) => job.study_version === version).flatMap((job) => job.tasks.filter(took).map((t) => t.node)));
+    return new Set((data ?? []).filter((job) => job.study_version === version).flatMap((job) => job.tasks.filter(started).map((t) => t.node)));
   } catch (error) {
     console.warn('The runs before were not read, so each request lasts as long as its token', error);
     return new Set();
@@ -162,7 +156,7 @@ async function goOn(): Promise<Sent | null> {
 
 async function signAndSend(state: Sending): Promise<Sent | null> {
   if ((await tokenForAction({ kind: SEND_SIGNED_IN })) === null) return null;
-  const { version, stored, nodes } = await readAgain(state.plan);
+  const { version, stored, nodes, endsAt } = await readAgain(state.plan);
   // One login for each scope, and only for nodes whose token is not sealed yet, or is ending.
   const soon = Date.now() + 60_000;
   const missing = state.plan.nodes.map(({ node }) => nodes.get(node)!).find((site) => site.member_token !== 'none' && !(state.sealed[site.node]?.ends > soon));
@@ -195,7 +189,7 @@ async function signAndSend(state: Sending): Promise<Sent | null> {
       member,
       node,
       datasets: [...new Set(Object.values(inputs))],
-      not_after: notAfter({ mode: site.member_token as Mode, tokenEnds: state.sealed[node]?.ends, tookOneBefore: before.has(node), endsAt: version.study_version.ends_at, now: Date.now() }),
+      not_after: notAfter({ mode: site.member_token as Mode, tokenEnds: state.sealed[node]?.ends, tookOneBefore: before.has(node), endsAt, now: Date.now() }),
     };
     const job_request = await jobRequest(fields, payload, token);
     const { signature } = await sign(job_request);
@@ -230,7 +224,7 @@ export async function sendAgain(unsent: Unsent): Promise<Sent> {
     const response = await send('The coordinator', new Request(url, { method: 'POST', body: unsent.body, headers: { 'Content-Type': 'application/json', Accept: 'application/json' } }));
     const job = (await response.json()) as { job_id: string };
     await unsentRuns.remove(unsent.key);
-    return { jobId: job.job_id, nodes: unsent.nodes };
+    return { jobId: job.job_id, studyId: unsent.studyId, nodes: unsent.nodes };
   } catch (error) {
     if (refused(error)) {
       await unsentRuns.remove(unsent.key);

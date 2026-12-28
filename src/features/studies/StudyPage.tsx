@@ -30,7 +30,7 @@ import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, st
 import type { Study } from './study';
 import { useLive } from './useLive';
 import { useLiveStudy } from './useFollow';
-import { useSites } from './RunInStudy';
+import { useSites } from './useSites';
 import { SIGN_IN_AGAIN } from './again';
 
 const TABS = { status: 'Status', members: 'Versions and members', results: 'Results' } as const;

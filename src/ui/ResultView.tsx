@@ -23,6 +23,8 @@ interface ResultViewProps {
   csv?: boolean;
   // A table and its bars one at a time, as on a phone.
   choose?: boolean;
+  // Saving stays at the bottom of the screen, when this is the only thing on it to save.
+  atBottom?: boolean;
   onSave: () => void;
 }
 
@@ -30,7 +32,7 @@ const moreNote = 'm-0 text-[13px] leading-[18px] text-muted';
 
 // What a step gave, in the shape its type and its lines have: a table, a tree of JSON, an image,
 // text, or the size of the bytes. All of it is put on the page as text.
-export function ResultView({ name, kind, text, bytes, type, csv = false, choose = false, onSave }: ResultViewProps) {
+export function ResultView({ name, kind, text, bytes, type, csv = false, choose = false, atBottom = false, onSave }: ResultViewProps) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {text === null || kind === 'binary' ? (
@@ -46,15 +48,15 @@ export function ResultView({ name, kind, text, bytes, type, csv = false, choose 
       ) : (
         <TextView name={name} text={text} />
       )}
-      {choose ? (
-        <div className="fixed inset-x-0 bottom-0 z-50 border-0 border-t border-solid border-line-soft bg-white p-3 [&>button]:min-h-12 [&>button]:w-full">
-          <Button onClick={onSave}>Save as a file</Button>
-        </div>
-      ) : (
-        <Button onClick={onSave}>Save as a file</Button>
-      )}
+      <SaveButton atBottom={atBottom} onSave={onSave} />
     </div>
   );
+}
+
+export function SaveButton({ atBottom = false, onSave }: { atBottom?: boolean; onSave: () => void }) {
+  const button = <Button onClick={onSave}>Save as a file</Button>;
+  if (!atBottom) return button;
+  return <div className="fixed inset-x-0 bottom-0 z-50 border-0 border-t border-solid border-line-soft bg-white p-3 [&>button]:min-h-12 [&>button]:w-full">{button}</div>;
 }
 
 function MaybeTable({ name, text, csv, choose }: { name: string; text: string; csv: boolean; choose: boolean }) {
