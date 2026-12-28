@@ -25,6 +25,7 @@ import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
 import { ExpiredList, RunsMissing, studyPath } from './StudiesPage';
 import { useWorkflowActions } from './workflowActions';
+import { Results } from './Results';
 import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
 import type { Study } from './study';
 import { useLive } from './useLive';
@@ -303,10 +304,6 @@ function Members({ study, nodes }: { study: Study; nodes: ReadList }) {
   );
 }
 
-function Results() {
-  return <p className="m-0 text-soft">No results yet. What the workflows send back from the nodes comes here.</p>;
-}
-
 export default function StudyPage() {
   const { id = '', '*': rest = '' } = useParams();
   const navigate = useNavigate();
@@ -335,7 +332,7 @@ export default function StudyPage() {
   const panels: Record<Tab, ReactNode> = {
     status: <Status study={study} nodes={data.nodes} reload={reload} narrow={narrow} />,
     members: <Members study={study} nodes={data.nodes} />,
-    results: <Results />,
+    results: <Results study={study} list={data.nodes} narrow={narrow} />,
   };
   return (
     <main className="box-border min-h-[var(--page-height,100vh)] bg-white font-sans text-[15px] leading-[22px] text-ink">

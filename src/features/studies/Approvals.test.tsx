@@ -560,8 +560,21 @@ describe('the runs', () => {
     fireEvent.click(box('node-a'));
     expect(screen.getByRole('button', { name: 'Copy what happened' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Run again/ })).toBeNull();
+    // The reason is with the results.
+    expect(screen.getByRole('link', { name: 'See why' }).getAttribute('href')).toMatch(/^\/studies\/.+\/results$/);
     fireEvent.click(box('node-b'));
     expect(screen.getByRole('link', { name: 'Run again in node-b' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /^See/ })).toBeNull();
+  });
+
+  it('leads from a run that sent its results to them, before running it again', async () => {
+    const made = await make(approving);
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'partial_delivered' }], 'complete')]);
+    show(made);
+    fireEvent.click(box('node-a'));
+    const links = within(screen.getByRole('region', { name: 'The run' })).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual(['See the results', 'Run again in node-a']);
+    expect(links[0].getAttribute('href')).toBe(`/studies/${encodeURIComponent(made.study.summary.study_id)}/results`);
   });
 
   it('leaves out a refusal for the data when a newer run went through in that node, with another workflow', async () => {

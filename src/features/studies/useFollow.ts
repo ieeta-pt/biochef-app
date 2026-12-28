@@ -5,6 +5,7 @@ import { NeedsLogin } from '../../services/http';
 import { session } from '../../services/login/login';
 import { followRun } from '../../services/runs';
 import type { ReadList } from '../../services/siteList';
+import { OPENED } from './opened';
 import { runFacts, runsFrom } from './study';
 import type { Runs, Study } from './study';
 
@@ -105,6 +106,13 @@ export function useLiveStudy(study: Study, list: ReadList): { study: Study; foll
       on = false;
     };
   }, [study.runs, followed.jobs, list]);
-  if (runs === study.runs) return { study, followed };
-  return { study: { ...study, runs, facts: { ...study.facts, runs: runs ? runFacts(runs, session()?.person.sub) : undefined } }, followed };
+  // What was opened is read again with each read and each run that opens, so `Results are ready` goes away once seen.
+  const [seen, setSeen] = useState(0);
+  useEffect(() => {
+    const opened = () => setSeen((n) => n + 1);
+    window.addEventListener(OPENED, opened);
+    return () => window.removeEventListener(OPENED, opened);
+  }, []);
+  const live = useMemo(() => ({ ...study, runs, facts: { ...study.facts, runs: runs ? runFacts(runs, session()?.person.sub) : undefined } }), [study, runs, seen]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { study: live, followed };
 }

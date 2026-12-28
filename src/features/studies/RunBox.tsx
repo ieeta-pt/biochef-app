@@ -6,9 +6,8 @@ import { NOT_CHECKED } from '../../core/approvals';
 import { bar, changing, refusalReason, started, STILL, runText, runTone, why, whatHappened } from '../../core/runs';
 import type { Latest, Piece, RefusalCheck, RunTone } from '../../core/runs';
 import { cancelRun } from '../../services/runs';
-import { Button } from '../../ui/Button';
+import { Button, linkAsButton } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
-import { focusRing } from '../../ui/focus';
 import { toast } from '../../ui/Toasts';
 import { WrongLine } from './parts';
 import { wrongOf } from './again';
@@ -90,6 +89,7 @@ export function RunDetail({ run, check, offline, workflow, canvas, studyId, dige
   // This node has nothing more to do with it, though others may still run it.
   const over = !changing(job) || !STILL.has(task.state);
   const again = over && words.again && open;
+  const delivered = task.state === 'partial_delivered';
   // It does not say to run it again where that cannot be done.
   const todo = words.again && !open ? '' : words.todo;
   const copy = async () => {
@@ -147,12 +147,14 @@ export function RunDetail({ run, check, offline, workflow, canvas, studyId, dige
       {started(task) && !words.reason?.includes('Its log stays') && <p className="m-0 text-sm leading-5 text-muted">Its log stays in {task.node}, where its manager can read it.</p>}
       {/* On a phone the buttons stay at the bottom of the screen. */}
       <div className="flex flex-wrap gap-2 empty:hidden narrow:fixed narrow:inset-x-0 narrow:bottom-0 narrow:z-50 narrow:flex-nowrap narrow:border-0 narrow:border-t narrow:border-solid narrow:border-line-soft narrow:bg-white narrow:px-3 narrow:py-3 narrow:[&>*]:min-h-12 narrow:[&>*]:flex-1">
+        {/* What came is what the person looks for first, and why nothing did when the node held it back. */}
+        {(delivered || task.state === 'withheld') && (
+          <Link to={`/studies/${encodeURIComponent(studyId)}/results`} state={{ result: digest }} className={linkAsButton('primary')}>
+            {delivered ? 'See the results' : 'See why'}
+          </Link>
+        )}
         {again && (
-          <Link
-            to={`/studies/${encodeURIComponent(studyId)}/run/${encodeURIComponent(digest)}`}
-            state={{ only: task.node }}
-            className={`inline-flex min-h-11 items-center justify-center rounded-lg bg-action px-4 text-[15px] font-semibold text-white no-underline ${focusRing}`}
-          >
+          <Link to={`/studies/${encodeURIComponent(studyId)}/run/${encodeURIComponent(digest)}`} state={{ only: task.node }} className={linkAsButton(delivered ? 'secondary' : 'primary')}>
             Run again in {task.node}
           </Link>
         )}

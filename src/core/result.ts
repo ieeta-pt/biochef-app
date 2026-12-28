@@ -12,6 +12,17 @@ export function kindOf(types: string[], isText: boolean): ResultKind {
   return 'text';
 }
 
+// What a node sends has no type beside it, so a list or an object of JSON is told by reading it.
+export function typesOf(text: string): string[] {
+  if (!/^\s*[[{]/.test(text)) return [];
+  try {
+    JSON.parse(text);
+    return ['JSON'];
+  } catch {
+    return [];
+  }
+}
+
 const slug = (name: string) =>
   name
     .toLowerCase()

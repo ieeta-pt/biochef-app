@@ -1,13 +1,11 @@
 import { useMemo } from 'react';
 import { columnsOf, COMBINE_KINDS, COMBINE_NAMES, type ColumnUse, type CombineKind } from '../../core/combine';
 import { fileNameOf } from '../../core/result';
-import { readTables } from '../../core/table';
 import type { CombineNode } from '../../core/workflow/types';
 import { download } from '../../services/files';
 import { Button } from '../../ui/Button';
 import { controlStyle } from '../../ui/controlStyle';
-import { ResultTables } from '../../ui/ResultTable';
-import { TextView } from '../../ui/ResultView';
+import { JoinColumns, JoinedResult } from '../../ui/JoinParts';
 import { Tabs } from '../../ui/Tabs';
 import { joiningOf, type Joining } from './join';
 import type { PanelProps } from './Panel';
@@ -16,8 +14,6 @@ import { asCanvas } from './useWorkflow';
 
 type JoinProps = PanelProps & { node: CombineNode };
 
-const ADDS: Record<CombineKind, string> = { sum: 'Adds up', mean: 'Takes the mean', side: 'Goes side by side' };
-const USE_NAMES: Record<ColumnUse, string> = { add: '', name: 'Names the row', out: 'Left out' };
 const note = 'm-0 text-[13px] leading-[18px] text-muted';
 const said = 'm-0 text-sm leading-5 text-ink';
 
@@ -82,30 +78,13 @@ function ParametersTab({ node, workflow, joining }: JoinProps & { joining: Joini
         </select>
         {node.data.kind === 'mean' && <p className={`${note} mt-1.5`}>Each node counts the same, whatever its size.</p>}
       </div>
-      <section aria-labelledby={`join-columns-${node.id}`} className="flex flex-col gap-1">
-        <h3 id={`join-columns-${node.id}`} className="m-0 text-[13px] leading-[18px] font-semibold text-soft">
-          Columns
-        </h3>
-        {columns.length === 0 ? (
-          <p className={note}>{joining.sent ? 'What the nodes sent has no columns to choose.' : 'Test its workflow to see its columns, and what it does with each.'}</p>
-        ) : (
-          columns.map((column) => (
-            <div key={column.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 border-0 border-b border-solid border-line-soft py-2 text-sm leading-5">
-              <label htmlFor={`join-${node.id}-${column.key}`} className="break-words text-ink">
-                {column.key}
-              </label>
-              <select id={`join-${node.id}-${column.key}`} value={column.use} onChange={(event) => setUse(column.key, event.target.value as ColumnUse)} className={`${controlStyle} cursor-pointer narrow:text-base`}>
-                {(column.numeric ? (['add', 'name', 'out'] as ColumnUse[]) : (['name', 'out'] as ColumnUse[])).map((use) => (
-                  <option key={use} value={use}>
-                    {use === 'add' ? ADDS[node.data.kind] : USE_NAMES[use]}
-                  </option>
-                ))}
-              </select>
-              {column.odd !== undefined && <p className="col-span-2 m-0 text-[13px] leading-[18px] text-muted">Not added up, because “{column.odd.slice(0, 40)}” is not a number.</p>}
-            </div>
-          ))
-        )}
-      </section>
+      <JoinColumns
+        id={node.id}
+        kind={node.data.kind}
+        columns={columns}
+        onUse={setUse}
+        empty={joining.sent ? 'What the nodes sent has no columns to choose.' : 'Test its workflow to see its columns, and what it does with each.'}
+      />
     </div>
   );
 }
@@ -145,30 +124,7 @@ function OutputTab({ node, workflow, joining }: JoinProps & { joining: Joining }
           )}
         </>
       )}
-      {combined && 'file' in combined && (
-        <>
-          {combined.notes.map((text) => (
-            <p key={text} className={said}>
-              {text}
-            </p>
-          ))}
-          {combined.tables && <ResultTables name={`What ${node.data.label} gave`} tables={combined.tables} />}
-          {combined.sections?.map((section) => <Section key={section.name} name={section.name} text={section.text} />)}
-          <div>
-            <Button onClick={() => download(fileNameOf(node.data.label, null, '.txt'), combined.file, 'text/plain')}>Save as a file</Button>
-          </div>
-        </>
-      )}
+      {combined && 'file' in combined && <JoinedResult name={node.data.label} combined={combined} onSave={() => download(fileNameOf(node.data.label, null, '.txt'), combined.file, 'text/plain')} />}
     </div>
-  );
-}
-
-function Section({ name, text }: { name: string; text: string }) {
-  const tables = useMemo(() => readTables(text), [text]);
-  return (
-    <section aria-label={name} className="flex flex-col gap-2 border-0 border-t border-solid border-line-soft pt-3">
-      <h4 className="m-0 text-sm leading-5 font-semibold">{name}</h4>
-      {tables ? <ResultTables name={`What ${name} sent`} tables={tables} /> : <TextView name={name} text={text} />}
-    </section>
   );
 }

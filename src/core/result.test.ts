@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { fileNameOf, kindOf } from './result';
+import { fileNameOf, kindOf, typesOf } from './result';
+
+describe('typesOf', () => {
+  it('tells JSON by reading it, and says nothing of any other text', () => {
+    expect(typesOf(' {"reads": 40}\n')).toEqual(['JSON']);
+    expect(typesOf('[1, 2]')).toEqual(['JSON']);
+    expect(typesOf('{not json}')).toEqual([]);
+    expect(typesOf('[section]\nreads\t40\n')).toEqual([]);
+    expect(typesOf('40')).toEqual([]);
+    expect(typesOf('Total reads : 40\n')).toEqual([]);
+  });
+});
 
 describe('kindOf', () => {
   it('shows bytes as binary, SVG as an image and JSON as a tree', () => {

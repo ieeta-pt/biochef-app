@@ -3,15 +3,20 @@ import { axisOf, barsOf } from '../core/chart';
 import { cutNote, sortRows, type Order, type Table, type Tables } from '../core/table';
 import { Button } from './Button';
 import { focusRing } from './focus';
+import { swatchOf } from './NodeMark';
 import { useNarrow } from './screen';
+import { Segmented } from './Segmented';
 
 export const PAGE_ROWS = 100;
 
 const selectStyle = `box-border min-h-11 max-w-full rounded-lg border border-solid border-field bg-white px-3 font-sans text-sm leading-5 text-ink narrow:text-base ${focusRing}`;
 
 // The tables a step gave: the part to see when there are several, the rows a page at a time,
-// sorted by a column, and bars when the table has names and numbers and few rows.
-export function ResultTables({ name, tables }: { name: string; tables: Tables }) {
+// sorted by a column, and bars when the table has names and numbers and few rows. `marks` gives a
+// column the colour of its node, by where the node is in the list of sites. With `choose` the table
+// and the bars are one at a time.
+export function ResultTables({ name, tables, marks, choose = false }: { name: string; tables: Tables; marks?: Record<string, number>; choose?: boolean }) {
+  const [view, setView] = useState<'table' | 'chart'>('table');
   const [picked, setChosen] = useState(tables.first);
   const pick = useId();
   // A new test can give fewer parts, or other columns in the same one: what was picked, sorted or
@@ -36,13 +41,16 @@ export function ResultTables({ name, tables }: { name: string; tables: Tables })
         </div>
       )}
       {tables.cut && <p className="m-0 text-sm leading-5 font-semibold text-soft">{cutNote(tables.cut)}</p>}
-      <ResultTable key={shape} name={table.title || name} table={table} />
-      <ResultBars key={`bars-${shape}`} table={table} />
+      {choose && barsOf(table) && (
+        <Segmented label="Show it as" value={view} onValueChange={setView} options={[{ value: 'table', label: 'Table' }, { value: 'chart', label: 'Chart' }]} />
+      )}
+      {(!choose || view === 'table' || !barsOf(table)) && <ResultTable key={shape} name={table.title || name} table={table} marks={marks} />}
+      {(!choose || view === 'chart') && <ResultBars key={`bars-${shape}`} table={table} />}
     </div>
   );
 }
 
-function ResultTable({ name, table }: { name: string; table: Table }) {
+function ResultTable({ name, table, marks }: { name: string; table: Table; marks?: Record<string, number> }) {
   const [order, setOrder] = useState<Order>(null);
   const [turned, setPage] = useState(0);
   const rows = useMemo(() => sortRows(table, order), [table, order]);
@@ -74,6 +82,7 @@ function ResultTable({ name, table }: { name: string; table: Table }) {
                       onClick={() => sortBy(at)}
                       className={`flex min-h-9 w-full cursor-pointer items-center gap-1 border-0 bg-transparent px-3 py-1.5 font-sans text-[13px] leading-[18px] font-semibold whitespace-nowrap text-ink narrow:min-h-11 ${table.numeric[at] ? 'justify-end' : ''} ${focusRing}`}
                     >
+                      {marks && column in marks && <span aria-hidden="true" className={`size-2.5 shrink-0 rounded-sm ${swatchOf(marks[column])}`} />}
                       {column}
                       <span aria-hidden="true" className="text-muted">
                         {sorted === 'ascending' ? '↑' : sorted === 'descending' ? '↓' : ''}
