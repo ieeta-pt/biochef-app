@@ -1,12 +1,14 @@
 import { ArrowLeft } from 'lucide-react';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import type { VersionCell } from '../../core/approvals';
 import { formFrom } from '../../core/studyDraft';
-import { acceptedText, capital, longDay, shortDay } from '../../core/studyNews';
+import { acceptedText, capital, ended, longDay, shortDay } from '../../core/studyNews';
 import { leaveWords, planWords } from '../../core/studyWords';
 import { session } from '../../services/login/login';
 import type { ReadList } from '../../services/siteList';
+import type { StoredVersion } from '../../services/studies';
 import { keptPlan, keptStudy } from '../../services/studies/kept';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -16,13 +18,15 @@ import { Problem } from '../../ui/Problem';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
+import { AccessCard, CellPanel, gridWidth, StudyWorkflows } from './Approvals';
+import type { Chosen } from './Approvals';
 import { MemberSign, ProposerSign, WhoSigned } from './SignVersion';
-import { SharedWorkflows } from './SharedWorkflows';
 import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
 import { ExpiredList, studyPath } from './StudiesPage';
+import { useWorkflowActions } from './workflowActions';
 import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
-import type { NodeRow, Study } from './study';
+import type { Study } from './study';
 import { useLive } from './useLive';
 
 const TABS = { status: 'Status', members: 'Versions and members', results: 'Results' } as const;
@@ -78,7 +82,7 @@ function Header({ study, narrow }: { study: Study; narrow: boolean }) {
   );
 }
 
-function decisionText(row: NodeRow): string {
+function decisionText(row: VersionCell): string {
   const on = row.at ? ` on ${shortDay(row.at)}` : '';
   switch (row.state) {
     case 'approved': return `Approved${on}`;
@@ -125,39 +129,89 @@ function StartOver({ study }: { study: Study }) {
   );
 }
 
-function Status({ study, nodes, reload }: { study: Study; nodes: ReadList; reload: () => void }) {
+// On a phone what a box says opens over the page, and lives in the history entry, so that the back
+// button closes it.
+const chosenOf = (state: unknown): Chosen | null => {
+  const cell = (state as { cell?: Partial<Chosen> } | null)?.cell;
+  return typeof cell?.digest === 'string' && typeof cell.node === 'string' ? { digest: cell.digest, node: cell.node } : null;
+};
+
+function Status({ study, nodes, reload, narrow }: { study: Study; nodes: ReadList; reload: () => void; narrow: boolean }) {
   const version = latest(study.view);
-  const creating = !version && study.summary.role === 'proposer';
+  const creating = study.summary.role === 'proposer';
+  if (!version) {
+    return (
+      <div className="flex flex-col gap-4">
+        <NewsLine news={news(study)} />
+        {creating && <StudyPeople id={study.summary.study_id} ownName={personName(study.draft.proposer)} onChanged={reload} />}
+        {creating && <ProposerSign study={study} onSigned={reload} />}
+        {creating && <StartOver study={study} />}
+      </div>
+    );
+  }
+  return <Signed study={study} version={version} nodes={nodes} reload={reload} narrow={narrow} />;
+}
+
+// What each node decided about the version. It leads the status until every node has approved, and is
+// always with the version.
+function NodeDecisions({ study, version, nodes }: { study: Study; version: StoredVersion; nodes: ReadList }) {
   return (
-    <div className="flex flex-col gap-4">
-      <NewsLine news={news(study)} />
-      {creating && <StudyPeople id={study.summary.study_id} ownName={personName(study.draft.proposer)} onChanged={reload} />}
-      {creating && <ProposerSign study={study} onSigned={reload} />}
-      {creating && <StartOver study={study} />}
-      {version && !study.facts.signedByMe && <MemberSign study={study} version={version} onSigned={reload} />}
-      {version && (
-        <Section title={`What each node decided about version ${version.version}`}>
-          <WhoSigned version={version} waiting={study.nodes.some((row) => row.state === 'pending')} />
-          <ul className="m-0 mt-2 list-none p-0">
-            {study.nodes.map((row) => (
-              <li key={row.node} className="flex gap-3 border-0 border-b border-solid border-line-soft py-3 last:border-b-0">
-                <NodeMarks nodes={[row.node]} list={nodes} />
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-semibold break-words">
-                    {row.node}
-                    {row.state === 'gone' && <span className="font-normal text-muted">, {decisionText(row)}</span>}
-                  </span>
-                  {row.state !== 'gone' && (
-                    <span className={`text-sm break-words ${row.state === 'not verified' ? 'text-bad' : 'text-soft'}`}>{decisionText(row)}</span>
-                  )}
-                  {row.comment && <span className="text-sm break-words text-muted">“{row.comment}”</span>}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-      {version && <SharedWorkflows study={study} version={version} reload={reload} />}
+    <Section title={`What each node decided about version ${version.version}`}>
+      <WhoSigned version={version} waiting={study.nodes.some((row) => row.state === 'pending')} />
+      <ul className="m-0 mt-2 list-none p-0">
+        {study.nodes.map((row) => (
+          <li key={row.node} className="flex gap-3 border-0 border-b border-solid border-line-soft py-3 last:border-b-0">
+            <NodeMarks nodes={[row.node]} list={nodes} />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="font-semibold break-words">
+                {row.node}
+                {row.state === 'gone' && <span className="font-normal text-muted">, {decisionText(row)}</span>}
+              </span>
+              {row.state !== 'gone' && <span className={`text-sm break-words ${row.state === 'not verified' ? 'text-bad' : 'text-soft'}`}>{decisionText(row)}</span>}
+              {row.comment && <span className="text-sm break-words text-muted">“{row.comment}”</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+// The status of a study that has a version.
+function Signed({ study, version, nodes, reload, narrow }: { study: Study; version: StoredVersion; nodes: ReadList; reload: () => void; narrow: boolean }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [chosenHere, setChosenHere] = useState<Chosen | null>(null);
+  const actions = useWorkflowActions(study, version, reload);
+  const chosen = narrow ? chosenOf(location.state) : chosenHere;
+  const choose = (next: Chosen) => (narrow ? navigate(location.pathname, { state: { cell: next } }) : setChosenHere(next));
+  const close = () => {
+    if (narrow) {
+      navigate(-1);
+      return;
+    }
+    const back = chosenHere;
+    setChosenHere(null);
+    // Focus goes back to the box that opened it.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(`${back?.digest}/${back?.node}`)}"]`)?.focus());
+  };
+  const panel = chosen && <CellPanel study={study} list={nodes} pick={chosen} onClose={close} phone={narrow} actions={actions} />;
+  const approved = study.nodes.every((row) => row.state === 'approved');
+  const over = ended(study.facts, new Date());
+  // The second column goes under the first when the grid does not fit beside it.
+  return (
+    <div className="flex flex-wrap items-start gap-4">
+      <div className="flex grow-[999] basis-0 flex-col gap-4" style={{ minWidth: `min(100%, ${gridWidth(study.nodes.length)}px)` }}>
+        <NewsLine news={news(study)} />
+        {!study.facts.signedByMe && !over && <MemberSign study={study} version={version} onSigned={reload} />}
+        {!approved && <NodeDecisions study={study} version={version} nodes={nodes} />}
+        <StudyWorkflows study={study} version={version} list={nodes} picked={chosen} onPick={choose} narrow={narrow} actions={actions} />
+      </div>
+      <div className="flex min-w-0 grow basis-[380px] flex-col gap-4">
+        {panel}
+        <AccessCard study={study} version={version} list={nodes} />
+      </div>
+      {actions.dialogs}
     </div>
   );
 }
@@ -182,42 +236,45 @@ function Members({ study, nodes }: { study: Study; nodes: ReadList }) {
   const me = version && !signedByMe(version, session()?.person.sub);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,380px)] items-start gap-4 max-[1100px]:grid-cols-1">
-      <Section title={version ? `Study version ${version.version}` : 'The draft'}>
-        <dl className="m-0 flex flex-col gap-3">
-          <div>
-            <dt className="text-[13px] text-muted">What it is for</dt>
-            <dd className="m-0 break-words whitespace-pre-line">{version?.study_version.goal ?? study.draft.goal}</dd>
-          </div>
-          <div>
-            <dt className="text-[13px] text-muted">Data</dt>
-            <dd className="m-0">
-              <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                {studyNodes.map((n) => (
-                  <li key={n.node} className="flex gap-2">
-                    <NodeMarks nodes={[n.node]} list={nodes} />
-                    <span className="min-w-0 break-words">
-                      <b className="font-semibold">{n.node}</b>
-                      {n.datasets.length > 0 && `: ${n.datasets.map((d) => titles.get(`${n.node}/${d}`) ?? d).join(', ')}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </div>
-          {version && (
-            <>
-              <div>
-                <dt className="text-[13px] text-muted">What may leave</dt>
-                <dd className="m-0">{leaveWords(version.study_version.output_rules)}</dd>
-              </div>
-              <div>
-                <dt className="text-[13px] text-muted">Ends</dt>
-                <dd className="m-0">{longDay(version.study_version.ends_at)}</dd>
-              </div>
-            </>
-          )}
-        </dl>
-      </Section>
+      <div className="flex min-w-0 flex-col gap-4">
+        <Section title={version ? `Study version ${version.version}` : 'The draft'}>
+          <dl className="m-0 flex flex-col gap-3">
+            <div>
+              <dt className="text-[13px] text-muted">What it is for</dt>
+              <dd className="m-0 break-words whitespace-pre-line">{version?.study_version.goal ?? study.draft.goal}</dd>
+            </div>
+            <div>
+              <dt className="text-[13px] text-muted">Data</dt>
+              <dd className="m-0">
+                <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                  {studyNodes.map((n) => (
+                    <li key={n.node} className="flex gap-2">
+                      <NodeMarks nodes={[n.node]} list={nodes} />
+                      <span className="min-w-0 break-words">
+                        <b className="font-semibold">{n.node}</b>
+                        {n.datasets.length > 0 && `: ${n.datasets.map((d) => titles.get(`${n.node}/${d}`) ?? d).join(', ')}`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+            {version && (
+              <>
+                <div>
+                  <dt className="text-[13px] text-muted">What may leave</dt>
+                  <dd className="m-0">{leaveWords(version.study_version.output_rules)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[13px] text-muted">Ends</dt>
+                  <dd className="m-0">{longDay(version.study_version.ends_at)}</dd>
+                </div>
+              </>
+            )}
+          </dl>
+        </Section>
+        {version && <NodeDecisions study={study} version={version} nodes={nodes} />}
+      </div>
       <Section title="Members">
         {me && <p className="m-0 mb-2 text-sm text-warn">You have not signed this version yet.</p>}
         <ul className="m-0 list-none p-0">
@@ -264,7 +321,7 @@ export default function StudyPage() {
     );
   }
   const panels: Record<Tab, ReactNode> = {
-    status: <Status study={study} nodes={data.nodes} reload={reload} />,
+    status: <Status study={study} nodes={data.nodes} reload={reload} narrow={narrow} />,
     members: <Members study={study} nodes={data.nodes} />,
     results: <Results />,
   };

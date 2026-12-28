@@ -1,23 +1,33 @@
-import { standing } from '../../core/decisions';
-import type { Decision } from '../../core/decisions';
+import { byName, versionCells, workflowCells } from '../../core/approvals';
+import type { Cell, VersionCell } from '../../core/approvals';
 import { inTurns } from '../../core/inTurns';
-import { keysNonce, tokenClaims, versionDigest } from '../../core/signed';
+import { keysNonce, tokenClaims } from '../../core/signed';
 import { studyNews } from '../../core/studyNews';
-import type { News, NodeStanding, StudyFacts } from '../../core/studyNews';
+import type { News, StudyFacts } from '../../core/studyNews';
 import { ApiError, NeedsLogin, NotFound } from '../../services/http';
 import { currentKeys } from '../../services/keys';
 import { PHRASES, session } from '../../services/login/login';
 import { readSiteList, SiteListError } from '../../services/siteList';
 import type { ReadList } from '../../services/siteList';
 import { studies } from '../../services/studies';
-import type { MyInvitation, StoredVersion, StudyDraft, StudySummary, StudyView } from '../../services/studies';
+import type { MyInvitation, StoredVersion, StoredWorkflow, StudyDraft, StudySummary, StudyView } from '../../services/studies';
 
-export type NodeRow = NodeStanding & { at: string | null; comment: string | null };
 // Whoever waits to be confirmed sees when they accepted, and the key code they read out. It is the code
 // of the keys in this browser: from the registry, one that swapped the keys would swap the code too.
 // Null when the request has other keys than these.
 export type Mine = { at: string; code: string | null };
-export type Study = { summary: StudySummary; view: StudyView | null; draft: StudyDraft; nodes: NodeRow[]; facts: StudyFacts; mine?: Mine };
+// A workflow of the latest version, with the digest made here from what the registry keeps, and
+// what each node of the version decided about it.
+export type Approvals = { stored: StoredWorkflow; digest: string | null; cells: Cell[] };
+export type Study = {
+  summary: StudySummary;
+  view: StudyView | null;
+  draft: StudyDraft;
+  nodes: VersionCell[];
+  facts: StudyFacts;
+  mine?: Mine;
+  approvals?: Approvals[];
+};
 // One that could not be read. It has its row all the same, and the others are not lost with it.
 export type Unread = { summary: StudySummary; unread: true };
 
@@ -34,30 +44,6 @@ export const personName = (person: { binding_token: string; ls_aai_id: string })
   const name = tokenClaims(person.binding_token).name;
   return typeof name === 'string' && name.trim() ? name : person.ls_aai_id;
 };
-
-function lastDecision(decisions: Decision[]): Decision['decision'] | undefined {
-  const time = (d: Decision) => Date.parse(String(d.decision.at));
-  return decisions.length ? decisions.reduce((last, d) => (time(d) >= time(last) ? d : last)).decision : undefined;
-}
-
-// What each node decided about the version the page shows, so its digest is of that version, and not
-// the one the registry says. A list past its date is never used to trust a decision. The day and the
-// comment of one that does not check are not shown either, because anyone could have written them.
-async function nodeRows(version: StoredVersion, { list, expired }: ReadList): Promise<NodeRow[]> {
-  const trusted = expired ? [] : list.nodes;
-  const states = await standing({ kind: 'version', digest: await versionDigest(version.study_version), nodes: version.nodes }, { nodes: trusted });
-  return version.nodes.map((at, index) => {
-    const { state, signed } = states[index];
-    const last = signed ? lastDecision(at.decisions) : undefined;
-    const listed = list.nodes.some((node) => node.node === at.node);
-    return {
-      node: at.node,
-      state: !listed ? 'gone' : expired && state === 'not verified' ? 'not checked' : state,
-      at: last ? String(last.at) : null,
-      comment: typeof last?.comment === 'string' && last.comment.trim() ? last.comment : null,
-    };
-  });
-}
 
 export const accepted = (version: StoredVersion, member: string) =>
   version.acceptances.some((a) => a.member === member && a.version === version.version && a.digest === version.digest);
@@ -82,10 +68,12 @@ async function waitingFor(id: string): Promise<StudyFacts['waiting']> {
   };
 }
 
-export async function loadStudy(summary: StudySummary, nodes: ReadList): Promise<Study> {
+// `whole` is for the page of one study. The list of the studies says only what is happening, and for
+// that it is enough to check the newest version of each workflow the nodes were asked about.
+export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = true): Promise<Study> {
   const base = { role: summary.role, proposerName: summary.proposer_name, version: summary.latest_version };
   if (summary.role === 'pending') {
-    const rows = summary.nodes.map((node): NodeRow => ({ node, state: 'pending', at: null, comment: null }));
+    const rows = summary.nodes.map((node): VersionCell => ({ node, state: 'pending', at: null, comment: null }));
     const [{ draft }, requests, keys] = await Promise.all([studies.draft(summary.study_id), studies.joinRequests(summary.study_id), currentKeys().catch(() => null)]);
     const request = requests.find((r) => r.left_at === null)?.join_request;
     const same = request && keys?.nonce === (await keysNonce(request.signing_key, request.result_key));
@@ -94,7 +82,13 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList): Promise
   }
   const view = await studies.view(summary.study_id);
   const version = latest(view);
-  const rows = version ? await nodeRows(version, nodes) : [];
+  const listed = { nodes: nodes.list.nodes, expired: nodes.expired };
+  const rows = version ? await versionCells(version, listed) : [];
+  const workflows = view.workflows.filter((w) => w.study_version === version?.version);
+  const newest = () => byName(workflows.map((stored) => ({ stored }))).map(({ main }) => main.stored).filter((w) => !w.withdrawn && w.asked_at !== null);
+  const approvals = version
+    ? await Promise.all((whole ? workflows : newest()).map(async (stored) => ({ stored, ...(await workflowCells(stored, version, listed)) })))
+    : [];
   const facts: StudyFacts = {
     ...base,
     version: version?.version ?? null,
@@ -102,10 +96,13 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList): Promise
     signedByMe: version ? signedByMe(version, session()?.person.sub) : true,
     unsigned: version ? unsigned(version).map(memberName) : [],
     nodes: rows,
-    workflows: view.workflows.filter((w) => !w.withdrawn && w.study_version === version?.version).length,
+    workflows: workflows.filter((w) => !w.withdrawn).length,
     waiting: !version && summary.role === 'proposer' ? await waitingFor(summary.study_id) : undefined,
+    asked: byName(approvals).flatMap(({ name, main }) =>
+      main.stored.withdrawn ? [] : [{ name, nodes: main.cells.flatMap(({ node, state }) => (state === 'not sent' ? [] : [{ node, state }])) }],
+    ),
   };
-  return { summary, view, draft: view.draft, nodes: rows, facts };
+  return { summary, view, draft: view.draft, nodes: rows, facts, approvals };
 }
 
 export type Loaded = { studies: (Study | Unread)[]; nodes: ReadList; invitations: MyInvitation[] };
@@ -125,7 +122,7 @@ export async function loadStudies(only?: string): Promise<Loaded> {
   let problem: unknown;
   const read = await inTurns(summaries, async (summary): Promise<Study | Unread | null> => {
     try {
-      return await loadStudy(summary, nodes);
+      return await loadStudy(summary, nodes, false);
     } catch (error) {
       if (error instanceof NeedsLogin) throw error;
       // The person left it, or was taken out, after the list came.

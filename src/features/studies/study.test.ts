@@ -122,7 +122,7 @@ describe('what is happening in a study', () => {
       const { list, sign } = await nodeKeys(['node-a', 'node-b', 'node-c']);
       const all = view([version(await Promise.all(['node-a', 'node-b', 'node-c'].map(async (n) => at(n, 'approved', [await sign(n)]))))]);
       expect(await said(summary(), all, list)).toBe('Ready for a workflow');
-      const workflow = { digest: 'sha256:w', study_version: 1, withdrawn: false } as StudyView['workflows'][number];
+      const workflow: StudyView['workflows'][number] = { digest: V.workflow_digest, study_version: 1, withdrawn: false, workflow: V.workflow as never, about: null, added_by: 'm-01', added_at: '2026-12-24T10:00:00Z', asked_at: null, nodes: [] };
       expect(await said(summary(), { ...all, workflows: [workflow] }, list)).toBe('Accepted by all 3 nodes');
       expect(await said(summary(), { ...all, workflows: [{ ...workflow, withdrawn: true }] }, list)).toBe('Ready for a workflow');
     });
@@ -186,6 +186,33 @@ describe('what is happening in a study', () => {
 });
 
 describe('the list of studies', () => {
+  it('says what the nodes decided about the newest version of each workflow, and nothing of one taken back or not sent', async () => {
+    const { list, sign } = await nodeKeys(['node-a']);
+    svc.nodes = list;
+    const versionYes = await sign('node-a');
+    const about = (name: string) => ({ name, canvas: null });
+    const workflow = (change: Record<string, unknown>) => ({ digest: V.workflow_digest, study_version: 1, withdrawn: false, workflow: V.workflow, about: about('Counts'), added_by: 'm-01', added_at: '2026-12-24T10:00:00Z', asked_at: '2026-12-24T10:00:00Z', nodes: [], ...change });
+    const all = (...workflows: unknown[]) => view([version([at('node-a', 'approved', [versionYes])])], { workflows: workflows as never });
+    const no = await sign('node-a', { ...V.decisions[1].decision, node: 'node-a', action: 'refuse' });
+
+    expect(await said(summary(), all(workflow({})), list)).toBe('Waiting for node-a to approve “Counts”');
+    const refused = workflow({ nodes: [at('node-a', 'refused', [no])] });
+    expect(await said(summary(), all(refused), list)).toBe('node-a refused “Counts”');
+    const later = { digest: V.canvas_workflow_digest, workflow: V.canvas_workflow, added_at: '2026-12-25T10:00:00Z' };
+    expect(await said(summary(), all(refused, workflow(later)), list)).toBe('Waiting for node-a to approve “Counts”');
+    expect(await said(summary(), all(refused, workflow({ ...later, withdrawn: true })), list)).toBe('node-a refused “Counts”');
+    expect(await said(summary(), all(refused, workflow({ ...later, asked_at: null })), list)).toBe('Accepted by its node');
+    const other = workflow({ ...later, about: about('Reads'), asked_at: null });
+    expect(await said(summary(), all(workflow({ withdrawn: true, nodes: [at('node-a', 'refused', [no])] }), other), list)).toBe('Accepted by its node');
+    // The list of the studies says the same, and checks no more than it needs for that.
+    svc.views.set(V.study_id, all(refused, workflow(later), workflow({ ...later, digest: 'sha256:x', about: about('Not sent'), asked_at: null })));
+    const [page, inList] = [await loadStudy(summary(), list), await loadStudy(summary(), list, false)];
+    expect(news(inList, NOW)).toEqual(news(page, NOW));
+    expect([page.approvals?.length, inList.approvals?.map((a) => a.stored.digest)]).toEqual([3, [V.canvas_workflow_digest]]);
+    // A refusal of another workflow is not one of this.
+    expect(await said(summary(), all(workflow({ ...later, nodes: [at('node-a', 'refused', [no])] })), list)).toBe('What node-a decided about “Counts” is not verified');
+  });
+
   it('reads fifty studies, a few at a time', async () => {
     svc.list = Array.from({ length: 50 }, (_, i) => summary({ study_id: `sha256:${i}`, name: `Study ${i}` }));
     for (let i = 0; i < 50; i++) svc.views.set(`sha256:${i}`, view([version([at('node-a', 'approved', [V.decisions[0]])])]));

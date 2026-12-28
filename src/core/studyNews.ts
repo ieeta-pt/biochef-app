@@ -18,6 +18,8 @@ export type StudyFacts = {
   unsigned?: string[];
   nodes: NodeStanding[];
   workflows: number;
+  // The newest version of each workflow the nodes were asked to approve, with what each node decided.
+  asked?: { name: string; nodes: NodeStanding[] }[];
   // Only for whoever created a study with no version yet.
   waiting?: { toConfirm: number; notUsed: number };
 };
@@ -34,6 +36,7 @@ export const names = (list: string[]) => listed(list, Infinity);
 export const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const where = (nodes: NodeStanding[], ...states: NodeStanding['state'][]) => nodes.filter((n) => states.includes(n.state)).map((n) => n.node);
+const approvals = (nodes: string[]) => `took back ${nodes.length === 1 ? 'its' : 'their'} approval`;
 
 export function ended(facts: Pick<StudyFacts, 'endsAt'>, now: Date): boolean {
   return facts.endsAt !== null && Date.parse(facts.endsAt) <= now.getTime();
@@ -64,6 +67,21 @@ function unchecked(nodes: NodeStanding[]): string | null {
   return null;
 }
 
+// What the nodes decided about the workflows, once all of them accepted the version.
+function workflowNews(asked: NonNullable<StudyFacts['asked']>): News | null {
+  const by = (state: NodeStanding['state']) => asked.map(({ name, nodes }) => ({ name, nodes: where(nodes, state) })).filter((w) => w.nodes.length);
+  const [refused] = by('refused');
+  if (refused) return { text: `${names(refused.nodes)} refused “${refused.name}”`, tone: 'problem' };
+  const [withdrawn] = by('withdrawn');
+  if (withdrawn) return { text: `${names(withdrawn.nodes)} ${approvals(withdrawn.nodes)} of “${withdrawn.name}”`, tone: 'problem' };
+  const [bad] = by('not verified');
+  if (bad) return { text: `What ${names(bad.nodes)} decided about “${bad.name}” is not verified`, tone: 'problem' };
+  const waiting = by('pending');
+  if (waiting.length === 1) return { text: `Waiting for ${names(waiting[0].nodes)} to approve “${waiting[0].name}”`, tone: 'waiting' };
+  if (waiting.length) return { text: `Waiting for the nodes to approve ${waiting.length} workflows`, tone: 'waiting' };
+  return null;
+}
+
 // What is happening in a study, in one phrase. The first that is true wins.
 export function studyNews(facts: StudyFacts, now: Date): News {
   if (ended(facts, now)) return { text: `Ended on ${longDay(facts.endsAt!)}`, tone: 'ended' };
@@ -78,7 +96,7 @@ export function studyNews(facts: StudyFacts, now: Date): News {
   if (refused.length || withdrawn.length) {
     const parts = [];
     if (refused.length) parts.push(`${names(refused)} refused it`);
-    if (withdrawn.length) parts.push(`${names(withdrawn)} took back ${withdrawn.length === 1 ? 'its' : 'their'} approval`);
+    if (withdrawn.length) parts.push(`${names(withdrawn)} ${approvals(withdrawn)}`);
     return { text: parts.join(', and '), tone: 'problem' };
   }
   const problem = unchecked(facts.nodes);
@@ -87,5 +105,5 @@ export function studyNews(facts: StudyFacts, now: Date): News {
   const waiting = where(facts.nodes, 'pending', 'superseded');
   if (waiting.length) return { text: `Waiting for ${names(waiting)}`, tone: 'waiting' };
   if (facts.workflows === 0) return { text: 'Ready for a workflow', tone: 'good' };
-  return { text: capital(acceptedText(facts.nodes)), tone: 'good' };
+  return workflowNews(facts.asked ?? []) ?? { text: capital(acceptedText(facts.nodes)), tone: 'good' };
 }

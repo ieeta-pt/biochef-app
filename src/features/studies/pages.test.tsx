@@ -205,7 +205,11 @@ describe('the page of a study', () => {
   });
 
   it('shows what each node decided, and a decision that does not check in red', async () => {
+    // Once every node has approved, it is only with the version.
     await open(page);
+    expect(screen.queryByText('Approved on 23 Dec 2026')).toBeNull();
+    cleanup();
+    await open(`${page}/members`);
     expect(screen.getByText('Approved on 23 Dec 2026')).toBeTruthy();
     const { list, sign } = await nodeKeys(['node-a']);
     svc.nodes = list;
@@ -218,6 +222,18 @@ describe('the page of a study', () => {
     expect(screen.queryByText(/Approved|accepted by/)).toBeNull();
     expect(screen.queryByText(/Only for cancer research/)).toBeNull();
     expect(screen.getByText('1, not accepted yet')).toBeTruthy();
+  });
+
+  it('asks a member to sign the version, and does not once the study has ended', async () => {
+    const missing = () => view([version([at('node-a', 'pending')], { acceptances: [{ ...V.acceptance, member: 'm-01' }] as never })]);
+    svc.views.set(V.study_id, missing());
+    await open(page);
+    expect(screen.getByRole('region', { name: 'Sign version 1 of Rare variants' })).toBeTruthy();
+    cleanup();
+    vi.setSystemTime(new Date('2027-07-01T00:00:00Z'));
+    await open(page);
+    expect(screen.getByText('Ended on 30 June 2027')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /Sign version 1/ })).toBeNull();
   });
 
   it('shows a node that left the list of nodes by its name', async () => {
@@ -298,7 +314,7 @@ describe('a study without version 1, for whoever created it', () => {
     expect(screen.getByText(/The node decides now\./)).toBeTruthy();
     cleanup();
     svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])], { acceptances: both })]));
-    await open(`/studies/${encodeURIComponent(V.study_id)}`);
+    await open(`/studies/${encodeURIComponent(V.study_id)}/members`);
     expect(screen.getByText('2 of 2 signed')).toBeTruthy();
     expect(screen.queryByText(/decides now/)).toBeNull();
   });

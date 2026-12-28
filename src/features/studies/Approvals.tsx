@@ -1,0 +1,317 @@
+import { ArrowLeft, ChevronDown, ChevronRight, Ellipsis, X } from 'lucide-react';
+import { useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { accessRows, byName, cellText, NOT_CHECKED, toneOf, UNNAMED } from '../../core/approvals';
+import type { Cell, Tone } from '../../core/approvals';
+import { shortDay } from '../../core/studyNews';
+import { session } from '../../services/login/login';
+import type { ReadList } from '../../services/siteList';
+import type { StoredVersion } from '../../services/studies';
+import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
+import { focusRing } from '../../ui/focus';
+import { Menu } from '../../ui/Menu';
+import { NodeMarks } from './parts';
+import type { Approvals, Study } from './study';
+import type { Actions } from './workflowActions';
+
+export type Chosen = { digest: string; node: string };
+
+export const NOT_SENT = 'Shared, not sent to the nodes yet';
+export const TAKEN_BACK = 'Taken back. It does not run again from the editor.';
+export const ASK = 'Ask the nodes to approve it';
+
+const TONES: Record<Tone, string> = { ok: 'text-ok', wait: 'text-warn', bad: 'text-bad', off: 'text-muted' };
+
+function OthersButton({ count, open, toggle }: { count: number; open: boolean; toggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={toggle}
+      className={`m-0 inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent p-0 font-sans text-[13px] font-medium text-action-dark ${focusRing}`}
+    >
+      <ChevronDown aria-hidden="true" size={16} className={open ? 'rotate-180' : ''} />
+      {open ? 'Hide the other versions' : count === 1 ? '1 other version' : `${count} other versions`}
+    </button>
+  );
+}
+
+// The narrowest the grid can be without breaking a word in a box. With more nodes than fit it scrolls,
+// and the page puts what goes beside it under it.
+const NAME = 190;
+const BOX = 84;
+const GAP = 12;
+const CARD_EDGE = 38;
+export const gridWidth = (nodes: number) => CARD_EDGE + NAME + nodes * (GAP + BOX);
+
+type Row = { a: Approvals; name: string; version: number; first: boolean };
+
+function RowMenu({ row, actions }: { row: Row; actions: Actions }) {
+  return (
+    <Menu
+      trigger={
+        <button type="button" aria-label={`More for ${row.name}, version ${row.version}`} className={`m-0 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-soft hover:bg-hover data-popup-open:bg-hover ${focusRing}`}>
+          <Ellipsis aria-hidden="true" size={20} />
+        </button>
+      }
+      items={actions.menu(row.a.stored)}
+    />
+  );
+}
+
+// What there is in place of the boxes of a row the nodes have nothing of.
+function NotThere({ row, actions }: { row: Row; actions: Actions }) {
+  const ask = actions.ask(row.a.stored);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-2.5 py-1.5 narrow:px-4 narrow:pb-3">
+      <span className={`min-w-0 text-[13px] leading-[18px] narrow:text-[15px] narrow:leading-[22px] ${row.a.stored.withdrawn ? 'text-muted' : 'text-soft'}`}>{row.a.stored.withdrawn ? TAKEN_BACK : NOT_SENT}</span>
+      {ask && <Button variant="primary" onClick={ask}>{ASK}</Button>}
+    </div>
+  );
+}
+
+// The workflows of the latest version, one row for each name with its newest version, and a column for
+// each node of the version. On a phone each is a card, with a line for each node.
+export function StudyWorkflows({ study, version, list, picked, onPick, narrow, actions }: { study: Study; version: StoredVersion; list: ReadList; picked: Chosen | null; onPick: (pick: Chosen) => void; narrow: boolean; actions: Actions }) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const columns = version.study_version.nodes.map((n) => n.node);
+  const named = byName(study.approvals ?? []);
+  const toggle = (name: string) =>
+    setOpen((last) => {
+      const next = new Set(last);
+      if (!next.delete(name)) next.add(name);
+      return next;
+    });
+  const groups = named.map(({ name, main, others, versionOf }) => ({
+    name,
+    count: others.length,
+    rows: [main, ...(open.has(name) ? others : [])].map((a): Row => ({ a, name, version: versionOf(a), first: a === main })),
+  }));
+  const shared = (row: Row) => `version ${row.version}, shared by ${actions.who(row.a.stored)} on ${shortDay(row.a.stored.added_at)}`;
+  const there = (row: Row) => !row.a.stored.withdrawn && row.a.stored.asked_at !== null;
+  const boxLabel = (row: Row, cell: Cell) => `${row.name}, version ${row.version}, ${cell.node}: ${cellText(cell)}`;
+  const pick = (row: Row, cell: Cell) => onPick({ digest: row.a.stored.digest, node: cell.node });
+  const none = (
+    <p className="m-0 text-sm leading-5 text-soft">
+      No workflow yet. Share one from the <Link to="/build" className={`rounded-sm font-medium text-action-dark underline underline-offset-3 ${focusRing}`}>builder</Link>, and then ask the nodes to approve it.
+    </p>
+  );
+
+  if (narrow) {
+    return (
+      <section aria-label="Workflows in each node" className="flex flex-col gap-3">
+        {groups.length === 0 && <Card><h2 className="m-0 mb-2 text-[17px] leading-6 font-semibold">Workflows in each node</h2>{none}</Card>}
+        {groups.map(({ name, count, rows }) => (
+          <div key={name} className="flex flex-col gap-2">
+            {rows.map((row) => (
+              <div key={row.a.stored.digest} className="overflow-hidden rounded-2xl border border-solid border-line-soft bg-white">
+                <div className="flex items-start gap-2 pt-2 pr-1 pb-2 pl-4">
+                  <div className="min-w-0 flex-1 pt-1">
+                    <h3 className="m-0 text-base leading-6 font-semibold break-words">{name}</h3>
+                    <p className="m-0 text-[13px] leading-[18px] break-words text-muted">{shared(row)}</p>
+                  </div>
+                  <RowMenu row={row} actions={actions} />
+                </div>
+                {there(row) ? (
+                  <ul className="m-0 list-none p-0">
+                    {row.a.cells.map((cell) => (
+                      <li key={cell.node} className="border-0 border-t border-solid border-line-soft">
+                        <button
+                          type="button"
+                          data-cell={`${row.a.stored.digest}/${cell.node}`}
+                          aria-label={boxLabel(row, cell)}
+                          onClick={() => pick(row, cell)}
+                          className={`m-0 box-border flex min-h-14 w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-4 py-2 text-left font-sans text-[15px] leading-[22px] ${focusRing}`}
+                        >
+                          <NodeMarks nodes={[cell.node]} list={list} />
+                          <span className={`min-w-0 flex-1 break-words ${TONES[toneOf(cell.state)]}`}>{cellText(cell)}</span>
+                          <ChevronRight aria-hidden="true" size={18} className="shrink-0 text-muted" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <NotThere row={row} actions={actions} />
+                )}
+              </div>
+            ))}
+            {count > 0 && <OthersButton count={count} open={open.has(name)} toggle={() => toggle(name)} />}
+          </div>
+        ))}
+      </section>
+    );
+  }
+
+  const template = { gridTemplateColumns: `minmax(${NAME}px,1.25fr) repeat(${columns.length}, minmax(${BOX}px,1fr))`, columnGap: GAP };
+  return (
+    <Card>
+      <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 className="m-0 text-[17px] leading-6 font-semibold">Workflows in each node</h2>
+        {groups.some(({ rows }) => rows.some(there)) && <p className="m-0 text-[13px] leading-[18px] text-muted">Click a box to see what is known</p>}
+      </div>
+      {groups.length === 0 ? (
+        none
+      ) : (
+        <div className="-mx-1 overflow-x-auto px-1">
+          <div role="table" aria-label="Workflows in each node" style={{ minWidth: gridWidth(columns.length) - CARD_EDGE }}>
+            <div role="row" className="grid items-center border-0 border-b border-solid border-line-soft pb-2 text-[13px] text-soft" style={template}>
+              <span role="columnheader">Workflow</span>
+              {columns.map((node) => (
+                <span role="columnheader" key={node} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <NodeMarks nodes={[node]} list={list} />
+                  <span className="min-w-0 flex-[1_1_64px] break-words">{node}</span>
+                </span>
+              ))}
+            </div>
+            {groups.map(({ name, count, rows }) => (
+              <div role="rowgroup" key={name} className="border-0 border-b border-solid border-line-soft py-1.5 last:border-b-0">
+                {rows.map((row) => (
+                  <div role="row" key={row.a.stored.digest} className="grid items-center py-0.5" style={template}>
+                    <div role="rowheader" className="flex min-w-0 items-center gap-1">
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        {row.first && <b className="text-sm leading-5 font-semibold break-words">{name}</b>}
+                        <span className="text-xs leading-4 break-words text-muted">{shared(row)}</span>
+                      </div>
+                      <RowMenu row={row} actions={actions} />
+                    </div>
+                    {there(row) ? (
+                      row.a.cells.map((cell) => {
+                        const on = picked?.digest === row.a.stored.digest && picked.node === cell.node;
+                        return (
+                          <div role="cell" key={cell.node} className="min-w-0">
+                            <button
+                              type="button"
+                              aria-pressed={on}
+                              data-cell={`${row.a.stored.digest}/${cell.node}`}
+                              aria-label={boxLabel(row, cell)}
+                              onClick={() => pick(row, cell)}
+                              className={`m-0 box-border flex min-h-11 w-full cursor-pointer items-center rounded-[10px] border border-solid px-2.5 py-2 text-left font-sans text-[13px] leading-[18px] ${on ? 'border-tint-strong bg-tint' : 'border-transparent bg-transparent hover:bg-hover'} ${TONES[toneOf(cell.state)]} ${focusRing}`}
+                            >
+                              <span className="min-w-0 break-words">{cellText(cell)}</span>
+                            </button>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div role="cell" aria-colspan={columns.length} style={{ gridColumn: `span ${columns.length}` }}>
+                        <NotThere row={row} actions={actions} />
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {count > 0 && <OthersButton count={count} open={open.has(name)} toggle={() => toggle(name)} />}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function details(cell: Cell): string[] {
+  const on = cell.at ? ` on ${shortDay(cell.at)}` : '';
+  switch (cell.state) {
+    case 'approved': return [`Its manager approved it${on}, so ${cell.node} runs it when a member sends it.`];
+    case 'pending': return [`${cell.node} has it, and its manager has not decided yet.`];
+    case 'refused': return [`Its manager refused it${on}. It goes on in the nodes that approve it.`];
+    case 'withdrawn': return [`${cell.node} approved it, and took the approval back${on}. Nothing new runs there.`];
+    case 'superseded': return ['A newer version replaced it.'];
+    case 'not sent': return ['Nobody has asked the nodes to approve it yet.'];
+    case 'not checked': return [`${NOT_CHECKED} Nothing ${cell.node} decided counts until there is a new one.`];
+    case 'gone': return [`${cell.node} is no longer in the list of nodes, so nothing it decided can be checked.`];
+    default: return [`The decision the registry shows does not check against ${cell.node}'s key in the list of nodes, so it does not count.`];
+  }
+}
+
+// What is known of one workflow in one node. Beside the grid on a big screen, the whole screen on a phone.
+export function CellPanel({ study, list, pick, onClose, phone, actions }: { study: Study; list: ReadList; pick: Chosen; onClose: () => void; phone: boolean; actions: Actions }) {
+  const all = byName(study.approvals ?? []);
+  const found = study.approvals?.find((a) => a.stored.digest === pick.digest);
+  const cell = found?.cells.find((c) => c.node === pick.node);
+  if (!found || !cell) return null;
+  const name = found.stored.about?.name ?? UNNAMED;
+  const version = all.find((group) => group.name === name)?.versionOf(found) ?? 1;
+  const closeOnEscape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    onClose();
+  };
+  const body = (
+    <>
+      <div className="flex items-start gap-2">
+        {phone && (
+          <button type="button" autoFocus aria-label="Back to the study" onClick={onClose} className={`m-0 -ml-2 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-ink ${focusRing}`}>
+            <ArrowLeft aria-hidden="true" size={22} />
+          </button>
+        )}
+        <div className={`flex min-w-0 flex-1 flex-col gap-0.5 ${phone ? 'pt-2' : ''}`}>
+          <h2 id="cell-heading" className={`m-0 flex items-center gap-2 text-[17px] leading-6 font-semibold break-words ${TONES[toneOf(cell.state)]}`}>
+            <NodeMarks nodes={[cell.node]} list={list} />
+            <span className="min-w-0">{cellText(cell)}</span>
+          </h2>
+          <p className="m-0 text-[13px] leading-[18px] text-muted break-words">{name}, version {version}, in {cell.node}</p>
+        </div>
+        {!phone && (
+          <button type="button" autoFocus aria-label="Close" onClick={onClose} className={`m-0 -mt-2 -mr-2 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-soft hover:bg-line-soft ${focusRing}`}>
+            <X aria-hidden="true" size={20} />
+          </button>
+        )}
+      </div>
+      <div className="mt-3 flex flex-col gap-2 text-[15px] leading-[22px] text-soft">
+        {details(cell).map((line) => <p key={line} className="m-0 break-words">{line}</p>)}
+        {cell.comment && <p className="m-0 break-words whitespace-pre-line">{cell.node}’s manager wrote “{cell.comment}”</p>}
+      </div>
+      {cell.state === 'refused' && <div className="mt-4 narrow:[&>button]:min-h-12 narrow:[&>button]:w-full"><Button variant="primary" onClick={() => actions.open(found.stored)}>Change the workflow</Button></div>}
+    </>
+  );
+  if (phone) {
+    return (
+      <div role="dialog" aria-modal="true" aria-labelledby="cell-heading" onKeyDown={closeOnEscape} className="fixed inset-0 z-40 box-border overflow-y-auto bg-white px-4 pt-2 pb-6 font-sans text-ink">
+        {body}
+      </div>
+    );
+  }
+  return (
+    <section aria-labelledby="cell-heading" onKeyDown={closeOnEscape}>
+      <Card>{body}</Card>
+    </section>
+  );
+}
+
+// Where the request for each dataset of the study stands, as far as the node says.
+export function AccessCard({ study, version, list }: { study: Study; version: StoredVersion; list: ReadList }) {
+  const me = version.study_version.members.find((m) => 'ls_aai_id' in m && m.ls_aai_id === session()?.person.sub)?.member;
+  const acceptance = version.acceptances.find((a) => a.member === me && a.version === version.version && a.digest === version.digest);
+  const rows = accessRows({
+    version,
+    nodes: study.nodes,
+    endsAt: study.facts.endsAt ?? version.study_version.ends_at,
+    list: list.list,
+    acceptedAt: acceptance ? String(acceptance.at) : null,
+    proposer: study.summary.role === 'proposer',
+  });
+  return (
+    <Card>
+      <h2 className="m-0 mb-2 text-[17px] leading-6 font-semibold">Access to data</h2>
+      {rows.length === 0 && <p className="m-0 text-sm text-soft">This study does not name any data.</p>}
+      <ul className="m-0 list-none p-0">
+        {rows.map((row) => (
+          <li key={`${row.node}/${row.dataset}`} className="flex gap-3 border-0 border-b border-solid border-line-soft py-2.5 last:border-b-0">
+            <span className="pt-0.5"><NodeMarks nodes={[row.node]} list={list} /></span>
+            <div className="flex min-w-0 flex-col text-[13px] leading-[18px]">
+              <b className="text-sm leading-5 font-semibold break-words">{row.title}</b>
+              <span className={`break-words ${TONES[row.tone]}`}>
+                {row.state}
+                {row.comment && <>, “{row.comment}”</>}
+              </span>
+              {row.note && <span className="break-words text-soft">{row.note}</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
