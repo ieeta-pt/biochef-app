@@ -179,10 +179,10 @@ const FEW_ROWS = 60;
 const MOST_SHOWN = 6;
 const shortName = (node: string) => node.replace(/^Node /, '');
 
-function joinTable(kind: CombineKind, names: string[], nodes: Table[], columns: Column[]): Joined | string {
+function joinTable(kind: CombineKind, names: string[], nodes: Table[], columns: Column[], where: string): Joined | string {
   const keys = columns.flatMap((column, index) => (column.use === 'name' ? [index] : []));
   const values = columns.flatMap((column, index) => (column.use === 'add' ? [index] : []));
-  if (!keys.length && nodes.some(({ rows }) => rows.length > 1)) return 'No column names the rows, so it cannot tell which go together. Choose under Parameters what names the rows.';
+  if (!keys.length && nodes.some(({ rows }) => rows.length > 1)) return `No column names the rows, so it cannot tell which go together. Choose under ${where} what names the rows.`;
   const [template] = nodes;
   const totals = kind === 'sum' && keys.length > 0 && values.length === 1 && nodes.every(({ rows }) => rows.length <= FEW_ROWS);
   const notAdded = kind === 'sum' ? columns.flatMap((column, index) => (column.numeric && column.use === 'out' && NOT_ADDED.test(template.columns[index]) ? [template.columns[index]] : [])) : [];
@@ -192,7 +192,7 @@ function joinTable(kind: CombineKind, names: string[], nodes: Table[], columns: 
     for (const row of table.rows) {
       const name = keys.map((column) => row[column] ?? '');
       const key = nameOf(row, keys);
-      if (seen.has(key)) return `${names[node]} has the row “${name.join(' ')}” twice, so it cannot tell which one counts. Choose under Parameters what names the rows.`;
+      if (seen.has(key)) return `${names[node]} has the row “${name.join(' ')}” twice, so it cannot tell which one counts. Choose under ${where} what names the rows.`;
       seen.add(key);
       const joined = rows.get(key) ?? { name, each: [] };
       joined.each[node] = values.map((column) => given(row[column]));
@@ -256,8 +256,9 @@ function stacked(present: Sent[], notes: string[]): Combined {
 }
 
 // Nothing is joined in silence: a node that sent nothing stops it until the person leaves that
-// node out, and what is left out, missing or not joined is said, in the file too.
-export function combine(kind: CombineKind, sent: Sent[], uses: Record<string, ColumnUse> = {}, leaveOut: string[] = []): Combined {
+// node out, and what is left out, missing or not joined is said, in the file too. `place` is the
+// name of the place where the person chooses what each column does.
+export function combine(kind: CombineKind, sent: Sent[], uses: Record<string, ColumnUse> = {}, leaveOut: string[] = [], place = 'Parameters'): Combined {
   const words = WORDS[kind];
   const missing = sent.filter((one) => !one.binary && !one.text?.trim()).map((one) => one.name);
   const present = sent.filter((one) => !missing.includes(one.name));
@@ -295,7 +296,7 @@ export function combine(kind: CombineKind, sent: Sent[], uses: Record<string, Co
   const joined: Joined[] = [];
   const failed: { title: string; why: string }[] = [];
   for (const { nodes, columns } of parts) {
-    const result = joinTable(kind, names, nodes, columns);
+    const result = joinTable(kind, names, nodes, columns, place);
     if (typeof result === 'string') failed.push({ title: nodes[0].title || nodes[0].label, why: result });
     else joined.push(result);
   }
@@ -303,7 +304,7 @@ export function combine(kind: CombineKind, sent: Sent[], uses: Record<string, Co
   if (kind === 'side' && failed.length) return stacked(present, [...notes, ...new Set(failed.map(({ why }) => why))]);
   if (!joined.length) return { refused: failed[0].why, side: true };
   for (const { title, why } of failed) notes.push(`${title} is not here. ${why}`);
-  for (const { guessed } of parts) if (guessed.length) notes.push(`Rows go together by ${listed(guessed, Infinity)}. Change it under Parameters if that is not what names them.`);
+  for (const { guessed } of parts) if (guessed.length) notes.push(`Rows go together by ${listed(guessed, Infinity)}. Change it under ${place} if that is not what names them.`);
   const notAdded = [...new Set(joined.flatMap((one) => one.notAdded))];
   if (notAdded.length) notes.push(`Not added up, because a sum of them means nothing: ${listed(notAdded)}.`);
   const notInEvery = joined.reduce((total, one) => total + one.notInEvery, 0);

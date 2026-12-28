@@ -4,7 +4,7 @@ import { sha256, verifyNode } from './signed';
 
 // One node's result for a run, as the coordinator keeps it: the statement the node signed, and the
 // age ciphertext in base64 when it left.
-export type Subject = { name: string; digest: { sha256: string } };
+export type Subject = { name: string; digest: Record<string, string> };
 export type Withheld = 'output_rules' | 'manager' | 'airlock' | 'keys_not_listed' | 'unreadable';
 export type Partial = {
   node: string;
@@ -86,7 +86,7 @@ export async function checkPartial(partial: Partial, run: RunOf, list: { nodes: 
   }
   const files = items.filter((item) => item.type === 'file');
   if (files.length !== items.length || files.some((f) => !safeName(f.name))) return { problem: CHANGED };
-  const named = new Map(statement.subject.map((s) => [s.name, s.digest.sha256]));
+  const named = new Map(statement.subject.map((s) => [s.name, s.digest.sha256 as string | undefined]));
   if (files.length !== named.size || new Set(files.map((f) => f.name)).size !== files.length) return { problem: CHANGED };
   for (const file of files) {
     const want = named.get(file.name);
