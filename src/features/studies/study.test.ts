@@ -99,7 +99,7 @@ describe('what is happening in a study', () => {
   });
 
   it('tells whoever created it, before version 1, who is missing', async () => {
-    svc.requests = [{ accepted: false, left_at: null }, { accepted: true, left_at: null }];
+    svc.requests = [{ accepted: false, left_at: null, digest: 'sha256:j', join_request: V.join_request }, { accepted: true, left_at: null, digest: 'sha256:k', join_request: V.join_request }];
     svc.invitations = [{ state: 'sent' }, { state: 'not_sent' }, { state: 'used' }, { state: 'expired' }];
     expect(await said(summary({ role: 'proposer', latest_version: null }), view([]))).toBe('Not signed yet, 1 person to confirm and 2 invitations not answered yet');
     svc.requests = [];

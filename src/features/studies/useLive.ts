@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NeedsLogin } from '../../services/http';
+import { readAgain } from '../../services/studiesFeed';
 import { SIGN_IN_AGAIN } from './again';
 import type { Again } from './again';
 import { problemText } from './study';
@@ -58,7 +59,12 @@ export function useLive<T>(load: () => Promise<T>): Live<T> {
     };
   }, [read, load]);
 
-  return { ...state, again: signedOut ? SIGN_IN_AGAIN : { label: 'Try again', go: read }, reload: read };
+  // After something the person did, what the tab read is old, for the bar too.
+  const reload = useCallback(() => {
+    readAgain();
+    void read();
+  }, [read]);
+  return { ...state, again: signedOut ? SIGN_IN_AGAIN : { label: 'Try again', go: reload }, reload };
 }
 
 export const timeText = (at: Date) => at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

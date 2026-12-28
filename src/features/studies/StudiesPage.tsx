@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { shortDay } from '../../core/studyNews';
+import { longDay, shortDay } from '../../core/studyNews';
 import type { News } from '../../core/studyNews';
 import { SiteListExpired } from '../../services/siteList';
 import { openedInvitation } from '../../services/studies/opened';
@@ -54,7 +54,7 @@ function Row({ study, nodes, narrow }: { study: Study | Unread; nodes: ReadList;
       >
         <span className="flex min-w-0 flex-col gap-0.5">
           <b className="font-semibold break-words">{studyName(summary)}</b>
-          <NewsLine news={isRead(study) ? news(study) : UNREAD} />
+          <NewsLine news={isRead(study) ? news(study) : study.ended ? { text: `Ended on ${longDay(summary.ends_at!)}`, tone: 'ended' } : UNREAD} />
         </span>
         {!narrow && <span className="text-sm text-soft">{ROLES[summary.role]}</span>}
         <NodeMarks nodes={summary.nodes} list={nodes} />
