@@ -44,6 +44,8 @@ export type NeedsStudy = {
   signedByMe: boolean;
   // Whoever created it, before version 1: who accepted and waits to be confirmed.
   asking: { name: string; at: string; digest: string }[];
+  // Whoever created it, before version 1: the invitations nobody used yet.
+  invitationsOpen: number;
   versionCells: Decided[];
   workflows: { digest: string; name: string; version: number; withdrawn: boolean; cells: Decided[] }[];
   // The person's own runs, and the refusals that check.
@@ -196,6 +198,19 @@ export function needsOf(studies: NeedsStudy[], invitations: NeedsInvitation[], o
         to: path(study.id),
         acts: true,
         confirm: { digest: person.digest },
+      });
+    // Before version 1, whoever created the study signs it first, once nobody is waited for.
+    if (study.version === null && study.role === 'proposer' && !study.ended && study.asking.length === 0 && study.invitationsOpen === 0)
+      out.push({
+        id: `sign ${study.id} 1`,
+        kind: 'sign',
+        study: study.name,
+        studyId: study.id,
+        title: `Sign version 1 of ${study.name}`,
+        text: 'Everyone you invited is in. Version 1 starts with your signature, and then they sign it.',
+        at: null,
+        to: path(study.id),
+        acts: true,
       });
     if (study.version !== null && !study.signedByMe && !study.ended)
       out.push({

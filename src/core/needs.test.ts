@@ -14,6 +14,7 @@ const study = (change: Partial<NeedsStudy> = {}): NeedsStudy => ({
   versionAt: '2027-01-02T10:00:00Z',
   signedByMe: true,
   asking: [],
+  invitationsOpen: 0,
   versionCells: [{ node: 'Node A', state: 'approved', at: '2027-01-03T10:00:00Z' }],
   workflows: [{ digest: 'w', name: 'Counts', version: 1, withdrawn: false, cells: [{ node: 'Node A', state: 'pending', at: null }] }],
   jobs: [],
@@ -49,6 +50,15 @@ describe('what needs the person', () => {
   it('asks to sign a version until it is signed, and not once the study ended', () => {
     expect(one(study({ signedByMe: false }))).toMatchObject({ kind: 'sign', title: 'Sign version 1 of Rare variants', to: '/studies/s1', acts: true });
     expect(kinds(study({ signedByMe: false, ended: true }))).toEqual([]);
+  });
+
+  it('asks whoever created the study to sign version 1 once nobody is waited for', () => {
+    const before = (change: Partial<NeedsStudy>) => study({ role: 'proposer', version: null, versionAt: null, versionCells: [], workflows: [], ...change });
+    expect(one(before({}))).toMatchObject({ kind: 'sign', title: 'Sign version 1 of Rare variants', to: '/studies/s1', acts: true });
+    expect(kinds(before({ invitationsOpen: 1 }))).toEqual([]);
+    expect(kinds(before({ asking: [{ name: 'Researcher B', at: '2027-01-08T09:00:00Z', digest: 'sha256:j' }] }))).toEqual(['confirm']);
+    expect(kinds(before({ ended: true }))).toEqual([]);
+    expect(kinds(before({ role: 'member' }))).toEqual([]);
   });
 
   it('says a refusal or an approval taken back that checks, and not one that does not', () => {

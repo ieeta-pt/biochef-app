@@ -47,6 +47,7 @@ export function needsStudy(study: Study, now: Date): NeedsStudy {
     versionAt: latest(study.view)?.stored_at ?? null,
     signedByMe: study.facts.signedByMe,
     asking: study.asking ?? [],
+    invitationsOpen: study.view && study.facts.version === null ? (study.facts.waiting?.notUsed ?? 0) : 0,
     versionCells: study.view ? study.nodes.map((c) => ({ node: c.node, state: c.state, at: c.at })) : [],
     workflows: named.map((n) => ({ digest: n.main.stored.digest, name: n.name, version: n.versionOf(n.main), withdrawn: n.main.stored.withdrawn, cells: n.main.cells })),
     jobs: study.runs?.jobs ?? [],
