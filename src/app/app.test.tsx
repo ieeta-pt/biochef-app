@@ -50,9 +50,10 @@ describe('the addresses', () => {
     expect(document.title).toBe('Tools · BioChef');
   });
 
-  it('opens trying a tool on the old tools page, with the tool chosen', async () => {
+  it('takes the old address for trying a tool to the builder, which tries it', async () => {
     await open('#/explore/tools/grep/try');
-    expect(screen.getByText('Trying grep')).toBeTruthy();
+    expect(window.location.hash).toBe('#/build?tool=grep&try=1');
+    expect(screen.getByText('The builder')).toBeTruthy();
   });
 
   it('takes /workflow to /build', async () => {
@@ -125,8 +126,16 @@ describe('the bar', () => {
 
   describe('on a narrow screen', () => {
     beforeEach(() => {
-      const narrow = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined };
-      vi.spyOn(window, 'matchMedia').mockReturnValue(narrow as unknown as MediaQueryList);
+      // A phone 390 px wide.
+      const width = 390;
+      vi.spyOn(window, 'matchMedia').mockImplementation(
+        (query) =>
+          ({
+            matches: Number(/min-width: (\d+)px/.exec(query)?.[1] ?? 0) <= width && Number(/max-width: (\d+)px/.exec(query)?.[1] ?? Infinity) >= width,
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+          }) as unknown as MediaQueryList,
+      );
     });
     const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
 

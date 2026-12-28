@@ -100,10 +100,10 @@ export function NodesTab({ list, expired, statuses }: { list: SiteList; expired:
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => event.key === 'Escape' && query && (event.stopPropagation(), setQuery(''))}
           placeholder="Search what the nodes publish"
-          className={`box-border min-h-11 w-full rounded-lg border border-solid border-field bg-white py-2.5 pr-11 pl-11 font-sans text-[15px] leading-[22px] text-ink placeholder:text-muted focus-visible:border-action [&::-webkit-search-cancel-button]:hidden ${focusRing}`}
+          className={`box-border min-h-11 w-full rounded-lg border border-solid border-field bg-white py-2.5 pr-11 pl-11 font-sans text-[15px] leading-[22px] text-ink placeholder:text-muted narrow:text-base focus-visible:border-action [&::-webkit-search-cancel-button]:hidden ${focusRing}`}
         />
         {query && (
-          <button type="button" aria-label="Clear the search" onClick={() => setQuery('')} className={`absolute top-1/2 right-1 inline-flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-soft hover:bg-hover ${focusRing}`}>
+          <button type="button" aria-label="Clear the search" onClick={() => setQuery('')} className={`absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-soft hover:bg-hover ${focusRing}`}>
             <X aria-hidden="true" size={16} />
           </button>
         )}

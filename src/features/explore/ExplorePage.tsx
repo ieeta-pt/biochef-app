@@ -15,7 +15,7 @@ import { DatasetView } from './DatasetView';
 import { NodesTab } from './NodesTab';
 import { ToolSheet } from './ToolSheet';
 import { useCatalogue } from '../../services/useCatalogue';
-import { useWideEnough } from '../../ui/useWideEnough';
+import { useWideEnough } from '../../ui/screen';
 import { useNodeStatus, useSiteList } from './useSiteList';
 
 const SHOWN = 10;
@@ -31,7 +31,7 @@ function TypeChoice({ types, chosen, choose }: { types: string[]; chosen: string
       type="button"
       aria-pressed={chosen === value}
       onClick={() => choose(value)}
-      className={`min-h-9 cursor-pointer rounded-full border border-solid px-3 font-sans text-sm ${chosen === value ? 'border-action bg-tint-strong font-semibold text-deep' : 'border-line bg-white text-ink hover:bg-hover'} ${focusRing}`}
+      className={`min-h-11 cursor-pointer rounded-full border border-solid px-3 font-sans text-sm ${chosen === value ? 'border-action bg-tint-strong font-semibold text-deep' : 'border-line bg-white text-ink hover:bg-hover'} ${focusRing}`}
     >
       {label}
     </button>
@@ -62,7 +62,6 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   const [view, setView] = useState<'common' | 'groups' | string>('common');
   const list = useRef<HTMLDivElement>(null);
   const besideTheList = useWideEnough(1280);
-  const canBuild = useWideEnough(900);
 
   const types = useMemo(() => typesInCatalogue(tools), [tools]);
   const ofType = useMemo(() => orderTools(takes ? toolsThatTake(tools, takes) : toolsWithType(tools, chosen)), [tools, takes, chosen]);
@@ -106,10 +105,10 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => event.key === 'Escape' && query && (event.stopPropagation(), setQuery(''))}
             placeholder={`Search ${tools.length} tools by name or by what they do`}
-            className={`box-border min-h-11 w-full rounded-lg border border-solid border-field bg-white py-2.5 pr-11 pl-11 font-sans text-[15px] leading-[22px] text-ink placeholder:text-muted focus-visible:border-action [&::-webkit-search-cancel-button]:hidden ${focusRing}`}
+            className={`box-border min-h-11 w-full rounded-lg border border-solid border-field bg-white py-2.5 pr-11 pl-11 font-sans text-[15px] leading-[22px] text-ink placeholder:text-muted narrow:text-base focus-visible:border-action [&::-webkit-search-cancel-button]:hidden ${focusRing}`}
           />
           {query && (
-            <button type="button" aria-label="Clear the search" onClick={() => setQuery('')} className={`absolute top-1/2 right-1 inline-flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-soft hover:bg-hover ${focusRing}`}>
+            <button type="button" aria-label="Clear the search" onClick={() => setQuery('')} className={`absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-soft hover:bg-hover ${focusRing}`}>
               <X aria-hidden="true" size={16} />
             </button>
           )}
@@ -195,7 +194,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
           )}
         </div>
 
-        {id && <ToolSheet id={id} tool={selected} tools={tools} onClose={close} canBuild={canBuild} floating={!besideTheList} />}
+        {id && <ToolSheet id={id} tool={selected} tools={tools} onClose={close} floating={!besideTheList} />}
       </div>
     </>
   );

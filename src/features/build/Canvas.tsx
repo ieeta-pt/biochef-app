@@ -1,4 +1,4 @@
-import { Background, BackgroundVariant, ReactFlow, useConnection, useReactFlow, useStore } from '@xyflow/react';
+import { Background, BackgroundVariant, ReactFlow, useConnection, useNodesInitialized, useReactFlow, useStore } from '@xyflow/react';
 import type { Edge, EdgeTypes, FinalConnectionState, IsValidConnection, Node, NodeTypes, OnSelectionChangeFunc, Viewport, XYPosition } from '@xyflow/react';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -8,11 +8,13 @@ import { connectionFits, connectionProblem, typeOnEdge, typesGiven } from '../..
 import { boundsOf } from '../../core/workflow/graph';
 import type { Names } from '../../core/workflow/names';
 import type { CanvasNode } from '../../core/workflow/types';
+import { phoneViewport } from '../../core/workflow/viewport';
 import type { Tool } from '../../services/registry/types';
 import { workflowRules } from '../../services/workflowRules';
 import { focusRing } from '../../ui/focus';
+import { useNarrow } from '../../ui/screen';
 import { typeColours } from '../../ui/typeColours';
-import { Frames } from './Frames';
+import { frameAround, Frames } from './Frames';
 import { StepPicker } from './StepPicker';
 import { TOOL_DRAG_TYPE } from './Steps';
 import { asCanvas, type Choice } from './useWorkflow';
@@ -53,15 +55,30 @@ interface CanvasProps {
     choose: (input: string | null) => void;
   };
   onSelectionChange: OnSelectionChangeFunc;
+  // A block tapped, clicked, or chosen with Enter, which opens its panel where it is not in view.
+  onNodeOpen?: (id: string) => void;
   run: (members: string[]) => void;
 }
 
 const nodeOf = (node: Node | undefined) => node as unknown as CanvasNode | undefined;
 const REASON_WIDTH = 288;
 
-export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, run }: CanvasProps) {
-  const { getNode, screenToFlowPosition, zoomIn, zoomOut, setCenter, getViewport } = useReactFlow();
+export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run }: CanvasProps) {
+  const { getNode, screenToFlowPosition, zoomIn, zoomOut, setCenter, getViewport, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
+  const phone = useNarrow();
+
+  // On a phone the canvas opens where it can be read, at its beginning, once the blocks have a size.
+  const measured = useNodesInitialized();
+  const placed = useRef(false);
+  useEffect(() => {
+    if (!phone || placed.current || !box.current || (nodes.length > 0 && !measured)) return;
+    placed.current = true;
+    const canvasNodes = asCanvas(nodes, edges).nodes;
+    const content = canvasNodes.length ? frameAround(boundsOf(canvasNodes), true) : { x: 0, y: 0, width: 0, height: 0 };
+    const { width, height } = box.current.getBoundingClientRect();
+    setViewport(phoneViewport(content, { width, height }));
+  }, [phone, measured, nodes, edges, setViewport]);
   const [asking, setAsking] = useState(false);
   const [picking, setPicking] = useState<Picking | null>(null);
   // The reason a connection was refused, left where it was tried for a moment.
@@ -135,7 +152,14 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
   const rect = box.current?.getBoundingClientRect();
 
   return (
-    <div ref={box} className="relative min-w-0 flex-1 overflow-hidden bg-[#f7f9fb]" onDragOver={(event) => event.dataTransfer.types.includes(TOOL_DRAG_TYPE) && event.preventDefault()} onDrop={onDrop}>
+    <div
+      ref={box}
+      className="relative min-w-0 flex-1 overflow-hidden bg-[#f7f9fb]"
+      onKeyDown={(event) => {
+        const target = event.target as HTMLElement;
+        if ((event.key === 'Enter' || event.key === ' ') && target.classList.contains('react-flow__node') && target.dataset.id) onNodeOpen?.(target.dataset.id);
+      }}
+      onDragOver={(event) => event.dataTransfer.types.includes(TOOL_DRAG_TYPE) && event.preventDefault()} onDrop={onDrop}>
       <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
         {choice ? (
           <Asking label={`Which input of ${choice.tool} takes it?`}>
@@ -167,13 +191,13 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
           </Asking>
         ) : (
           <>
-            <button type="button" className={`${barButton} pointer-events-auto`} onClick={workflow.addData}>
+            <button type="button" className={`${barButton} pointer-events-auto narrow:hidden`} onClick={workflow.addData}>
               Add data
             </button>
-            <button type="button" className={`${barButton} pointer-events-auto`} disabled={empty} onClick={() => setAsking(true)}>
+            <button type="button" className={`${barButton} pointer-events-auto narrow:hidden`} disabled={empty} onClick={() => setAsking(true)}>
               Clear
             </button>
-            <button type="button" className={`${barButton} pointer-events-auto`} disabled={empty} onClick={() => setAsking(true)}>
+            <button type="button" className={`${barButton} pointer-events-auto narrow:hidden`} disabled={empty} onClick={() => setAsking(true)}>
               Start over
             </button>
           </>
@@ -193,13 +217,14 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         onConnectEnd={onConnectEnd}
         onNodeDragStop={workflow.settle}
         onSelectionChange={onSelectionChange}
+        onNodeClick={(_, node) => onNodeOpen?.(node.id)}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         isValidConnection={isValidConnection}
         // With the keyboard, what an input comes from changes in the panel of its step.
         edgesFocusable={false}
         defaultViewport={startViewport}
-        fitView={!startViewport}
+        fitView={!startViewport && !phone}
         fitViewOptions={{ maxZoom: 1 }}
       >
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
@@ -208,7 +233,8 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         {refused && <Reason text={refused.text} at={refused.at} />}
       </ReactFlow>
 
-      <div className="pointer-events-none absolute right-3 bottom-2.5 left-3 z-[5] flex items-end gap-4 text-xs leading-4 text-muted">
+      {/* On a phone each edge says its type, and two fingers zoom. */}
+      <div className="pointer-events-none absolute right-3 bottom-2.5 left-3 z-[5] flex items-end gap-4 text-xs leading-4 text-muted narrow:hidden">
         <ul aria-label="Types on the canvas" className="m-0 flex list-none flex-wrap items-center gap-x-4 gap-y-1 p-0">
           {types.map((type) => (
             <li key={type} className="inline-flex items-center gap-1.5 whitespace-nowrap">

@@ -210,15 +210,29 @@ describe('the sheet of a tool', () => {
     expect(screen.getByText('There is no tool called "x" in the catalogue.')).toBeTruthy();
   });
 
-  it('links to the builder and to trying it, and has no builder below 900 px', async () => {
+  it('links to the builder and to trying it there, also on a phone', async () => {
     await open('/explore/tools/minimap2.align');
     expect(screen.getByRole('link', { name: 'Use in a workflow' }).getAttribute('href')).toBe('/build?tool=minimap2.align');
-    expect(screen.getByRole('link', { name: 'Try it in the browser' }).getAttribute('href')).toBe('/explore/tools/minimap2.align/try');
+    expect((await screen.findByRole('link', { name: 'Try it in the browser' })).getAttribute('href')).toBe('/build?tool=minimap2.align&try=1');
     cleanup();
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     await open('/explore/tools/minimap2.align');
-    expect(screen.queryByRole('link', { name: 'Use in a workflow' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Use in a workflow' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back to the list' })).toBeTruthy();
+  });
+
+  it('offers to try a tool only when each of its inputs has example data', async () => {
+    const tool = TOOLS.find((candidate) => candidate.id === 'minimap2.align')!;
+    catalogue.tools = TOOLS.map((candidate) =>
+      candidate === tool ? { ...tool, io: { inputs: [{ name: 'reads', types: ['FASTQ'] }, { name: 'index', types: ['NO_EXAMPLE'] }], outputs: [] } } : candidate,
+    ) as Tool[];
+    await open('/explore/tools/minimap2.align');
+    await screen.findByText('1.0-bc.1, signed');
+    expect(screen.queryByRole('link', { name: 'Try it in the browser' })).toBeNull();
+    cleanup();
+    catalogue.tools = TOOLS.map((candidate) => (candidate === tool ? { ...tool, io: { inputs: [{ name: 'reads', types: ['NO_EXAMPLE', 'FASTQ'] }], outputs: [] } } : candidate)) as Tool[];
+    await open('/explore/tools/minimap2.align');
+    expect(await screen.findByRole('link', { name: 'Try it in the browser' })).toBeTruthy();
   });
 
   it('says when it could not load the parameters', async () => {

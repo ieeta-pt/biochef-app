@@ -177,3 +177,47 @@ describe('the steps that take what a dot gives', () => {
     expect(add).not.toHaveBeenCalled();
   });
 });
+
+describe('trying a tool', () => {
+  it('puts it beside the canvas with example data in each input, joined, in a workflow named after it', async () => {
+    let tried: Awaited<ReturnType<typeof workflow.addTry>> = null;
+    await act(async () => {
+      const pending = workflow.addTry('Align (minimap2)');
+      await settle();
+      registry.loads.forEach((load) => load(true));
+      tried = await pending;
+    });
+    const added = workflow.nodes.filter((node) => tried!.members.includes(node.id));
+    expect(added.map((node) => node.data.label)).toEqual(['Example FASTA', 'Example FASTA', 'Align (minimap2)']);
+    expect(workflow.edges.filter((edge) => edge.target === tried!.step).map((edge) => edge.targetHandle)).toEqual(['ref', 'reads']);
+    expect(Object.values(workflow.names)).toContain('Try Align (minimap2)');
+    // The empty data block of a new canvas gave way to it.
+    expect(workflow.nodes.map((node) => node.data.label)).toEqual(['Example FASTA', 'Example FASTA', 'Align (minimap2)']);
+  });
+
+  it('leaves a data block that holds something', async () => {
+    act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>a\nACGT' } } }));
+    await act(async () => {
+      const pending = workflow.addTry('Align (minimap2)');
+      await settle();
+      registry.loads.forEach((load) => load(true));
+      await pending;
+    });
+    expect(workflow.nodes.map((node) => node.data.label)).toEqual(['Input', 'Example FASTA', 'Example FASTA', 'Align (minimap2)']);
+  });
+
+  it('says why when an input has no example, and adds nothing', async () => {
+    registry.tools = [{ ...align, io: { inputs: [{ name: 'ref', types: ['MMI'] }], outputs: [] } } as unknown as Tool];
+    const before = workflow.nodes.length;
+    let tried: Awaited<ReturnType<typeof workflow.addTry>> = null;
+    await act(async () => {
+      const pending = workflow.addTry('Align (minimap2)');
+      await settle();
+      registry.loads.forEach((load) => load(true));
+      tried = await pending;
+    });
+    expect(tried).toBeNull();
+    expect(workflow.nodes.length).toBe(before);
+    expect(toasts.at(-1)?.title).toBe('Align (minimap2) has no example data for each of its inputs, so it cannot be tried here.');
+  });
+});

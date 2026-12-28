@@ -1,4 +1,5 @@
 import type { Edge, Node } from '@xyflow/react';
+import { ArrowLeft, Play } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { sourcesFor } from '../../core/workflow/connections';
@@ -31,6 +32,13 @@ export interface PanelWorkflow {
   addFiles: (files: ReadFile[], into: string) => void;
 }
 
+// On a phone the panel takes the whole screen: an arrow back, and in its foot what the frame
+// around the workflow does on a big screen.
+export interface PhonePanel {
+  back: () => void;
+  run: (members: string[]) => void;
+}
+
 interface PanelProps {
   nodes: Node[];
   edges: Edge[];
@@ -39,6 +47,7 @@ interface PanelProps {
   tab: string;
   setTab: (tab: string) => void;
   workflow: PanelWorkflow;
+  phone?: PhonePanel;
 }
 
 const PREVIEW_LINES = 20;
@@ -90,21 +99,37 @@ function Types({ types }: { types: string[] }) {
   return <span className="inline-flex flex-wrap gap-1">{types.length ? types.map((type) => <TypeTag key={type} type={type} />) : 'Not known'}</span>;
 }
 
-function Head({ kind, name, meta, children }: { kind: string; name: string; meta: string; children: ReactNode }) {
+function Back({ back }: { back: () => void }) {
+  return (
+    <button type="button" autoFocus aria-label="Back to the canvas" onClick={back} className={`m-0 -ml-3 inline-flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-ink hover:bg-hover ${focusRing}`}>
+      <ArrowLeft aria-hidden="true" size={20} />
+    </button>
+  );
+}
+
+function Head({ kind, name, meta, back, children }: { kind: string; name: string; meta: string; back?: () => void; children: ReactNode }) {
   return (
     <>
-      <div className="px-5 pt-5">
-        <p className="m-0 text-xs leading-4 font-semibold text-deep">{kind}</p>
-        <h2 className="m-0 mt-0.5 text-[17px] leading-6 font-semibold break-words">{name}</h2>
-        {meta && <p className="m-0 text-[13px] leading-[18px] text-muted">{meta}</p>}
+      <div className={`flex items-start gap-1 px-5 ${back ? 'pt-2' : 'pt-5'}`}>
+        {back && <Back back={back} />}
+        <div className={`min-w-0 ${back ? 'pt-2' : ''}`}>
+          <p className="m-0 text-xs leading-4 font-semibold text-deep">{kind}</p>
+          <h2 className="m-0 mt-0.5 text-[17px] leading-6 font-semibold break-words">{name}</h2>
+          {meta && <p className="m-0 text-[13px] leading-[18px] text-muted">{meta}</p>}
+        </div>
       </div>
       <div className="min-h-0 flex-1 px-5 pt-3 pb-5">{children}</div>
     </>
   );
 }
 
+// On a phone its buttons share the width, 48 px high, above the edge of the screen.
 function Foot({ children }: { children: ReactNode }) {
-  return <div className="sticky bottom-0 flex gap-2 border-0 border-t border-solid border-line-soft bg-white px-5 py-4">{children}</div>;
+  return (
+    <div className="sticky bottom-0 flex gap-2 border-0 border-t border-solid border-line-soft bg-white px-5 py-4 narrow:px-3 narrow:pt-3 narrow:pb-[calc(12px+env(safe-area-inset-bottom))] narrow:[&>*]:min-h-12 narrow:[&>*]:flex-1 narrow:[&>*]:text-base">
+      {children}
+    </div>
+  );
 }
 
 export function Panel(props: PanelProps) {
@@ -120,12 +145,15 @@ const TIPS = [
   'Pull the dot under a block to an empty spot. You only see steps that take what it gives.',
 ];
 
-function CanvasPanel({ nodes, edges, names }: PanelProps) {
+function CanvasPanel({ nodes, edges, names, phone }: PanelProps) {
   const canvas = asCanvas(nodes, edges);
   const all = workflows(canvas);
   return (
-    <section className="px-5 pt-5 pb-5">
-      <h2 className="m-0 text-[17px] leading-6 font-semibold">This canvas</h2>
+    <section className={`px-5 pb-5 ${phone ? 'pt-2' : 'pt-5'}`}>
+      <div className="flex items-center gap-1">
+        {phone && <Back back={phone.back} />}
+        <h2 className="m-0 text-[17px] leading-6 font-semibold">This canvas</h2>
+      </div>
       <p className="m-0 mt-1 text-sm leading-5 text-soft">Each box is a workflow. Its play button tests it here in the browser.</p>
       {all.length === 0 ? (
         <p className="m-0 mt-4 text-sm leading-5 text-muted">Nothing on the canvas yet. Add data to start a workflow.</p>
@@ -169,14 +197,14 @@ function CanvasPanel({ nodes, edges, names }: PanelProps) {
 type StepProps = PanelProps & { node: ToolNode };
 
 function StepPanel(props: StepProps) {
-  const { node, tab, setTab, workflow } = props;
+  const { node, nodes, edges, tab, setTab, workflow, phone } = props;
   const tool = getTool(node.data.label);
   const recipe = `${recipeOf(node.data.label)}${node.data.version ? ` ${node.data.version}` : ''}`;
   const meta = [tool?.bin, recipe].filter(Boolean).join(', ');
   const value = ['input', 'parameters', 'output'].includes(tab) ? tab : 'parameters';
   return (
     <>
-      <Head kind="Step" name={node.data.label} meta={meta}>
+      <Head kind="Step" name={node.data.label} meta={meta} back={phone?.back}>
         <Tabs
           label={`About ${node.data.label}`}
           value={value}
@@ -190,6 +218,19 @@ function StepPanel(props: StepProps) {
       </Head>
       <Foot>
         <Button onClick={() => workflow.remove(node.id)}>Remove</Button>
+        {phone && (
+          <Button
+            variant="primary"
+            onClick={() => {
+              const members = workflows(asCanvas(nodes, edges)).find((ids) => ids.includes(node.id)) ?? [node.id];
+              setTab('output');
+              phone.run(members);
+            }}
+          >
+            <Play aria-hidden="true" size={14} fill="currentColor" />
+            Test it
+          </Button>
+        )}
       </Foot>
     </>
   );
@@ -224,7 +265,7 @@ function InputTab({ node, nodes, edges, workflow }: StepProps) {
                 const [source, handle] = event.target.value.split('\n');
                 workflow.setInput(node.id, input.name, event.target.value === NOTHING ? null : { node: source, handle });
               }}
-              className={`${controlStyle} mt-1.5 cursor-pointer max-[760px]:text-base`}
+              className={`${controlStyle} mt-1.5 cursor-pointer narrow:text-base`}
             >
               <option value={NOTHING}>Nothing yet</option>
               {sources.map((source) => (
@@ -356,7 +397,7 @@ export function Failure({ run }: { run: StepRun }) {
 type DataProps = PanelProps & { node: InputNode };
 
 function DataPanel(props: DataProps) {
-  const { node, tab, setTab, workflow } = props;
+  const { node, tab, setTab, workflow, phone } = props;
   const value = node.data.outputs?.out;
   const text = textOf(value);
   const size = bytesOf(value);
@@ -391,7 +432,7 @@ function DataPanel(props: DataProps) {
             id={`read-as-${node.id}`}
             value={node.data.readAs && types.includes(node.data.readAs) ? node.data.readAs : types[0]}
             onChange={(event) => workflow.update(node.id, { readAs: event.target.value })}
-            className={`${controlStyle} mt-1.5 cursor-pointer max-[760px]:text-base`}
+            className={`${controlStyle} mt-1.5 cursor-pointer narrow:text-base`}
           >
             {types.map((type) => (
               <option key={type} value={type}>
@@ -423,7 +464,7 @@ function DataPanel(props: DataProps) {
 
   return (
     <>
-      <Head kind="Data" name={node.data.label} meta={meta}>
+      <Head kind="Data" name={node.data.label} meta={meta} back={phone?.back}>
         <Tabs
           label={`About ${node.data.label}`}
           value={current}
@@ -436,6 +477,7 @@ function DataPanel(props: DataProps) {
       </Head>
       <Foot>
         <Button onClick={() => workflow.remove(node.id)}>Remove</Button>
+        {phone && <Button onClick={choose}>{empty ? 'Choose a file' : 'Use another file'}</Button>}
       </Foot>
     </>
   );
