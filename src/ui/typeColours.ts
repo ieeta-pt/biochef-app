@@ -1,4 +1,4 @@
-// The colours of each data type, from the builder mock. The names are theme
+// The colours of each data type, on the blocks and the links of the builder. The names are theme
 // colours, so the canvas can use var(--color-<name>) for the links.
 export interface TypeColours {
   line: string;

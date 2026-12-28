@@ -84,7 +84,7 @@ function RunIt({ study, row }: { study: Study; row: Row }) {
 const runOf = (study: Study, digest: string, cell: Cell) =>
   cell.state === 'withdrawn' || cell.state === 'refused' ? undefined : study.runs?.latest.get(digest)?.get(cell.node);
 
-// On a computer the bar is above the words, as in the grid of the mock; on a phone, under them.
+// On a computer the bar is above the words, so the bars of a row line up; on a phone, under them.
 function BoxText({ study, row, cell, offline, narrow = false }: { study: Study; row: Row; cell: Cell; offline: Set<string>; narrow?: boolean }) {
   const run = runOf(study, row.a.stored.digest, cell);
   if (!run) return <span className="min-w-0 break-words">{cellText(cell)}</span>;
