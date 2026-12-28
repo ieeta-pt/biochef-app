@@ -46,7 +46,8 @@ function splitReference(reference: string | undefined): { repo?: string; digest?
 const EMPTY_RUN = { outputs: {}, output: {}, toolMessages: {}, isRunning: false, runCalled: false };
 
 // What a node keeps when it is written down: no run results, no messages, and of the
-// input data only what keepValue returns.
+// input data only what keepValue returns. The name of a file goes only with what it holds,
+// because a name can say whose data it is.
 export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, node: string, key: string) => unknown): CanvasNode[] {
   return nodes.map((node) => {
     const outputs: Plain = {};
@@ -59,6 +60,7 @@ export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, no
     // What a run said stays on the canvas: a log can be long, and it is not part of the workflow.
     const { run: _run, ...kept } = node.data as Plain;
     const data: Plain = { ...kept, ...EMPTY_RUN, outputs };
+    if (Object.keys(outputs).length === 0) delete data.fileName;
     return { ...node, data } as CanvasNode;
   });
 }

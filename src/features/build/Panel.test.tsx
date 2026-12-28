@@ -62,6 +62,16 @@ const into = (target: string) => workflow.edges.filter((edge) => edge.target ===
 
 afterEach(cleanup);
 
+describe('a step that gave nothing', () => {
+  it('says so, and not that it failed', () => {
+    open('t');
+    act(() => workflow.update('t', { run: { failed: false, message: '', log: '' }, outputs: { out: { kind: 'text', data: '' } } }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
+    expect(screen.getByText('It gave nothing.')).toBeTruthy();
+    expect(screen.queryByText('It failed. The tool said:')).toBeNull();
+  });
+});
+
 describe('Comes from', () => {
   it('connects, switches and takes away what feeds an input', () => {
     open('s');
@@ -109,6 +119,47 @@ describe('the panel of a step', () => {
       fireEvent.change(screen.getByRole('textbox', { name: 'Lines -n' }), { target: { value: '4x' } });
     });
     expect(screen.getByText('Needs a whole number')).toBeTruthy();
+  });
+
+  it('keeps each parameter in its place while it is filled in', () => {
+    open('t');
+    act(() => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Parameters' }));
+    });
+    const names = () => screen.getAllByRole('textbox').map((field) => document.querySelector(`label[for="${field.id}"]`)?.textContent ?? field.getAttribute('aria-label'));
+    const before = names();
+    act(() => {
+      fireEvent.change(screen.getByRole('textbox', { name: 'Key -k' }), { target: { value: '' } });
+    });
+    act(() => {
+      fireEvent.change(screen.getByRole('textbox', { name: 'Lines -n' }), { target: { value: '4' } });
+    });
+    expect(names()).toEqual(before);
+  });
+
+  it('starts again when another step is chosen', () => {
+    const view = open('j');
+    const choose = (chosen: string) =>
+      view.rerender(
+        <ReactFlowProvider>
+          <Harness chosen={chosen} />
+        </ReactFlowProvider>,
+      );
+    act(() => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Parameters' }));
+    });
+    expect(screen.getByText('This step has no parameters to set.')).toBeTruthy();
+    choose('s');
+    expect(screen.getByRole('textbox', { name: 'Key -k' })).toBeTruthy();
+    act(() => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
+    });
+    act(() => {
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Send this back from the nodes' }));
+    });
+    expect(screen.getByRole('alert').textContent).toBe('At least one result has to come back.');
+    choose('t');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says the state of a block in words', () => {

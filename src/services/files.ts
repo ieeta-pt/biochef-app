@@ -1,7 +1,6 @@
 import JSZip from 'jszip';
 import { makeBinaryDataValue, makeTextDataValue, type DataValue } from '../utils/dataValue';
 import { detectIsBinaryFile } from '../utils/detectDataType';
-import { getUploadExtensions } from '../utils/typeDefinitions';
 
 // The browser's own windows to choose a file and to save one.
 
@@ -26,12 +25,12 @@ export function download(name: string, content: string | Uint8Array<ArrayBuffer>
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-// The same window, for several files at once.
-export function chooseFiles(accept: string): Promise<File[]> {
+// The same window, for several data files at once. It takes any file, because Safari on an iPhone,
+// given a list of extensions, can leave out the ones it does not know, such as .fasta or .bam.
+export function chooseFiles(): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = accept;
     input.multiple = true;
     input.onchange = () => resolve([...(input.files ?? [])]);
     input.oncancel = () => resolve([]);
@@ -48,14 +47,18 @@ export interface ReadFile {
 const ZIP_LIMIT = 500 * 1000 * 1000;
 const ZIP_FILES = 100;
 
-export const UPLOAD_EXTENSIONS: string[] = getUploadExtensions();
-export const ACCEPT = [...UPLOAD_EXTENSIONS, '.zip'].join(',');
+// Text has no zero byte, and a file with one near its start is something else.
+const isText = (bytes: Uint8Array) => !bytes.subarray(0, 8000).includes(0);
 
-const extensionOf = (name: string) => `.${name.split('.').pop()?.toLowerCase() ?? ''}`;
-
-function valueOf(bytes: Uint8Array): DataValue {
-  return detectIsBinaryFile(bytes) ? makeBinaryDataValue(bytes) : makeTextDataValue(new TextDecoder('utf-8').decode(bytes));
+// What a file holds, from its first bytes and not from its name: a binary type BioChef knows, or
+// text of any kind. Nothing when it is neither, such as an image.
+function valueOf(bytes: Uint8Array): DataValue | null {
+  if (detectIsBinaryFile(bytes)) return makeBinaryDataValue(bytes);
+  return isText(bytes) ? makeTextDataValue(new TextDecoder('utf-8').decode(bytes)) : null;
 }
+
+// What macOS adds to a .zip by itself, which nobody chose.
+const addedByMacos = (path: string) => /(^|\/)\.(_|DS_Store$)/.test(path);
 
 // The files a person chose, as data for the canvas. Each file inside a .zip counts as chosen, and
 // what cannot be read is said, one line for each.
@@ -63,12 +66,13 @@ export async function readFiles(files: File[]): Promise<{ files: ReadFile[]; pro
   const read: ReadFile[] = [];
   const problems: string[] = [];
   const take = (name: string, bytes: Uint8Array) => {
-    if (!UPLOAD_EXTENSIONS.includes(extensionOf(name))) problems.push(`${name} is not a kind of file BioChef reads.`);
-    else read.push({ name, size: bytes.length, value: valueOf(bytes) });
+    const value = valueOf(bytes);
+    if (value) read.push({ name, size: bytes.length, value });
+    else problems.push(`${name} is not a kind of file BioChef reads.`);
   };
   for (const file of files) {
     try {
-      if (extensionOf(file.name) !== '.zip') {
+      if (!file.name.toLowerCase().endsWith('.zip')) {
         take(file.name, new Uint8Array(await file.arrayBuffer()));
         continue;
       }
@@ -77,7 +81,7 @@ export async function readFiles(files: File[]): Promise<{ files: ReadFile[]; pro
         continue;
       }
       const zip = await JSZip.loadAsync(await file.arrayBuffer());
-      const inside = Object.values(zip.files).filter((entry) => !entry.dir);
+      const inside = Object.values(zip.files).filter((entry) => !entry.dir && !addedByMacos(entry.name));
       if (inside.length > ZIP_FILES) {
         problems.push(`${file.name} has more than ${ZIP_FILES} files.`);
         continue;

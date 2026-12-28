@@ -35,7 +35,7 @@ const STATE_LOOK: Record<BlockState, { className: string; icon: ReactNode }> = {
 function State({ state }: { state: BlockState }) {
   const { className, icon } = STATE_LOOK[state];
   return (
-    <span className={`absolute -top-2.5 right-2 inline-flex h-[18px] items-center gap-1 rounded-[9px] px-1.5 text-[10px] leading-[18px] font-semibold whitespace-nowrap ${className}`}>
+    <span className={`mt-0.5 inline-flex h-[18px] items-center gap-1 rounded-[9px] px-1.5 text-[10px] leading-[18px] font-semibold whitespace-nowrap ${className}`}>
       {icon}
       {state}
     </span>
@@ -68,9 +68,9 @@ function Box({ width, selected, state, name, sub, children }: { width: number; s
       className={`relative box-border rounded-[10px] border border-solid bg-white px-3 py-3 text-center font-sans ${selected ? 'border-action shadow-[0_0_0_3px_rgba(0,150,136,.18)]' : 'border-line'}`}
       style={{ width }}
     >
-      {state && <State state={state} />}
       <div className="line-clamp-2 text-[13px] leading-[18px] font-semibold break-words text-ink">{name}</div>
-      {sub && <div className="truncate text-[11px] leading-4 text-muted">{sub}</div>}
+      {/* What it is doing or what it lacks takes the place of the version, where no port is. */}
+      {state ? <State state={state} /> : sub && <div className="truncate text-[11px] leading-4 text-muted">{sub}</div>}
       {children}
     </div>
   );

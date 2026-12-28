@@ -55,7 +55,7 @@ interface CanvasProps {
     choose: (input: string | null) => void;
   };
   onSelectionChange: OnSelectionChangeFunc;
-  // A block tapped, clicked, or chosen with Enter, which on a phone opens its panel.
+  // A block tapped, clicked, or chosen with Enter, which opens its panel where it is not in view.
   onNodeOpen?: (id: string) => void;
   run: (members: string[]) => void;
 }
@@ -221,6 +221,8 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         isValidConnection={isValidConnection}
+        // With the keyboard, what an input comes from changes in the panel of its step.
+        edgesFocusable={false}
         defaultViewport={startViewport}
         fitView={!startViewport && !phone}
         fitViewOptions={{ maxZoom: 1 }}

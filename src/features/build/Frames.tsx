@@ -12,11 +12,16 @@ const PAD = 24;
 const HEAD = 52;
 // On a phone the play button is 56 px, 44 px on screen at the zoom of 0.8 the canvas opens with.
 const PHONE_HEAD = 84;
+// The play button and the words beside it, which are wider than the frame of a single block.
+const LEAST = 204;
+const PHONE_LEAST = 232;
+const INSET = 10;
 
-// The box a frame draws around the blocks of its workflow.
+// The box a frame draws around the blocks of its workflow, with room for its head.
 export const frameAround = (bounds: Box, phone: boolean): Box => {
   const head = phone ? PHONE_HEAD : HEAD;
-  return { x: bounds.x - PAD, y: bounds.y - head, width: bounds.width + PAD * 2, height: bounds.height + head + PAD };
+  const width = Math.max(bounds.width + PAD * 2, phone ? PHONE_LEAST : LEAST);
+  return { x: bounds.x + (bounds.width - width) / 2, y: bounds.y - head, width, height: bounds.height + head + PAD };
 };
 
 interface FramesProps {
@@ -45,7 +50,7 @@ export function Frames({ canvas, names, setNames, run }: FramesProps) {
               className="pointer-events-none absolute box-border rounded-xl border border-solid border-ink/14"
               style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
             />
-            <div className="pointer-events-auto absolute flex items-center gap-2 whitespace-nowrap" style={{ left: frame.x + 10, top: frame.y + 10 }}>
+            <div className="pointer-events-auto absolute flex items-center gap-2 whitespace-nowrap" style={{ left: frame.x + INSET, top: frame.y + INSET, maxWidth: frame.width - INSET * 2 }}>
               {runs && (
                 <button
                   type="button"
@@ -79,12 +84,13 @@ function Name({ name, save }: { name: string; save: (name: string) => void }) {
     return (
       <button
         type="button"
+        title={name}
         aria-label={`${name}. Rename it`}
         onClick={() => {
           kept.current = false;
           setEditing(name);
         }}
-        className={`m-0 cursor-text rounded border-0 bg-transparent p-0 text-left font-sans text-[13px] leading-[18px] font-semibold text-ink hover:underline ${focusRing}`}
+        className={`m-0 max-w-full cursor-text truncate rounded border-0 bg-transparent p-0 text-left font-sans text-[13px] leading-[18px] font-semibold text-ink hover:underline ${focusRing}`}
       >
         {name}
       </button>

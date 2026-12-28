@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReadFile } from '../../services/files';
 import type { Tool } from '../../services/registry/types';
 import { StepPicker } from './StepPicker';
 import { useWorkflow } from './useWorkflow';
@@ -35,6 +36,13 @@ const align: Tool = {
     outputs: [{ name: 'out', types: ['SAM', 'TEXT'] }],
   },
   parameters: [],
+} as unknown as Tool;
+
+const info: Tool = {
+  ...align,
+  id: 'gto.info',
+  name: 'Info (GTO)',
+  io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [{ name: 'out', types: ['TEXT'] }] },
 } as unknown as Tool;
 
 let workflow: ReturnType<typeof useWorkflow>;
@@ -107,6 +115,54 @@ describe('adding a step', () => {
     act(() => workflow.choose('reads'));
     expect(workflow.edges.map((edge) => `${edge.source}.${edge.sourceHandle}->${edge.target}.${edge.targetHandle}`)).toEqual(['input-1.out->minimap2.align-1.reads']);
     expect(workflow.choice).toBeNull();
+  });
+
+  it('joins two steps to the same block, side by side under it', async () => {
+    registry.tools = [info];
+    act(() => {
+      workflow.onNodesChange([{ type: 'replace', id: 'input-1', item: { ...workflow.nodes[0], data: { label: 'Input', outputs: { out: { kind: 'text', data: '>a\nACGT\n' } } } } }]);
+    });
+    for (const time of [0, 1]) {
+      act(() => {
+        workflow.addTool('Info (GTO)');
+      });
+      await act(async () => registry.loads[time](true));
+      await settle();
+    }
+    expect(workflow.edges.map((edge) => `${edge.source}>${edge.target}`)).toEqual(['input-1>gto.info-1', 'input-1>gto.info-2']);
+    const [from, first, second] = workflow.nodes.map((node) => node.position);
+    expect(first).toEqual({ x: from.x, y: from.y + 118 });
+    expect(second).toEqual({ x: first.x + 174, y: first.y });
+  });
+
+  it('puts a step the chosen block cannot feed beside it, not under it', async () => {
+    registry.tools = [info];
+    act(() => {
+      workflow.addTool('Info (GTO)');
+    });
+    await act(async () => registry.loads[0](true));
+    await settle();
+    expect(workflow.edges).toEqual([]);
+    const [from, step] = workflow.nodes.map((node) => node.position);
+    expect(step.x === from.x && step.y > from.y).toBe(false);
+  });
+});
+
+describe('files chosen from a data block', () => {
+  it('go one into the block and each other one into a block of its own, apart from the rest', () => {
+    const file = (name: string) => ({ name, size: 4, value: { kind: 'text', data: 'ACGT' } }) as ReadFile;
+    act(() => workflow.addFiles([file('a.fa'), file('b.fa'), file('c.fa'), file('d.fa')], 'input-1'));
+    expect(workflow.nodes.map((node) => [node.id, node.data.fileName])).toEqual([
+      ['input-1', 'a.fa'],
+      ['input-2', 'b.fa'],
+      ['input-3', 'c.fa'],
+      ['input-4', 'd.fa'],
+    ]);
+    // The name of a file is in one place, so that a file made without the data can leave it out.
+    expect(workflow.nodes.map((node) => node.data.label)).toEqual(['Input', 'Input', 'Input', 'Input']);
+    // A frame takes 52 over its blocks and 24 around them.
+    const added = workflow.nodes.slice(1).map((node) => node.position);
+    for (const [index, one] of added.entries()) for (const other of added.slice(index + 1)) expect(Math.abs(one.x - other.x) >= 198 || Math.abs(one.y - other.y) >= 138).toBe(true);
   });
 });
 

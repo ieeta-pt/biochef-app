@@ -167,23 +167,15 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
     openDraft();
   }, [openDraft]);
 
-  // On a phone only a tap opens the panel. A block that comes chosen, such as a new step, leaves
-  // the canvas in view.
-  const onSelectionChange: OnSelectionChangeFunc = useCallback(
-    ({ nodes: selected }) => {
-      const next = selected.length === 1 ? selected[0].id : null;
-      setChosen(next);
-      if (next && !phone) setPanelShown(true);
-    },
-    [phone],
-  );
+  // Where the panel goes over the canvas, only a click or Enter on a block opens it. A block that
+  // comes chosen, such as a new step, leaves the canvas in view.
+  const onSelectionChange: OnSelectionChangeFunc = useCallback(({ nodes: selected }) => setChosen(selected.length === 1 ? selected[0].id : null), []);
   const onNodeOpen = useCallback(
     (id: string) => {
-      if (!phone) return;
       setChosen(id);
       openSide('panel', id);
     },
-    [phone, openSide],
+    [openSide],
   );
 
   // After a reload the entry still has the panel open: the same block comes chosen again, or the
