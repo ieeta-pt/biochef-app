@@ -1,7 +1,7 @@
 import { ArrowLeft } from 'lucide-react';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { formFrom } from '../../core/studyDraft';
 import { acceptedText, longDay, shortDay } from '../../core/studyNews';
 import { leaveWords, planWords } from '../../core/studyWords';
@@ -16,6 +16,8 @@ import { Problem } from '../../ui/Problem';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
+import { AccessCard, CellPanel, WorkflowGrid } from './Approvals';
+import type { Chosen } from './Approvals';
 import { MemberSign, ProposerSign, WhoSigned } from './SignVersion';
 import { SharedWorkflows } from './SharedWorkflows';
 import { StudyPeople } from './StudyPeople';
@@ -132,16 +134,39 @@ function Left({ study }: { study: Study }) {
   );
 }
 
-function Status({ study, nodes, reload }: { study: Study; nodes: ReadList; reload: () => void }) {
+// On a phone what a box says opens over the page, and lives in the history entry, so that the back
+// button closes it.
+const chosenOf = (state: unknown): Chosen | null => {
+  const cell = (state as { cell?: Partial<Chosen> } | null)?.cell;
+  return typeof cell?.digest === 'string' && typeof cell.node === 'string' ? { digest: cell.digest, node: cell.node } : null;
+};
+
+function Status({ study, nodes, reload, narrow }: { study: Study; nodes: ReadList; reload: () => void; narrow: boolean }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [chosenHere, setChosenHere] = useState<Chosen | null>(null);
   const version = latest(study.view);
   const creating = !version && study.summary.role === 'proposer';
-  return (
-    <div className="flex flex-col gap-4">
+  const chosen = narrow ? chosenOf(location.state) : chosenHere;
+  const choose = (next: Chosen) => (narrow ? navigate(location.pathname, { state: { cell: next } }) : setChosenHere(next));
+  const close = () => {
+    if (narrow) {
+      navigate(-1);
+      return;
+    }
+    const back = chosenHere;
+    setChosenHere(null);
+    // Focus goes back to the box that opened it.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(`${back?.digest}/${back?.node}`)}"]`)?.focus());
+  };
+  const left = (
+    <div className="flex min-w-0 flex-col gap-4">
       <NewsLine news={news(study)} />
       {creating && <StudyPeople id={study.summary.study_id} ownName={personName(study.draft.proposer)} onChange={reload} />}
       {creating && <ProposerSign study={study} onSigned={reload} />}
       {creating && <Left study={study} />}
       {version && !study.facts.signedByMe && <MemberSign study={study} version={version} onSigned={reload} />}
+      {version && <WorkflowGrid study={study} version={version} list={nodes} picked={chosen} onPick={choose} narrow={narrow} />}
       {version && (
         <Section title={`What each node decided about version ${version.version}`}>
           <WhoSigned version={version} />
@@ -165,6 +190,16 @@ function Status({ study, nodes, reload }: { study: Study; nodes: ReadList; reloa
         </Section>
       )}
       {version && <SharedWorkflows study={study} version={version} reload={reload} />}
+    </div>
+  );
+  if (!version) return left;
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,380px)] items-start gap-4 max-[1100px]:grid-cols-1">
+      {left}
+      <div className="flex min-w-0 flex-col gap-4">
+        {chosen && <CellPanel study={study} list={nodes} pick={chosen} onClose={close} phone={narrow} />}
+        <AccessCard study={study} version={version} list={nodes} />
+      </div>
     </div>
   );
 }
@@ -271,7 +306,7 @@ export default function StudyPage() {
     );
   }
   const panels: Record<Tab, ReactNode> = {
-    status: <Status study={study} nodes={data.nodes} reload={retry} />,
+    status: <Status study={study} nodes={data.nodes} reload={retry} narrow={narrow} />,
     members: <Members study={study} nodes={data.nodes} />,
     results: <Results />,
   };

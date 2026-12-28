@@ -1,3 +1,5 @@
+import { versionCells, workflowCells } from '../../core/approvals';
+import type { Cell } from '../../core/approvals';
 import { standing } from '../../core/decisions';
 import type { Decision } from '../../core/decisions';
 import { keyCode, keysNonce, tokenClaims } from '../../core/signed';
@@ -8,12 +10,24 @@ import { PHRASES, session } from '../../services/login/login';
 import { readSiteList, SiteListError } from '../../services/siteList';
 import type { ReadList } from '../../services/siteList';
 import { studies } from '../../services/studies';
-import type { MyInvitation, StoredVersion, StudyDraft, StudySummary, StudyView } from '../../services/studies';
+import type { MyInvitation, StoredVersion, StoredWorkflow, StudyDraft, StudySummary, StudyView } from '../../services/studies';
 
 export type NodeRow = NodeStanding & { at: string | null; comment: string | null };
 // Whoever waits to be confirmed sees when they accepted, and the key code they read out.
 export type Mine = { at: string; code: string };
-export type Study = { summary: StudySummary; view: StudyView | null; draft: StudyDraft; nodes: NodeRow[]; facts: StudyFacts; mine?: Mine };
+// A workflow of the latest version, with the digest made here from what the registry keeps, and
+// what each node of the version decided about it.
+export type Approvals = { stored: StoredWorkflow; digest: string | null; cells: Cell[] };
+export type Study = {
+  summary: StudySummary;
+  view: StudyView | null;
+  draft: StudyDraft;
+  nodes: NodeRow[];
+  facts: StudyFacts;
+  mine?: Mine;
+  approvals?: Approvals[];
+  versionCells?: Cell[];
+};
 
 export const latest = (view: StudyView | null): StoredVersion | undefined =>
   view?.versions.reduce<StoredVersion | undefined>((last, v) => (!last || v.version > last.version ? v : last), undefined);
@@ -87,7 +101,11 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList): Promise
     workflows: view.workflows.filter((w) => !w.withdrawn && w.study_version === version?.version).length,
     waiting: !version && summary.role === 'proposer' ? await waitingFor(summary.study_id) : undefined,
   };
-  return { summary, view, draft: view.draft, nodes: rows, facts };
+  const shown = { nodes: nodes.list.nodes, expired: nodes.expired };
+  const approvals = version
+    ? await Promise.all(view.workflows.filter((w) => w.study_version === version.version).map(async (stored) => ({ stored, ...(await workflowCells(stored, version, shown)) })))
+    : [];
+  return { summary, view, draft: view.draft, nodes: rows, facts, approvals, versionCells: version ? await versionCells(version, shown) : [] };
 }
 
 // Fifty studies are fifty calls, a few at a time.
