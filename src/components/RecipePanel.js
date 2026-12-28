@@ -279,7 +279,7 @@ const RecipePanel = forwardRef(({ selectedNode, setSelectedNode, indexLoaded }, 
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
 
   const downloadWorkflow = useCallback((withData) => {
-    download('workflow.json', toFile(toObject(), { withData }));
+    download('workflow.json', toFile(toObject(), { withData, rules: workflowRules }));
   }, [toObject]);
 
   const exportWorkflow = useCallback(() => {

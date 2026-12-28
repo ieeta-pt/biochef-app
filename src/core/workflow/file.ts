@@ -1,5 +1,6 @@
 import type { Names } from './names';
-import type { Canvas, CanvasEdge, CanvasNode, ParameterValue, Position } from './types';
+import { withResultNodes } from './results';
+import type { Canvas, CanvasEdge, CanvasNode, ParameterValue, Position, Rules } from './types';
 
 export interface Viewport {
   x: number;
@@ -25,6 +26,8 @@ const isPlain = (value: unknown): value is Plain => typeof value === 'object' &&
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
+const NAME_LENGTH = 200;
+
 // Keys read from a file go into new objects, and "__proto__" would replace the prototype of one.
 const entries = (value: Plain) => Object.entries(value).filter(([key]) => key !== '__proto__');
 
@@ -43,7 +46,8 @@ function splitReference(reference: string | undefined): { repo?: string; digest?
 const EMPTY_RUN = { outputs: {}, output: {}, toolMessages: {}, isRunning: false, runCalled: false };
 
 // What a node keeps when it is written down: no run results, no messages, and of the
-// input data only what keepValue returns.
+// input data only what keepValue returns. The name of a file goes only with what it holds,
+// because a name can say whose data it is.
 export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, node: string, key: string) => unknown): CanvasNode[] {
   return nodes.map((node) => {
     const outputs: Plain = {};
@@ -53,7 +57,10 @@ export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, no
         if (kept !== undefined) outputs[key] = kept;
       }
     }
-    const data: Plain = { ...node.data, ...EMPTY_RUN, outputs };
+    // What a run said stays on the canvas: a log can be long, and it is not part of the workflow.
+    const { run: _run, ...kept } = node.data as Plain;
+    const data: Plain = { ...kept, ...EMPTY_RUN, outputs };
+    if (Object.keys(outputs).length === 0) delete data.fileName;
     return { ...node, data } as CanvasNode;
   });
 }
@@ -61,9 +68,11 @@ export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, no
 const isText = (value: unknown) => isPlain(value) && value.kind === 'text' && typeof value.data === 'string';
 
 // The data of the input nodes stays out unless asked for: the file is meant to be shared.
-export function toFile(canvas: WorkflowFile, { withData }: { withData: boolean }): string {
-  const nodes = writtenNodes(canvas.nodes, (value) => (withData && isText(value) ? value : undefined));
-  return JSON.stringify({ nodes, edges: canvas.edges, viewport: canvas.viewport, names: canvas.names }, null, 2);
+// The results go in as Output blocks, as other readers of the file expect them.
+export function toFile(canvas: WorkflowFile, { withData, rules }: { withData: boolean; rules: Pick<Rules, 'toolOf'> }): string {
+  const written = withResultNodes(canvas, rules);
+  const nodes = writtenNodes(written.nodes, (value) => (withData && isText(value) ? value : undefined));
+  return JSON.stringify({ nodes, edges: written.edges, viewport: canvas.viewport, names: canvas.names }, null, 2);
 }
 
 export function hasInputData(canvas: Canvas): boolean {
@@ -105,7 +114,17 @@ function readNode(value: unknown, references: boolean): CanvasNode | string {
   const data = isPlain(value.data) ? value.data : {};
   const position = readPosition(value.position);
   if (value.type === 'inputWorkflowNode') {
-    return { id, type: 'inputWorkflowNode', position, data: { label: text(data.label) ?? 'Input', outputs: readOutputs(data.outputs, references) } };
+    return {
+      id,
+      type: 'inputWorkflowNode',
+      position,
+      data: {
+        label: text(data.label) ?? 'Input',
+        outputs: readOutputs(data.outputs, references),
+        ...(text(data.fileName) ? { fileName: (data.fileName as string).slice(0, NAME_LENGTH) } : {}),
+        ...(text(data.readAs) ? { readAs: data.readAs as string } : {}),
+      },
+    };
   }
   if (value.type === 'outputWorkflowNode') {
     return { id, type: 'outputWorkflowNode', position, data: { label: text(data.label) ?? 'Output', ...EMPTY_RUN } };
@@ -126,8 +145,6 @@ function readNode(value: unknown, references: boolean): CanvasNode | string {
     },
   };
 }
-
-const NAME_LENGTH = 200;
 
 function readNames(value: unknown, ids: Set<string>): Names | undefined {
   if (!isPlain(value)) return;
@@ -161,16 +178,30 @@ export function fromFile(fileText: string, { references = false }: { references?
     return { error: NOT_A_WORKFLOW };
   }
 
-  const nodes: CanvasNode[] = [];
-  const ids = new Set<string>();
+  const read: CanvasNode[] = [];
+  const all = new Set<string>();
   for (const value of raw.nodes) {
     const node = readNode(value, references);
     if (typeof node === 'string') return { error: node };
-    if (ids.has(node.id)) return { error: NOT_A_WORKFLOW };
-    ids.add(node.id);
-    nodes.push(node);
+    if (all.has(node.id)) return { error: NOT_A_WORKFLOW };
+    all.add(node.id);
+    read.push(node);
   }
-  const edges = ((raw.edges ?? []) as unknown[]).map((value) => readEdge(value, ids)).filter((edge) => edge !== undefined);
+  const allEdges = ((raw.edges ?? []) as unknown[]).map((value) => readEdge(value, all)).filter((edge) => edge !== undefined);
+
+  // The Output blocks leave the canvas. What they said stays on each step, as the outputs of it that
+  // come back, and when a file has none, the default ones come back.
+  const outputIds = new Set(read.filter((node) => node.type === 'outputWorkflowNode').map((node) => node.id));
+  const results = new Map<string, string[]>();
+  for (const edge of allEdges) {
+    if (!outputIds.has(edge.target) || !edge.sourceHandle) continue;
+    results.set(edge.source, [...new Set([...(results.get(edge.source) ?? []), edge.sourceHandle])]);
+  }
+  const nodes = read
+    .filter((node) => node.type !== 'outputWorkflowNode')
+    .map((node) => (node.type === 'workflowNode' && outputIds.size > 0 ? { ...node, data: { ...node.data, results: results.get(node.id) ?? [] } } : node));
+  const ids = new Set(nodes.map((node) => node.id));
+  const edges = allEdges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
 
   const canvas: WorkflowFile = { nodes, edges };
   const viewport = raw.viewport;

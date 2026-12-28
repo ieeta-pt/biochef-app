@@ -14,6 +14,8 @@ import {
 } from './file';
 import type { ToolNode } from './types';
 
+const NO_TOOLS = { toolOf: () => undefined };
+
 const DIGEST = `sha256:${'a'.repeat(64)}`;
 const NEWER = `sha256:${'b'.repeat(64)}`;
 
@@ -54,30 +56,44 @@ const EXAMPLES = ['annotation-analysis', 'fasta-roundtrip', 'mas-tree', 'phyloge
 const example = (name: string) => readFileSync(new URL(`./testdata/${name}.json`, import.meta.url), 'utf8');
 
 describe('a workflow file', () => {
-  it('gives back the same canvas when it is exported and imported', () => {
-    const again = opened(toFile(canvas, { withData: true }));
-    expect(again.edges).toEqual(canvas.edges);
+  it('gives back the same canvas when it is exported and imported, with its results as Output blocks', () => {
+    const rules = { toolOf: (name: string) => (name === 'bcftools view' ? { io: { outputs: [{ name: 'out', types: ['VCF'] }] } } : undefined) };
+    const steps = canvas.nodes.filter((node) => node.type !== 'outputWorkflowNode');
+    const plain: WorkflowFile = { ...canvas, nodes: steps, edges: [canvas.edges[0]] };
+    const written = JSON.parse(toFile(plain, { withData: true, rules }));
+    expect(written.nodes.filter((node: { type: string }) => node.type === 'outputWorkflowNode').map((node: { id: string }) => node.id)).toEqual(['output-bcftools.view-2-out']);
+    const again = opened(toFile(plain, { withData: true, rules }));
+    expect(again.edges).toEqual([canvas.edges[0]]);
     expect(again.viewport).toEqual(canvas.viewport);
-    expect(again.nodes.map(({ id, type, position }) => ({ id, type, position }))).toEqual(
-      canvas.nodes.map(({ id, type, position }) => ({ id, type, position })),
-    );
+    expect(again.nodes.map(({ id, type, position }) => ({ id, type, position }))).toEqual(steps.map(({ id, type, position }) => ({ id, type, position })));
     expect(again.nodes[0].data).toMatchObject(canvas.nodes[0].data);
-    expect(again.nodes[1].data).toMatchObject(canvas.nodes[1].data);
-    expect(toFile(again, { withData: true })).toBe(toFile(opened(toFile(again, { withData: true })), { withData: true }));
+    expect(again.nodes[1].data).toMatchObject({ ...canvas.nodes[1].data, results: ['out'] });
+    expect(toFile(again, { withData: true, rules })).toBe(toFile(opened(toFile(again, { withData: true, rules })), { withData: true, rules }));
   });
 
   it('leaves the input data out unless asked for it', () => {
-    const without = opened(toFile(canvas, { withData: false }));
+    const without = opened(toFile(canvas, { withData: false, rules: NO_TOOLS }));
     expect(without.nodes[0].data).toMatchObject({ outputs: {} });
     expect(hasInputData(canvas)).toBe(true);
     expect(hasInputData(without)).toBe(false);
   });
 
+  it('names a file only when what it holds goes too', () => {
+    const named = (out: unknown): WorkflowFile => ({ ...canvas, nodes: [{ id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', fileName: 'maria_silva.vcf', readAs: 'VCF', outputs: { out } } }], edges: [] });
+    const words = named({ kind: 'text', data: 'chr1' });
+    expect(toFile(words, { withData: false, rules: NO_TOOLS })).not.toContain('maria_silva');
+    expect(opened(toFile(words, { withData: false, rules: NO_TOOLS })).nodes[0].data).toMatchObject({ readAs: 'VCF' });
+    expect(opened(toFile(words, { withData: true, rules: NO_TOOLS })).nodes[0].data).toMatchObject({ fileName: 'maria_silva.vcf' });
+    // Only text goes in a file, so a BAM stays out even when the data was asked for.
+    expect(toFile(named({ kind: 'binary', data: new Uint8Array([1]) }), { withData: true, rules: NO_TOOLS })).not.toContain('maria_silva');
+  });
+
   it.each(EXAMPLES)('opens the example %s, made before tools named their build', (name) => {
     const file = JSON.parse(example(name));
     const read = opened(example(name));
-    expect(read.nodes.map((node) => node.id)).toEqual(file.nodes.map((node: { id: string }) => node.id));
-    expect(read.edges).toHaveLength(file.edges.length);
+    const outputs = new Set(file.nodes.filter((node: { type: string }) => node.type === 'outputWorkflowNode').map((node: { id: string }) => node.id));
+    expect(read.nodes.map((node) => node.id)).toEqual(file.nodes.map((node: { id: string }) => node.id).filter((id: string) => !outputs.has(id)));
+    expect(read.edges).toHaveLength(file.edges.filter((edge: { target: string }) => !outputs.has(edge.target)).length);
     const labels = file.nodes.filter((node: { type: string }) => node.type === 'workflowNode').map((node: { data: { label: string } }) => node.data.label);
     const tools = labels.map((label: string) => ({ name: label, repo: `pkg-${label}`, version: '1', digest: DIGEST }));
     const { canvas: matched, matches } = matchTools(read, tools);
@@ -140,7 +156,7 @@ describe('a workflow file', () => {
   });
 
   it('opens a file with 10 000 blocks', () => {
-    const nodes = Array.from({ length: 10000 }, (_, i) => ({ id: `n${i}`, type: 'outputWorkflowNode', position: { x: i, y: 0 } }));
+    const nodes = Array.from({ length: 10000 }, (_, i) => ({ id: `n${i}`, type: 'inputWorkflowNode', position: { x: i, y: 0 } }));
     expect(opened(JSON.stringify({ nodes, edges: [] })).nodes).toHaveLength(10000);
   });
 });

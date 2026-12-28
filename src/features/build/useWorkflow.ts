@@ -3,13 +3,16 @@ import type { Edge, EdgeChange, Node, NodeChange, Viewport, XYPosition } from '@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { resolveCollisions } from '../../core/workflow/collisions';
 import { besideWorkflows, placeUnder } from '../../core/workflow/graph';
-import { joinWhenAdded } from '../../core/workflow/connections';
+import { connectInput, joinWhenAdded } from '../../core/workflow/connections';
 import type { WorkflowFile } from '../../core/workflow/file';
 import { newId } from '../../core/workflow/ids';
 import { settleNames, type Names } from '../../core/workflow/names';
 import type { Notice } from '../../core/workflow/notices';
+import { startingValues } from '../../core/workflow/parameters';
+import { setResult } from '../../core/workflow/results';
 import type { Canvas, CanvasEdge, CanvasNode } from '../../core/workflow/types';
 import { loadDraft, saveDraft } from '../../services/drafts';
+import type { ReadFile } from '../../services/files';
 import { openWorkflow } from '../../services/openWorkflow';
 import { getTool, loadTool, toolReferenceOf } from '../../services/registry/catalog';
 import type { Tool } from '../../services/registry/types';
@@ -188,22 +191,11 @@ export function useWorkflow(chosen: string | null) {
         const loaded = await loadTool(name);
         const tool: Tool | undefined = loaded ? getTool(name) : undefined;
         if (!tool) throw new Error('The registry did not send it.');
-        const parameters = tool.parameters ?? [];
-        const paramValues = Object.fromEntries(parameters.map((parameter) => [parameter.name, { enabled: parameter.required ?? false, value: parameter.default ?? '' }]));
-        const missing = parameters.some((parameter) => parameter.required && parameter.type !== 'flag' && !paramValues[parameter.name].value);
         const node = {
           id: newId(tool.id ?? tool.name, ids()),
           type: 'workflowNode',
           position: { x: 0, y: 0 },
-          data: {
-            label: tool.name,
-            outputs: {},
-            output: '',
-            repo: toolReferenceOf(tool),
-            version: tool.version,
-            paramValues,
-            toolMessages: { Parameter: missing ? { error: ['Missing Required Parameters'] } : {} },
-          },
+          data: { label: tool.name, outputs: {}, repo: toolReferenceOf(tool), version: tool.version, paramValues: startingValues(tool) },
         } as CanvasNode;
         insert(node, where);
       } catch (error) {
@@ -217,7 +209,59 @@ export function useWorkflow(chosen: string | null) {
   );
 
   const addData = useCallback(() => insert({ id: newId('input', ids()), type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input' } }, {}), [insert]);
-  const addOutput = useCallback(() => insert({ id: newId('output', ids()), type: 'outputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Output' } }, { choose: false }), [insert]);
+
+  // Changes to one block, as the panel and a run make them.
+  const update = useCallback((id: string, patch: Record<string, unknown>) => {
+    setNodes((previous) => previous.map((node) => (node.id === id ? { ...node, data: { ...node.data, ...patch } } : node)));
+  }, []);
+
+  const remove = useCallback((id: string) => {
+    setNodes((previous) => previous.filter((node) => node.id !== id));
+    setEdges((previous) => previous.filter((edge) => edge.source !== id && edge.target !== id));
+  }, []);
+
+  const setInput = useCallback((step: string, input: string, source: { node: string; handle: string } | null) => {
+    setEdges((previous) => asEdges(connectInput(previous as CanvasEdge[], step, input, source)));
+  }, []);
+
+  // Turns one result of a step on or off, or says why it cannot.
+  const setResultOf = useCallback((step: string, output: string, on: boolean): string | null => {
+    const result = setResult(asCanvas(latest.current.nodes, latest.current.edges), step, output, on, workflowRules);
+    if ('error' in result) return result.error;
+    setNodes(asNodes(result.canvas.nodes));
+    return null;
+  }, []);
+
+  // Each file in a data block of its own, one beside the other.
+  const insertFiles = useCallback(
+    (files: ReadFile[]) => {
+      const size = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
+      const canvas = asCanvas([...latest.current.nodes], latest.current.edges);
+      const added = files.map((file): CanvasNode => {
+        const node: CanvasNode = {
+          id: newId('input', canvas.nodes.map((other) => other.id)),
+          type: 'inputWorkflowNode',
+          position: besideWorkflows(canvas, { ...centre(), ...size }, FRAME_ROOM),
+          data: { label: 'Input', fileName: file.name, outputs: { out: file.value } },
+        };
+        canvas.nodes.push({ ...node, measured: size });
+        return node;
+      });
+      setNodes((previous) => [...previous, ...asNodes(added)]);
+    },
+    [centre],
+  );
+
+  // The first file goes into the data block, and each of the others into a new one.
+  const addFiles = useCallback(
+    (files: ReadFile[], into: string) => {
+      const [first, ...others] = files;
+      if (!first) return;
+      update(into, { outputs: { out: first.value }, fileName: first.name, readAs: undefined });
+      insertFiles(others);
+    },
+    [insertFiles, update],
+  );
 
   const clear = useCallback(() => {
     setNodes([]);
@@ -255,8 +299,12 @@ export function useWorkflow(chosen: string | null) {
     connect,
     addTool,
     addData,
-    addOutput,
     clear,
+    update,
+    remove,
+    setInput,
+    setResultOf,
+    addFiles,
     choose,
   };
 }

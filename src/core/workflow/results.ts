@@ -1,0 +1,78 @@
+import { workflows } from './graph';
+import type { Canvas, CanvasEdge, CanvasNode, Rules, ToolNode } from './types';
+
+export const ONE_RESULT = 'At least one result has to come back.';
+
+const outputsOf = (node: ToolNode, rules: Pick<Rules, 'toolOf'>) => (rules.toolOf(node.data.label)?.io?.outputs ?? []).map((output) => output.name);
+
+// The outputs that come back from each step: by default all the outputs of the steps that feed no
+// other step. A step can name its own, and then only those of its outputs that the tool still has.
+// A workflow always gives something back, so when the step that did is taken away the default
+// comes again.
+export function resultsOf(canvas: Canvas, rules: Pick<Rules, 'toolOf'>): Record<string, string[]> {
+  const results: Record<string, string[]> = {};
+  const usual: Record<string, string[]> = {};
+  for (const node of canvas.nodes) {
+    if (node.type !== 'workflowNode') continue;
+    const outputs = outputsOf(node, rules);
+    usual[node.id] = canvas.edges.some((edge) => edge.source === node.id) ? [] : outputs;
+    results[node.id] = node.data.results ? outputs.filter((output) => node.data.results!.includes(output)) : usual[node.id];
+  }
+  for (const members of workflows(canvas)) {
+    const steps = members.filter((id) => id in results);
+    if (steps.every((id) => results[id].length === 0)) for (const id of steps) results[id] = usual[id];
+  }
+  return results;
+}
+
+const same = (a: string[], b: string[]) => a.length === b.length && a.every((value) => b.includes(value));
+
+// A step keeps its own list only when it differs from the default, so a file that said what
+// the default says opens as if it had said nothing.
+export function settleResults(canvas: Canvas, rules: Pick<Rules, 'toolOf'>): Canvas {
+  const defaults = resultsOf({ ...canvas, nodes: canvas.nodes.map((node) => (node.type === 'workflowNode' ? withoutResults(node) : node)) }, rules);
+  const nodes = canvas.nodes.map((node) => {
+    if (node.type !== 'workflowNode' || !node.data.results) return node;
+    const chosen = outputsOf(node, rules).filter((output) => node.data.results!.includes(output));
+    return same(chosen, defaults[node.id]) ? withoutResults(node) : node;
+  });
+  return { ...canvas, nodes };
+}
+
+function withoutResults(node: ToolNode): ToolNode {
+  const { results: _results, ...data } = node.data;
+  return { ...node, data };
+}
+
+// Turns one output of a step on or off, or says why it cannot be turned off.
+export function setResult(canvas: Canvas, step: string, output: string, on: boolean, rules: Pick<Rules, 'toolOf'>): { canvas: Canvas } | { error: string } {
+  const results = resultsOf(canvas, rules);
+  const current = results[step] ?? [];
+  const next = on ? [...new Set([...current, output])] : current.filter((name) => name !== output);
+  if (!on) {
+    const members = workflows(canvas).find((ids) => ids.includes(step)) ?? [step];
+    const left = members.reduce((count, id) => count + (id === step ? next.length : (results[id] ?? []).length), 0);
+    if (left === 0) return { error: ONE_RESULT };
+  }
+  const nodes = canvas.nodes.map((node) => (node.id === step && node.type === 'workflowNode' ? { ...node, data: { ...node.data, results: next } } : node));
+  return { canvas: settleResults({ ...canvas, nodes }, rules) };
+}
+
+const RESULT_GAP = 160;
+const RESULT_DROP = 120;
+
+// What a file says of the results: one Output block under the step for each output that comes back,
+// as the builder of before and the agent read them.
+export function withResultNodes(canvas: Canvas, rules: Pick<Rules, 'toolOf'>): Canvas {
+  const results = resultsOf(canvas, rules);
+  const nodes: CanvasNode[] = canvas.nodes.map((node) => (node.type === 'workflowNode' ? withoutResults(node) : node));
+  const edges: CanvasEdge[] = [...canvas.edges];
+  for (const node of canvas.nodes) {
+    (results[node.id] ?? []).forEach((output, index) => {
+      const id = `output-${node.id}-${output}`;
+      nodes.push({ id, type: 'outputWorkflowNode', position: { x: node.position.x + index * RESULT_GAP, y: node.position.y + RESULT_DROP }, data: { label: 'Output' } });
+      edges.push({ id: `xy-edge__${node.id}${output}-${id}`, type: 'workflowEdge', source: node.id, sourceHandle: output, target: id, targetHandle: null });
+    });
+  }
+  return { nodes, edges };
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { besideWorkflows, boundsOf, placeUnder, workflows } from './graph';
-import { connectionFits, edgeWhenAdded, handlesOf, typesFit } from './connections';
+import { connectionFits, edgeWhenAdded, handlesOf, typesFit, typesGiven } from './connections';
 import { invocationsOf, parameterArguments } from './invocations';
 import type { CanvasEdge, CanvasNode, InputNode, OutputNode, Rules, ToolNode, ToolShape } from './types';
 
@@ -34,7 +34,7 @@ const rules: Rules = {
 };
 
 const at = { x: 0, y: 0 };
-const input = (id: string, types: string[] = ['FASTA']): InputNode => ({ id, type: 'inputWorkflowNode', position: at, data: { label: 'Input', outputs: { out: { types } } } });
+const input = (id: string, types: string[] = ['FASTA']): InputNode => ({ id, type: 'inputWorkflowNode', position: at, data: { label: 'Input', outputs: { out: { types, kind: 'text', data: 'x' } } } });
 const output = (id: string): OutputNode => ({ id, type: 'outputWorkflowNode', position: at, data: { label: 'Output' } });
 const tool = (id: string, label: string, data: Partial<ToolNode['data']> = {}): ToolNode => ({ id, type: 'workflowNode', position: at, data: { label, ...data } });
 const edge = (source: string, sourceHandle: string | undefined, target: string, targetHandle: string | undefined): CanvasEdge => ({ source, sourceHandle, target, targetHandle });
@@ -205,8 +205,8 @@ describe('invocationsOf', () => {
   });
 
   it('says why when a required parameter is missing', () => {
-    const nodes: CanvasNode[] = [input('i', ['TEXT']), tool('g', 'grep', { canRun: false, paramValues: { pattern: { enabled: true, value: '' } } })];
-    expect(run(nodes, [edge('i', 'out', 'g', 'in')])).toEqual({ reason: 'Cannot run workflow because node "grep" is not valid' });
+    const nodes: CanvasNode[] = [input('i', ['TEXT']), tool('g', 'grep', { paramValues: { pattern: { enabled: true, value: '' } } })];
+    expect(run(nodes, [edge('i', 'out', 'g', 'in')])).toEqual({ reason: 'grep needs a value for pattern.' });
   });
 
   it('says why when the workflow has no tools', () => {
@@ -220,5 +220,14 @@ describe('invocationsOf', () => {
   it('says why when a tool is not loaded', () => {
     const nodes: CanvasNode[] = [tool('x', 'missing')];
     expect(invocationsOf({ nodes, edges: [] }, ['x'], rules)).toEqual({ reason: 'Cannot run workflow because tool "missing" is not loaded' });
+  });
+});
+
+describe('a data block read as one type', () => {
+  it('gives only that type, when its content fits it', () => {
+    const both = input('i', ['TSV', 'TEXT']);
+    expect(typesGiven(both, rules)).toEqual(['TSV', 'TEXT']);
+    expect(typesGiven({ ...both, data: { ...both.data, readAs: 'TEXT' } }, rules)).toEqual(['TEXT']);
+    expect(typesGiven({ ...both, data: { ...both.data, readAs: 'VCF' } }, rules)).toEqual(['TSV', 'TEXT']);
   });
 });

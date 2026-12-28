@@ -49,7 +49,6 @@ interface CanvasProps {
     connect: (edge: { source: string; sourceHandle: string | null; target: string; targetHandle: string | null }) => void;
     addTool: (name: string, where?: { position?: XYPosition; from?: { node: string; handle: string } }) => void;
     addData: () => void;
-    addOutput: () => void;
     clear: () => void;
     choose: (input: string | null) => void;
   };
@@ -171,9 +170,6 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
             <button type="button" className={`${barButton} pointer-events-auto`} onClick={workflow.addData}>
               Add data
             </button>
-            <button type="button" className={`${barButton} pointer-events-auto`} onClick={workflow.addOutput}>
-              Add output
-            </button>
             <button type="button" className={`${barButton} pointer-events-auto`} disabled={empty} onClick={() => setAsking(true)}>
               Clear
             </button>
@@ -200,6 +196,8 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         isValidConnection={isValidConnection}
+        // With the keyboard, what an input comes from changes in the panel of its step.
+        edgesFocusable={false}
         defaultViewport={startViewport}
         fitView={!startViewport}
         fitViewOptions={{ maxZoom: 1 }}

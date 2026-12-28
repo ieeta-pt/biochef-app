@@ -19,3 +19,58 @@ it('keeps the address of a file long enough for the browser to save it', () => {
   vi.advanceTimersByTime(60_000);
   expect(revoke).toHaveBeenCalledWith('blob:one');
 });
+
+it('reads each file of a .zip as chosen, and says which files it cannot read', async () => {
+  const { default: JSZip } = await import('jszip');
+  const { readFiles } = await import('./files');
+  const zip = new JSZip();
+  zip.file('reads/a.fasta', '>a\nACGT\n');
+  zip.file('reads/b.vcf', '##fileformat=VCFv4.2\n');
+  zip.folder('empty');
+  zip.file('__MACOSX/reads/._a.fasta', 'a mark of macOS');
+  zip.file('reads/.DS_Store', 'another');
+  const bytes = await zip.generateAsync({ type: 'arraybuffer' });
+  const { files, problems } = await readFiles([
+    new File([bytes], 'samples.zip'),
+    new File([new Uint8Array([0x4d, 0x5a, 0x90, 0])], 'tool.exe'),
+    new File(['>c\nTT\n'], 'c.fa'),
+  ]);
+  expect(files.map((file) => [file.name, file.size, file.value.kind])).toEqual([
+    ['a.fasta', 8, 'text'],
+    ['b.vcf', 21, 'text'],
+    ['c.fa', 6, 'text'],
+  ]);
+  expect(problems).toEqual(['tool.exe is not a kind of file BioChef reads.']);
+});
+
+it('reads a file by what it holds, whatever its name says', async () => {
+  const { readFiles } = await import('./files');
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]);
+  const { files, problems } = await readFiles([
+    new File(['gene\tcount\nA\t1\n'], 'counts.tsv'),
+    new File(['(a:1,b:2);\n'], 'tree.nwk'),
+    new File(['>a\nACGT\n'], 'reference'),
+    new File([new Uint8Array([0x42, 0x41, 0x4d, 1, 0, 0])], 'reads.bam'),
+    new File([png], 'plot.png'),
+    new File([''], 'empty.txt'),
+  ]);
+  expect(files.map((file) => [file.name, file.value.kind])).toEqual([
+    ['counts.tsv', 'text'],
+    ['tree.nwk', 'text'],
+    ['reference', 'text'],
+    ['reads.bam', 'binary'],
+    ['empty.txt', 'text'],
+  ]);
+  expect(problems).toEqual(['plot.png is not a kind of file BioChef reads.']);
+});
+
+it('asks for any data file, since an iPhone hides the kinds it does not know', async () => {
+  const { chooseFiles } = await import('./files');
+  let asked: HTMLInputElement | null = null;
+  vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+    asked = this;
+  });
+  void chooseFiles();
+  expect(asked!.multiple).toBe(true);
+  expect(asked!.getAttribute('accept') ?? '').toBe('');
+});

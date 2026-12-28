@@ -1,6 +1,8 @@
 import { cutLooseEdges } from '../core/workflow/connections';
 import { matchTools, withoutSteps, type WorkflowFile } from '../core/workflow/file';
 import { openingNotices, type Notice } from '../core/workflow/notices';
+import { reconcileParameters } from '../core/workflow/parameters';
+import { settleResults } from '../core/workflow/results';
 import type { CanvasNode } from '../core/workflow/types';
 import logger from '../utils/logger';
 import { catalogueTools, loadTool } from './registry/catalog';
@@ -17,7 +19,7 @@ const loads = (tool: string) =>
 // A saved workflow with its tools ready to use, in the build the catalogue has now. A step whose
 // tool is no longer in the catalogue stays out. A tool that is there and did not load, as when the
 // connection fails, stops it instead: the draft would be saved without that step. `without` has the
-// tools the person chose to go on without.
+// tools the person chose to go on without. The values of each step are made to fit its recipe now.
 export async function openWorkflow(saved: WorkflowFile, without: string[] = []): Promise<Opened> {
   const { canvas: matched, matches } = matchTools(saved, catalogueTools());
   const uses = (node: CanvasNode, tools: string[]) => node.type === 'workflowNode' && tools.includes(node.data.label);
@@ -29,5 +31,7 @@ export async function openWorkflow(saved: WorkflowFile, without: string[] = []):
   if (notLoaded.length > 0) return { notLoaded };
 
   const { edges, cut } = cutLooseEdges(canvas, workflowRules);
-  return { canvas: { ...canvas, edges }, notices: openingNotices(matches, cut) };
+  const reconciled = reconcileParameters({ ...canvas, edges }, workflowRules);
+  const settled = settleResults(reconciled.canvas, workflowRules);
+  return { canvas: { ...canvas, ...settled }, notices: [...openingNotices(matches, cut), ...reconciled.notices] };
 }

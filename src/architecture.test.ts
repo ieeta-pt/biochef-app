@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 const NEW_FOLDERS = ['app', 'core', 'features', 'services', 'ui'];
 const TYPE_MODULES = ['utils/dataValue', 'utils/detectDataType', 'utils/typeDefinitions'];
 const OLD_CODE_IN_USE: Record<string, string[]> = {
-  app: ['pages/AboutPage', 'pages/ToolsPage', 'pages/WorkflowPage'],
+  app: ['pages/AboutPage', 'pages/ToolsPage'],
   features: TYPE_MODULES,
   services: ['utils/logger', ...TYPE_MODULES],
 };

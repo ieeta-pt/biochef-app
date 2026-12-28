@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReadFile } from '../../services/files';
 import type { Tool } from '../../services/registry/types';
 import { StepPicker } from './StepPicker';
 import { useWorkflow } from './useWorkflow';
@@ -144,6 +145,24 @@ describe('adding a step', () => {
     expect(workflow.edges).toEqual([]);
     const [from, step] = workflow.nodes.map((node) => node.position);
     expect(step.x === from.x && step.y > from.y).toBe(false);
+  });
+});
+
+describe('files chosen from a data block', () => {
+  it('go one into the block and each other one into a block of its own, apart from the rest', () => {
+    const file = (name: string) => ({ name, size: 4, value: { kind: 'text', data: 'ACGT' } }) as ReadFile;
+    act(() => workflow.addFiles([file('a.fa'), file('b.fa'), file('c.fa'), file('d.fa')], 'input-1'));
+    expect(workflow.nodes.map((node) => [node.id, node.data.fileName])).toEqual([
+      ['input-1', 'a.fa'],
+      ['input-2', 'b.fa'],
+      ['input-3', 'c.fa'],
+      ['input-4', 'd.fa'],
+    ]);
+    // The name of a file is in one place, so that a file made without the data can leave it out.
+    expect(workflow.nodes.map((node) => node.data.label)).toEqual(['Input', 'Input', 'Input', 'Input']);
+    // A frame takes 52 over its blocks and 24 around them.
+    const added = workflow.nodes.slice(1).map((node) => node.position);
+    for (const [index, one] of added.entries()) for (const other of added.slice(index + 1)) expect(Math.abs(one.x - other.x) >= 198 || Math.abs(one.y - other.y) >= 138).toBe(true);
   });
 });
 
