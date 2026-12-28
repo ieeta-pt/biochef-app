@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromFile, toFile } from './file';
-import { FIRST_NAME, fileNameOf, freeName, rename, settleNames, titleOf, type Names } from './names';
+import { FIRST_NAME, fileNameOf, freeName, rename, settleNames, titleOf, type Names, isFreshName } from './names';
 import type { Canvas, CanvasEdge, CanvasNode } from './types';
 
 const NO_TOOLS = { toolOf: () => undefined };
@@ -78,6 +78,13 @@ describe('fileNameOf', () => {
     expect(fileNameOf('Allele frequency')).toBe('allele-frequency.json');
     expect(fileNameOf('  Try Stats (BCFtools)! ')).toBe('try-stats-bcftools.json');
     expect(fileNameOf('***')).toBe('workflow.json');
+  });
+});
+
+describe('isFreshName', () => {
+  it('is one the builder gave', () => {
+    expect(['New workflow', 'Workflow 2', 'Workflow 13'].map(isFreshName)).toEqual([true, true, true]);
+    expect(['Workflow two', 'My workflow 2', 'Allele frequency'].map(isFreshName)).toEqual([false, false, false]);
   });
 });
 

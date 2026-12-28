@@ -9,10 +9,12 @@ import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { Dialog, DialogClose } from '../../ui/Dialog';
 import { focusRing } from '../../ui/focus';
-import { personName, problemText, type Study } from './study';
+import { wrongOf, type Wrong } from './again';
+import { WrongLine } from './parts';
+import { personName, type Study } from './study';
 
 export const NOT_SENT = 'Shared, not sent to the nodes yet';
-export const TAKEN_BACK = 'Taken back. Nobody can run it again.';
+export const TAKEN_BACK = 'Taken back. It does not run again from the editor.';
 export const UNNAMED = 'A workflow without a name';
 
 // The workflows shared with this version of the study, newest first, each with its version among
@@ -20,7 +22,7 @@ export const UNNAMED = 'A workflow without a name';
 export function SharedWorkflows({ study, version, reload }: { study: Study; version: StoredVersion; reload: () => void }) {
   const navigate = useNavigate();
   const [asked, setAsked] = useState<StoredWorkflow | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [wrong, setWrong] = useState<Wrong | null>(null);
   const [working, setWorking] = useState(false);
   const shared = (study.view?.workflows ?? []).filter((w) => w.study_version === version.version);
   const versions = versionsByName(shared);
@@ -41,13 +43,13 @@ export function SharedWorkflows({ study, version, reload }: { study: Study; vers
   const takeBack = async () => {
     if (!asked) return;
     setWorking(true);
-    setProblem(null);
+    setWrong(null);
     try {
       await studies.withdrawWorkflow(study.summary.study_id, asked.digest);
       setAsked(null);
       reload();
     } catch (error) {
-      setProblem(problemText(error));
+      setWrong(wrongOf(error));
     } finally {
       setWorking(false);
     }
@@ -84,7 +86,7 @@ export function SharedWorkflows({ study, version, reload }: { study: Study; vers
               {mayTakeBack(w) && (
                 <Button
                   onClick={() => {
-                    setProblem(null);
+                    setWrong(null);
                     setAsked(w);
                   }}
                 >
@@ -99,23 +101,19 @@ export function SharedWorkflows({ study, version, reload }: { study: Study; vers
         open={asked !== null}
         onOpenChange={(next) => !next && setAsked(null)}
         title={`Take back “${asked?.about?.name ?? UNNAMED}”?`}
-        description="It stays in the study for the runs already made, and nobody can run it again. You can’t undo it."
+        description="It stays in the study for the runs already made, and it does not run again from the editor. You can’t undo it."
         actions={
           <>
             <DialogClose>
               <Button>Keep it</Button>
             </DialogClose>
-            <Button variant="danger" disabled={working} onClick={() => void takeBack()}>
+            <Button variant="danger" busy={working} onClick={() => void takeBack()}>
               Take it back
             </Button>
           </>
         }
       >
-        {problem && (
-          <p role="alert" className="m-0 text-sm text-bad">
-            {problem}
-          </p>
-        )}
+        {wrong && <WrongLine wrong={wrong} />}
       </Dialog>
     </Card>
   );

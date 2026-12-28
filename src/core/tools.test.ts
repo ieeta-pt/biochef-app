@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COMMON_TOOLS } from './commonTools';
 import { firstType, groupTools, orderTools, searchTools, toolsThatFit, toolsThatTake, toolsWithType, typesInCatalogue } from './tools';
-import { connectionProblem, joinWhenAdded, typeOnEdge, typesGiven } from './workflow/connections';
+import { connectionProblem, joinWhenAdded, lineOf, typeOnEdge, typesGiven } from './workflow/connections';
 import type { CanvasNode, Rules } from './workflow/types';
 
 const tool = (id: string, extra: Partial<{ name: string; description: string; category: string | null; inputTypes: string[]; outputTypes: string[] }> = {}) => ({
@@ -169,5 +169,18 @@ describe('what can come next', () => {
     expect(joinWhenAdded(input, align, [], rules)).toEqual({ choose: { sourceHandle: 'out', inputs: ['ref', 'reads'] } });
     expect(joinWhenAdded(align, sort, [], rules)).toEqual({ edge: { source: 'minimap2.align-1', sourceHandle: 'out', target: 'samtools.sort-1', targetHandle: 'in' } });
     expect(typeOnEdge(align, 'out', sort, 'in', rules)).toBe('SAM');
+  });
+
+  it('a line from a block without its data yet is not one that does not fit', () => {
+    const io = { inputs: [{ name: 'in', types: ['VCF', 'BCF'] }], outputs: [{ name: 'out', types: ['VCF'] }] };
+    const rules: Rules = { toolOf: () => ({ io }), detectTypes: (value) => (value ? ['FASTA'] : []), isBinaryType: isBinary };
+    const block = (data: object): CanvasNode => ({ id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', ...data } });
+    const step: CanvasNode = { id: 'view-1', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'View (BCFtools)' } };
+    expect(lineOf(block({}), 'out', step, 'in', rules)).toEqual({ fits: true });
+    expect(lineOf(block({ readAs: 'VCF' }), 'out', step, 'in', rules)).toEqual({ fits: true, type: 'VCF' });
+    expect(lineOf(block({ readAs: 'FASTA' }), 'out', step, 'in', rules)).toEqual({ fits: true });
+    expect(lineOf(block({ outputs: { out: { kind: 'text', data: '>a' } } }), 'out', step, 'in', rules)).toEqual({ fits: false });
+    expect(lineOf(step, 'out', { ...step, id: 'view-2' }, 'in', rules)).toEqual({ fits: true, type: 'VCF' });
+    expect(lineOf(undefined, 'out', step, 'in', rules)).toEqual({ fits: false });
   });
 });

@@ -3,7 +3,7 @@ import { useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { formFrom } from '../../core/studyDraft';
-import { acceptedText, longDay, shortDay } from '../../core/studyNews';
+import { acceptedText, capital, longDay, shortDay } from '../../core/studyNews';
 import { leaveWords, planWords } from '../../core/studyWords';
 import { session } from '../../services/login/login';
 import type { ReadList } from '../../services/siteList';
@@ -21,7 +21,7 @@ import { SharedWorkflows } from './SharedWorkflows';
 import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
 import { ExpiredList, studyPath } from './StudiesPage';
-import { accepted, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
+import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
 import type { NodeRow, Study } from './study';
 import { useLive } from './useLive';
 
@@ -33,8 +33,6 @@ const versionText = (study: Study) => {
   return version ? `${version.version}, ${acceptedText(study.nodes)}` : 'Not signed yet';
 };
 
-const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
-
 function Header({ study, narrow }: { study: Study; narrow: boolean }) {
   const { summary } = study;
   const name = studyName(summary);
@@ -43,7 +41,7 @@ function Header({ study, narrow }: { study: Study; narrow: boolean }) {
     const version = latest(study.view);
     const state = version ? capital(acceptedText(study.nodes)) : 'Not signed yet';
     return (
-      <header className="-mt-3 -ml-3 flex items-center gap-2 border-0 border-b border-solid border-line-soft pb-2">
+      <header className="-mx-4 -mt-3 flex items-center gap-2 border-0 border-b border-solid border-line-soft px-1 pb-2">
         <Link to="/studies" aria-label="Back to the studies" className={`inline-flex size-11 shrink-0 items-center justify-center rounded-[10px] text-soft ${focusRing}`}>
           <ArrowLeft aria-hidden="true" size={22} />
         </Link>
@@ -89,6 +87,7 @@ function decisionText(row: NodeRow): string {
     case 'superseded': return 'Replaced by a newer version';
     case 'pending': return 'Has not decided yet';
     case 'gone': return 'no longer in the list of nodes';
+    case 'not checked': return 'Not checked, because the list of nodes is past its date.';
     default: return `Not verified. ${row.node}'s signature does not match the list of nodes.`;
   }
 }
@@ -102,9 +101,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-// Before version 1, whoever created the study sees what is left, and can start a new draft from
-// this one: a signed draft never changes, because the ID of the study is its digest.
-function Left({ study }: { study: Study }) {
+// Before version 1, whoever created the study can start a new draft from this one: a signed draft
+// never changes, because the ID of the study is its digest.
+function StartOver({ study }: { study: Study }) {
   const navigate = useNavigate();
   const plan = keptPlan.read(study.summary.study_id);
   const unfinished = keptStudy.read() !== null;
@@ -114,14 +113,8 @@ function Left({ study }: { study: Study }) {
     navigate('/studies/new');
   };
   return (
-    <Section title="What is left">
-      <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5 text-[15px] leading-[22px]">
-        <li>Invite the people who run workflows with you, in People, and confirm each one who accepts.</li>
-        <li>
-          Sign version 1. {plan ? `${planWords(plan)[0]} ${leaveWords(plan.output_rules)}` : 'It says when the study ends and what may leave each node.'} Then each node decides.
-        </li>
-      </ol>
-      {!plan && <p className="m-0 mt-2 text-sm text-muted">This browser does not have the end and what may leave that you chose, so start over from this one to choose them again.</p>}
+    <Section title="Change what it is for, or its data">
+      <p className="m-0 text-[15px] leading-[22px] text-soft">You signed the draft, so it cannot change. Start a new study with the same values, change them there, and invite the people again.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={startOver}>Start over from this one</Button>
         <span className="text-sm text-muted">
@@ -138,13 +131,13 @@ function Status({ study, nodes, reload }: { study: Study; nodes: ReadList; reloa
   return (
     <div className="flex flex-col gap-4">
       <NewsLine news={news(study)} />
-      {creating && <StudyPeople id={study.summary.study_id} ownName={personName(study.draft.proposer)} onChange={reload} />}
+      {creating && <StudyPeople id={study.summary.study_id} ownName={personName(study.draft.proposer)} onChanged={reload} />}
       {creating && <ProposerSign study={study} onSigned={reload} />}
-      {creating && <Left study={study} />}
+      {creating && <StartOver study={study} />}
       {version && !study.facts.signedByMe && <MemberSign study={study} version={version} onSigned={reload} />}
       {version && (
         <Section title={`What each node decided about version ${version.version}`}>
-          <WhoSigned version={version} />
+          <WhoSigned version={version} waiting={study.nodes.some((row) => row.state === 'pending')} />
           <ul className="m-0 mt-2 list-none p-0">
             {study.nodes.map((row) => (
               <li key={row.node} className="flex gap-3 border-0 border-b border-solid border-line-soft py-3 last:border-b-0">
@@ -157,7 +150,7 @@ function Status({ study, nodes, reload }: { study: Study; nodes: ReadList; reloa
                   {row.state !== 'gone' && (
                     <span className={`text-sm break-words ${row.state === 'not verified' ? 'text-bad' : 'text-soft'}`}>{decisionText(row)}</span>
                   )}
-                  {row.comment && row.state !== 'not verified' && <span className="text-sm break-words text-muted">“{row.comment}”</span>}
+                  {row.comment && <span className="text-sm break-words text-muted">“{row.comment}”</span>}
                 </div>
               </li>
             ))}
@@ -250,18 +243,18 @@ export default function StudyPage() {
   const navigate = useNavigate();
   const narrow = useNarrow();
   const load = useCallback(() => loadStudies(id), [id]);
-  const { data, problem, updatedAt, retry } = useLive(load);
+  const { data, problem, updatedAt, again, reload } = useLive(load);
   const tab = (rest || 'status') as Tab;
   if (!Object.hasOwn(TABS, tab) || rest === 'status') return <Navigate replace to={studyPath(id)} />;
 
   if (!data) {
     return (
       <Page title="Study">
-        {problem ? <Problem title="The study did not load" detail={problem} retry={retry} /> : <Spinner label="Loading the study" />}
+        {problem ? <Problem title="The study did not load" detail={problem} retry={again.go} label={again.label} /> : <Spinner label="Loading the study" />}
       </Page>
     );
   }
-  const study = data.studies[0];
+  const study = data.studies.find(isRead);
   if (!study) {
     return (
       <Page title="This study is not in your list">
@@ -271,7 +264,7 @@ export default function StudyPage() {
     );
   }
   const panels: Record<Tab, ReactNode> = {
-    status: <Status study={study} nodes={data.nodes} reload={retry} />,
+    status: <Status study={study} nodes={data.nodes} reload={reload} />,
     members: <Members study={study} nodes={data.nodes} />,
     results: <Results />,
   };
@@ -280,7 +273,7 @@ export default function StudyPage() {
       <div className="mx-auto box-border max-w-[1280px] px-4 py-6 sm:px-10 sm:pt-7 sm:pb-5">
         <Header study={study} narrow={narrow} />
         <div className="mt-5 flex flex-col gap-4">
-          {problem && updatedAt && <NotUpdated since={updatedAt} problem={problem} retry={retry} />}
+          {problem && updatedAt && <NotUpdated since={updatedAt} problem={problem} again={again} />}
           <ExpiredList nodes={data.nodes} />
           <Tabs
             label="The study"

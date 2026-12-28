@@ -3,18 +3,22 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { listed } from '../../core/workflow/notices';
 import { workflows } from '../../core/workflow/graph';
-import { nameOf } from '../../core/workflow/names';
+import { isFreshName, nameOf } from '../../core/workflow/names';
+import { heldText } from '../../core/workflow/results';
 import { drawingOf, oneWorkflow, studyForm } from '../../core/workflow/studyForm';
 import type { WorkflowFile } from '../../core/workflow/file';
-import { session, startLogin, whenSignedOut } from '../../services/login/login';
+import { NeedsLogin } from '../../services/http';
+import { PHRASES, session, startLogin, tokenForAction, whenSignedOut } from '../../services/login/login';
 import { catalogueTools } from '../../services/registry/catalog';
 import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
+import { Field } from '../../ui/Field';
+import { Input } from '../../ui/Input';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
 import { Back, Foot } from './PanelParts';
-import { shareProblem, shareTargets, shareWith, typesNeeded, type Target } from './share';
+import { plainName, SHARE, sharedNameProblem, shareProblem, shareTargets, shareWith, typesNeeded, versionNow, type Target } from './share';
 
 interface ShareDialogProps {
   open: boolean;
@@ -22,6 +26,8 @@ interface ShareDialogProps {
   canvas: WorkflowFile;
   phone: boolean;
   onExport: () => void;
+  // The name it was shared with, for the workflow on the canvas.
+  onNamed: (members: string[], name: string) => void;
 }
 
 const option = 'flex cursor-pointer items-start gap-2.5 rounded-[10px] border border-solid border-line px-3.5 py-2.5 has-checked:border-action has-checked:bg-tint has-focus-visible:outline-2 has-focus-visible:outline-action has-disabled:cursor-default has-disabled:opacity-70';
@@ -44,55 +50,77 @@ function Choices<T extends string>({ label, name, items, value, onChange }: { la
   );
 }
 
+// Studies shown before searching for the others.
+const SHOWN = 3;
+
 // Shares one workflow of the canvas with a study. The members see it there, and no node hears of
 // it until someone presses Run.
-export function ShareDialog({ open, onClose, canvas, phone, onExport }: ShareDialogProps) {
+export function ShareDialog({ open, onClose, canvas, phone, onExport, onNamed }: ShareDialogProps) {
   const navigate = useNavigate();
-  const [signedIn, setSignedIn] = useState(() => session() !== null);
-  useEffect(() => whenSignedOut(() => setSignedIn(false)), []);
+  const now = () => (session() ? 'in' : 'out');
+  const [login, setLogin] = useState<'in' | 'out' | 'ended'>(now);
+  useEffect(() => whenSignedOut(() => setLogin('out')), []);
   useEffect(() => {
-    if (open) setSignedIn(session() !== null);
+    if (open) setLogin(now());
   }, [open]);
 
   // Worked out only while it is open: the canvas changes at each move of a block.
-  const groups = useMemo(() => (open ? workflows(canvas) : []), [open, canvas]);
+  const groups = useMemo(() => (open ? workflows(canvas).filter((ids) => canvas.nodes.some((node) => node.type === 'workflowNode' && ids.includes(node.id))) : []), [open, canvas]);
   const [picked, setPicked] = useState(0);
   const members = groups[Math.min(picked, groups.length - 1)] ?? [];
-  const name = nameOf(canvas, members, canvas.names ?? {});
+  const called = nameOf(canvas, members, canvas.names ?? {});
   const one = useMemo(() => oneWorkflow(canvas, members), [canvas, members]);
   const form = useMemo(() => (members.length ? studyForm(one, workflowRules, catalogueTools()) : null), [one, members.length]);
   const needed = useMemo(() => typesNeeded(one, workflowRules), [one]);
 
+  // One the builder named has no name yet for the others.
+  const first = members[0];
+  const [name, setName] = useState('');
+  const [tried, setTried] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setName(isFreshName(called) ? '' : called);
+    setTried(false);
+  }, [open, first, called]);
+
   const [targets, setTargets] = useState<Target[] | null>(null);
+  const [query, setQuery] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [tries, setTries] = useState(0);
   const neededKey = needed.join('\n');
+  const failed = (error: unknown) => (error instanceof NeedsLogin ? setLogin('ended') : setProblem(shareProblem(error)));
   useEffect(() => {
-    if (!open || !signedIn) return;
+    if (!open || login !== 'in') return;
     let live = true;
     setTargets(null);
     setProblem(null);
-    shareTargets(neededKey ? neededKey.split('\n') : [], workflowRules)
+    setQuery('');
+    tokenForAction({ kind: SHARE })
+      // Without a token the page is leaving for LS Login, and comes back here.
+      .then((token) => (token === null ? null : shareTargets(neededKey ? neededKey.split('\n') : [], workflowRules)))
       .then((found) => {
-        if (!live) return;
+        if (!live || !found) return;
         setTargets(found);
-        setChosen((current) => (found.some((t) => t.id === current && t.fits) ? current : (found.find((t) => t.fits)?.id ?? null)));
+        setChosen((current) => (found.some((t) => t.id === current && !t.why) ? current : (found.find((t) => !t.why)?.id ?? null)));
       })
-      .catch((error: unknown) => live && setProblem(shareProblem(error)));
+      .catch((error: unknown) => live && failed(error));
     return () => {
       live = false;
     };
-  }, [open, signedIn, neededKey, tries]);
+  }, [open, login, neededKey, tries]);
 
-  const target = targets?.find((t) => t.id === chosen && t.fits) ?? null;
+  const target = targets?.find((t) => t.id === chosen && !t.why) ?? null;
+  const nameWrong = sharedNameProblem(name);
   const share = async () => {
-    if (!target || !form || !('workflow' in form)) return;
+    setTried(true);
+    if (!target || !form || !('workflow' in form) || nameWrong) return;
     setSending(true);
     setProblem(null);
     try {
-      await shareWith(target, form.workflow, { name, canvas: drawingOf(one, workflowRules) });
+      await shareWith(target, form.workflow, { name: plainName(name), canvas: drawingOf(one, workflowRules) });
+      onNamed(members, plainName(name));
       onClose();
       const who = target.members.map((m) => m.name);
       toast({
@@ -101,7 +129,7 @@ export function ShareDialog({ open, onClose, canvas, phone, onExport }: ShareDia
         action: { label: 'Open the study', onClick: () => navigate(`/studies/${encodeURIComponent(target.id)}`) },
       });
     } catch (error) {
-      setProblem(shareProblem(error));
+      failed(error);
     } finally {
       setSending(false);
     }
@@ -109,20 +137,30 @@ export function ShareDialog({ open, onClose, canvas, phone, onExport }: ShareDia
 
   let body: ReactNode;
   let action: ReactNode = null;
-  if (!signedIn) {
-    body = <p className="m-0 text-[15px] leading-[22px] text-soft">Sign in to share it. Without an account your workflows live only in this browser, so there is nothing for anyone else to open yet.</p>;
+  if (!form) {
+    body = <p className="m-0 text-[15px] leading-[22px] text-soft">There is no workflow on the canvas to share yet. Start from data or a template and add a step, then share it from here.</p>;
+  } else if (login !== 'in') {
+    body = (
+      <p className="m-0 text-[15px] leading-[22px] text-soft">
+        {login === 'ended' ? PHRASES.ended : 'Sign in to share it. Without an account your workflows live only in this browser, so there is nothing for anyone else to open yet.'}
+      </p>
+    );
     action = (
       <>
         <Button onClick={onExport}>Export a JSON file</Button>
-        <Button variant="primary" onClick={() => startLogin().catch((error: unknown) => toast({ title: error instanceof Error ? error.message : String(error), kind: 'error' }))}>
-          Sign in with LS Login
+        <Button variant="primary" onClick={() => startLogin({ then: { kind: SHARE } }).catch((error: unknown) => toast({ title: error instanceof Error ? error.message : String(error), kind: 'error' }))}>
+          {login === 'ended' ? 'Sign in again' : 'Sign in with LS Login'}
         </Button>
       </>
     );
-  } else if (!form) {
-    body = <p className="m-0 text-[15px] leading-[22px] text-soft">There is nothing on the canvas to share yet. Start from data or a template, then share it from here.</p>;
   } else {
-    const fitting = targets?.filter((t) => t.fits) ?? [];
+    const wanted = query.trim().toLowerCase();
+    const matching = targets?.filter((t) => t.name.toLowerCase().includes(wanted)) ?? [];
+    // The one chosen stays in view, also when it was found by searching.
+    const top = matching.slice(0, SHOWN);
+    const shown = !wanted && target && !top.includes(target) ? [target, ...top.slice(0, SHOWN - 1)] : top;
+    const held = target && 'workflow' in form ? heldText(one, target.lets, workflowRules) : null;
+    const version = target ? versionNow(target, name) : 1;
     body = (
       <div className="flex flex-col gap-4">
         {groups.length > 1 && (
@@ -146,18 +184,27 @@ export function ShareDialog({ open, onClose, canvas, phone, onExport }: ShareDia
         ) : (
           <>
             <p className="m-0 text-[15px] leading-[22px] text-soft">The members can open it, change a copy and run it in the nodes of the study.</p>
+            <Field label="Name" error={(tried && nameWrong) || undefined} help={version > 1 ? `The study has “${plainName(name)}” already, so this becomes version ${version} of it.` : 'The others see it with this name.'}>
+              <Input value={name} onChange={(event) => setName(event.target.value)} />
+            </Field>
             {!targets && !problem && <Spinner label="Loading your studies" />}
             {targets && targets.length === 0 && <p className={small}>None of your studies can take it yet. A study takes workflows once version 1 is signed, until it ends.</p>}
-            {targets && targets.length > 0 && (
+            {targets && targets.length > SHOWN && (
+              <Field label="Find a study">
+                <Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+              </Field>
+            )}
+            {shown.length > 0 && (
               <Choices
                 label="Study"
                 name="share-study"
                 value={chosen}
                 onChange={setChosen}
-                items={targets.map((t) => ({ value: t.id, title: t.name, sub: t.fits ? t.about : `Its nodes have no ${needed.join(' or ')}, so it can’t run this.`, off: !t.fits }))}
+                items={shown.map((t) => ({ value: t.id, title: t.name, sub: t.why ?? t.about, off: t.why !== null }))}
               />
             )}
-            {targets && targets.length > 0 && fitting.length === 0 && <p className={small}>None of your studies has {needed.join(' or ')} in its nodes.</p>}
+            {matching.length > SHOWN && <p className={small}>{matching.length - SHOWN} more. Search to find them.</p>}
+            {targets && targets.length > 0 && matching.length === 0 && <p className={small}>None of your studies is called “{query.trim()}”.</p>}
             {target && (
               <>
                 <div>
@@ -170,6 +217,7 @@ export function ShareDialog({ open, onClose, canvas, phone, onExport }: ShareDia
                     </div>
                   ))}
                 </div>
+                {held && <p className="m-0 rounded-lg bg-warn-bg px-3 py-2.5 text-sm leading-5 break-words text-warn">{held}</p>}
                 <p className="m-0 rounded-lg bg-rail px-3 py-2.5 text-sm leading-5 text-soft">Sharing doesn’t send it to the nodes. It only runs there when someone presses Run.</p>
               </>
             )}
@@ -185,14 +233,12 @@ export function ShareDialog({ open, onClose, canvas, phone, onExport }: ShareDia
     );
     if (target && 'workflow' in form) {
       action = (
-        <Button variant="primary" disabled={sending} onClick={() => void share()}>
-          {sending ? 'Sharing' : `Share with ${target.name}`}
-        </Button>
+        <Button variant="primary" busy={sending} onClick={() => void share()}>Share with {target.name}</Button>
       );
     }
   }
 
-  const title = `Share “${name}”`;
+  const title = !form || isFreshName(called) ? 'Share this workflow' : `Share “${called}”`;
   if (!phone) {
     return (
       <Dialog open={open} onOpenChange={(next) => !next && onClose()} title={title} actions={action}>

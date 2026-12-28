@@ -7,6 +7,7 @@ import {
   emptyForm,
   formFrom,
   gone,
+  goneText,
   nameProblem,
   outputRules,
   stepProblems,
@@ -92,9 +93,14 @@ describe('the data', () => {
   it('says which node or dataset left the list of nodes', () => {
     const left = [NODES[0]];
     expect(gone(form(), left)).toEqual([{ node: 'node-b', datasets: ['b-reads'] }]);
-    expect(stepProblems(form(), left, NOW)[1]).toBe('node-b is no longer in the list of nodes. Take them out of the study, or pick other data.');
-    const fewer = [{ node: 'node-a', datasets: [{ id: 'a-reads' }] }, NODES[1]];
-    expect(stepProblems(form(), fewer, NOW)[1]).toBe('node-a no longer publishes a-variants. Take it out of the study, or pick other data.');
+    expect(goneText(gone(form(), left), left)).toBe('node-b is no longer in the list of nodes.');
+    expect(stepProblems(form(), left, NOW)[1]).toBe('Take out the data that is gone, or pick other data.');
+    const fewer = [{ node: 'node-a', datasets: [{ id: 'a-reads' }] }];
+    expect(goneText(gone(form(), fewer), fewer)).toBe('node-b is no longer in the list of nodes. node-a no longer publishes a-variants.');
+  });
+
+  it('is what was picked while the list of nodes is not there', () => {
+    expect(draftBody(form({ data: { 'node-b': ['b-reads'], 'node-a': [] } }), null, undefined, NOW).nodes).toEqual([{ node: 'node-b', datasets: ['b-reads'] }]);
   });
 });
 

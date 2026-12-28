@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { base64url, canonical, digest, keysNonce, unsigned, verifyMember, versionDigest } from '../../core/signed';
 import { nodeKey, VERSION_CHECK } from '../../core/studyVersion';
+import { ApiError } from '../../services/http';
 import type { StoredKeys } from '../../services/keys/store';
 import type { StoredVersion, StudyVersion } from '../../services/studies';
 import { realList, summary, V, view } from './fixtures';
@@ -18,6 +19,7 @@ const state = vi.hoisted(() => ({
   acceptances: [] as string[],
   answer: null as null | ((version: unknown) => Promise<{ digest: string }>),
   acceptFails: false,
+  cancel: null as null | Error,
   list: null as unknown,
 }));
 
@@ -36,12 +38,15 @@ vi.mock('../../services/login/login', () => ({
   takeReturn: () => null,
   loginTrust: async () => ({ issuer: V.issuer, audience: V.client_id, keys: V.jwks.keys }),
 }));
-vi.mock('../../services/siteList', () => ({ readSiteList: async () => state.list }));
+vi.mock('../../services/siteList', async (original) => ({ ...(await original<typeof import('../../services/siteList')>()), readSiteList: async () => state.list }));
 vi.mock('../../services/studies', () => ({
   studies: {
     joinRequests: async () => state.requests,
     invitations: async () => state.invitations,
-    cancelInvitation: async (_id: string, invitation: string) => void state.canceled.push(invitation),
+    cancelInvitation: async (_id: string, invitation: string) => {
+      if (state.cancel) throw state.cancel;
+      state.canceled.push(invitation);
+    },
     addVersion: async (_id: string, version: unknown) => {
       state.versions.push(new TextDecoder().decode(canonical(version)));
       return state.answer ? state.answer(version) : { digest: await versionDigest(version as never) };
@@ -97,6 +102,7 @@ beforeEach(async () => {
   state.acceptances = [];
   state.answer = null;
   state.acceptFails = false;
+  state.cancel = null;
   state.list = realList();
   localStorage.clear();
   await keep(V.people.a);
@@ -132,8 +138,8 @@ describe('version 1, made by whoever created the study', () => {
     const ready = await signing.loadProposing(proposing());
     expect(ready.body?.members).toHaveLength(1);
     expect(ready.compare).toHaveLength(1);
-    // The request no longer checks, so it can only stay out.
-    expect(ready.compare[0].problem).toBe('The request is not signed with the key it carries.');
+    // The digest is not the one of what is shown, so it can only stay out.
+    expect(ready.compare[0].problem).toBe('The registry gave this request the digest of another one.');
   });
 
   it('orders the others by when they were confirmed here, and not by the order the registry gives', async () => {
@@ -188,15 +194,46 @@ describe('version 1, made by whoever created the study', () => {
   it('waits for the people still to confirm or refuse', async () => {
     state.requests = [{ ...request, accepted: false }];
     const ready = await signing.loadProposing(proposing());
-    expect(ready.problems).toContain('Confirm or refuse b@example.org first.');
+    expect(ready.problems).toContain('Confirm or refuse Researcher B first.');
   });
 
   it('cannot be signed without the end kept in this browser, or with an end that has passed', async () => {
     state.requests = [];
     localStorage.clear();
-    expect((await signing.loadProposing(proposing())).problems).toContain(signing.SIGN_WORDS.noPlan);
+    const without = await signing.loadProposing(proposing());
+    expect(without.problems).toContain(signing.SIGN_WORDS.noPlan);
+    expect(without.choose).toBe(signing.SIGN_WORDS.noPlan);
     keptPlan.write(V.study_id, { ...PLAN, ends_at: '2026-01-01T23:59:59Z' });
-    expect((await signing.loadProposing(proposing())).problems[0]).toMatch(/^The end you chose, 1 January 2026, has passed/);
+    const passed = await signing.loadProposing(proposing());
+    expect(passed.choose).toBe('The end you chose, 1 January 2026, has passed. Choose a later one.');
+    expect(passed.words).toBeNull();
+  });
+
+  it('is not signed with a list of nodes past its date, because it names each node by the key in the list', async () => {
+    state.requests = [];
+    state.list = { ...realList(), expired: true };
+    const ready = await signing.loadProposing(proposing());
+    expect(ready.problems[0]).toMatch(/^The list of nodes ended on/);
+    await expect(signing.signVersion(proposing(), ready)).rejects.toThrow('The list of nodes ended on');
+  });
+
+  it('says who accepted in the meantime, when their invitation cannot be canceled', async () => {
+    state.requests = [];
+    state.invitations = [{ invitation_id: 'inv-d', email: 'd@lab.example', role: 'runs_jobs', state: 'sent', sent_at: null, expires_at: '2027-01-04T10:00:00Z', used_at: null, join_request: null }];
+    const ready = await signing.loadProposing(proposing());
+    state.cancel = new ApiError('The invitation was used already; refuse the join request instead.', 409);
+    await expect(signing.signVersion(proposing(), ready)).rejects.toThrow('d@lab.example accepted in the meantime. Confirm or refuse them in People, and then sign.');
+    expect(state.versions).toEqual([]);
+  });
+
+  it('signs again after a refusal, because the registry would refuse the same bytes again', async () => {
+    state.requests = [];
+    const ready = await signing.loadProposing(proposing());
+    state.answer = async () => {
+      throw new ApiError('Not taken.', 422);
+    };
+    await expect(signing.signVersion(proposing(), ready)).rejects.toThrow('Not taken.');
+    expect(keptSigned.read(V.study_id)).toEqual({});
   });
 
   it('sends the same bytes when it signs again after a failure', async () => {
@@ -298,4 +335,19 @@ describe('a member signs version 1', () => {
     expect((await signing.loadJoining(member(), stored())).check.otherBrowser).toBe(true);
   });
 
+  it('is not signed when it says that someone else created the study', async () => {
+    const { signature: _signature, ...body } = V.version;
+    const other = { ...body, proposer: 'm-02' };
+    const key = await crypto.subtle.importKey('jwk', { ...V.people.a.signing_key, d: V.people.a.signing_private_d }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+    const signature = { alg: 'ES256', sig: base64url(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, canonical(other)))) };
+    const signed = { ...other, signature } as unknown as StudyVersion;
+    expect((await signing.loadJoining(member(), { ...stored(), digest: await versionDigest(signed), study_version: signed })).check.problem).toBe(VERSION_CHECK.author);
+  });
+
+  it('is not signed with a list of nodes past its date', async () => {
+    state.list = { ...realList(), expired: true };
+    const joining = await signing.loadJoining(member(), stored());
+    expect(joining.words).toBeNull();
+    expect(joining.wordsProblem).toMatch(/^The list of nodes ended on/);
+  });
 });

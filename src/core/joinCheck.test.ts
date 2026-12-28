@@ -106,6 +106,7 @@ describe('checking a join request', () => {
     const [head, body] = signed.binding_token.split('.');
     expect(await tokenSigned(`${head}.${body}.`, trust.keys)).toBe(false);
     expect(await tokenSigned(`${encode({ alg: 'none' })}.${body}.`, trust.keys)).toBe(false);
+    expect(await tokenSigned(`${head}.${body}.not base64`, trust.keys)).toBe(false);
     expect(await bindingProblem({ ...signed, binding_token: 'not a token' }, trust)).toBe(CHECK.tokenSignature);
   });
 });

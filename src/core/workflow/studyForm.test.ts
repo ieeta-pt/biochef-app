@@ -188,6 +188,13 @@ describe('the drawing that goes with it', () => {
     expect(text).toContain('Allele frequency');
   });
 
+  it('has none of the values that are off, which the nodes would not see either', () => {
+    const off = withStep(withFiles(), VIEW_ID, (node) => ({ ...node, data: { ...node.data, paramValues: { ...node.data.paramValues, samples: { enabled: false, value: 'person_07' } } } })) as WorkflowFile;
+    const drawing = drawingOf(off, rules);
+    expect(JSON.stringify(drawing)).not.toContain('person_07');
+    expect(JSON.stringify(formOf(off, rules))).toBe(JSON.stringify(formOf(withFiles(), rules)));
+  });
+
   it('keeps only the blocks and the name of the workflow shared', () => {
     const canvas = withFiles();
     const other = { id: 'grep-1', type: 'workflowNode', position: { x: 900, y: 0 }, data: { label: 'Grep', paramValues: {} } } as ToolNode;

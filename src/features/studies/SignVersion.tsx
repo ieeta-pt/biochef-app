@@ -1,25 +1,34 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { datesProblem, formFrom, stepProblems, studyPlan } from '../../core/studyDraft';
+import type { StudyForm } from '../../core/studyDraft';
 import { names } from '../../core/studyNews';
 import type { Words } from '../../core/studyWords';
 import type { StoredVersion } from '../../services/studies';
+import { keptPlan } from '../../services/studies/kept';
 import { Button } from '../../ui/Button';
+import { Field } from '../../ui/Field';
 import { focusRing } from '../../ui/focus';
+import { Input } from '../../ui/Input';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
+import { wrongOf } from './again';
+import type { Wrong } from './again';
 import { codeBox } from './Invitations';
+import { Leaves } from './NewStudySteps';
+import { WrongLine } from './parts';
 import { AcceptanceMissing, acceptVersion, confirmHere, loadJoining, loadProposing, SIGN_WORDS, signVersion } from './signing';
 import type { Joining, Proposing } from './signing';
-import { accepted, personName, problemText, studyName } from './study';
+import { memberName, studyName, unsigned } from './study';
 import type { Study } from './study';
+import { useRead } from './useRead';
 
 const card = 'box-border flex flex-col gap-3 rounded-[14px] border border-solid border-tint-on bg-tint px-[22px] py-5 narrow:px-4';
 const section = 'box-border flex flex-col gap-4 rounded-[14px] border border-solid border-line-soft bg-white px-[22px] py-5 narrow:px-4';
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 // The bottom of the page on a phone, where the button that does the next step stays in view.
-const foot = 'flex flex-wrap items-center gap-3 narrow:sticky narrow:bottom-0 narrow:z-10 narrow:-mx-4 narrow:border-0 narrow:border-t narrow:border-solid narrow:border-line-soft narrow:bg-white narrow:px-4 narrow:py-3 narrow:[&>button]:min-h-12 narrow:[&>button]:flex-1';
+const foot = 'flex flex-wrap items-center gap-3 narrow:sticky narrow:bottom-0 narrow:z-10 narrow:-mx-4 narrow:border-0 narrow:border-t narrow:border-solid narrow:border-line-soft narrow:px-4 narrow:py-3 narrow:[&>button]:min-h-12 narrow:[&>button]:flex-1';
 
 export function WordsList({ words }: { words: Words }) {
   return (
@@ -51,22 +60,12 @@ function ReadBox({ read, setRead, hint }: { read: boolean; setRead: (on: boolean
   );
 }
 
-// The box unticks by itself whenever what is signed changes under it.
-function useRead(signed: string): [boolean, (on: boolean) => void] {
-  const [read, setRead] = useState(false);
-  const last = useRef(signed);
-  useEffect(() => {
-    if (last.current !== signed) setRead(false);
-    last.current = signed;
-  }, [signed]);
-  return [read, setRead];
-}
-
 const wordsText = (words: Words | null) => (words ? [words.title, ...words.points.map((p) => p.text)].join('\n') : '');
 
-function useLoad<T>(load: () => Promise<T>): { data: T | null; failed: string; reload: () => void } {
+// What was read stays while it is read again, also when that fails: the person may be in the middle of it.
+function useLoad<T>(load: () => Promise<T>): { data: T | null; wrong: Wrong | null; reload: () => void } {
   const [data, setData] = useState<T | null>(null);
-  const [failed, setFailed] = useState('');
+  const [wrong, setWrong] = useState<Wrong | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
@@ -74,36 +73,29 @@ function useLoad<T>(load: () => Promise<T>): { data: T | null; failed: string; r
       (next) => {
         if (!current) return;
         setData(next);
-        setFailed('');
+        setWrong(null);
       },
-      (error: unknown) => current && setFailed(problemText(error)),
+      (error: unknown) => current && setWrong(wrongOf(error)),
     );
     return () => {
       current = false;
     };
   }, [load, attempt]);
-  return { data, failed, reload: () => setAttempt((n) => n + 1) };
+  return { data, wrong, reload: () => setAttempt((n) => n + 1) };
 }
 
-function Failed({ what, failed, retry }: { what: string; failed: string; retry: () => void }) {
+function Failed({ what, wrong, retry }: { what: string; wrong: Wrong; retry: () => void }) {
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-3 text-sm font-semibold text-bad">
-      <span className="break-words">{what} {failed}</span>
-      <Button onClick={retry}>Try again</Button>
+    <div className="flex flex-wrap items-center gap-3">
+      <WrongLine wrong={{ ...wrong, text: `${what} ${wrong.text}` }} />
+      {!wrong.login && <Button onClick={retry}>Try again</Button>}
     </div>
   );
 }
 
 function Compare({ person, id, done }: { person: Proposing['compare'][number]; id: string; done: () => void }) {
-  const [problem, setProblem] = useState('');
-  const confirm = async () => {
-    try {
-      await confirmHere(id, person);
-      done();
-    } catch (error) {
-      setProblem(message(error));
-    }
-  };
+  const [wrong, setWrong] = useState<Wrong | null>(null);
+  const confirm = () => confirmHere(id, person).then(done, (error: unknown) => setWrong(wrongOf(error)));
   return (
     <div role="group" aria-label={`${person.name}, to compare`} className="flex flex-col gap-2.5 rounded-[10px] border border-solid border-warn-dot bg-warn-bg px-3.5 py-3 text-sm leading-5 text-warn">
       <p className="m-0 font-semibold break-words">{SIGN_WORDS.notConfirmedHere(person.name)}</p>
@@ -116,7 +108,38 @@ function Compare({ person, id, done }: { person: Proposing['compare'][number]; i
           <div><Button variant="primary" onClick={() => void confirm()}>It is the same, confirm</Button></div>
         </>
       )}
-      {problem && <p role="alert" className="m-0 font-semibold text-bad">{problem}</p>}
+      <WrongLine wrong={wrong} />
+    </div>
+  );
+}
+
+// The end and what may leave stay in the browser where the study was created. In another one, or when
+// the end has passed, they are chosen here.
+function ChooseAgain({ study, text, done }: { study: Study; text: string; done: () => void }) {
+  const id = study.summary.study_id;
+  const [form, setForm] = useState<StudyForm>(() => {
+    const { proposer: _proposer, signature: _signature, ...draft } = study.draft;
+    return { ...formFrom({ ...draft, name: draft.name ?? undefined, starts_at: undefined }, keptPlan.read(id)), ends: '' };
+  });
+  const [tried, setTried] = useState(false);
+  const ends = datesProblem(form, new Date());
+  const leaves = stepProblems(form, null, new Date())[2];
+  const use = () => {
+    setTried(true);
+    if (ends || leaves) return;
+    keptPlan.write(id, studyPlan(form));
+    done();
+  };
+  return (
+    <div role="group" aria-label="The end and what may leave" className="flex flex-col gap-4 rounded-[10px] border border-solid border-warn-dot bg-white px-3.5 py-3">
+      <p className="m-0 text-sm leading-5 font-semibold break-words text-warn">{text}</p>
+      <div className="max-w-[260px]">
+        <Field label="Ends" error={tried && ends ? ends : undefined}>
+          <Input type="date" value={form.ends} onChange={(e) => setForm({ ...form, ends: e.target.value })} />
+        </Field>
+      </div>
+      <Leaves form={form} change={(part) => setForm({ ...form, ...part })} problem={tried ? leaves : null} />
+      <div><Button variant="primary" onClick={use}>Use these</Button></div>
     </div>
   );
 }
@@ -125,31 +148,30 @@ function Compare({ person, id, done }: { person: Proposing['compare'][number]; i
 export function ProposerSign({ study, onSigned }: { study: Study; onSigned: () => void }) {
   const narrow = useNarrow();
   const load = useCallback(() => loadProposing(study), [study]);
-  const { data, failed, reload } = useLoad(load);
+  const { data, wrong: failed, reload } = useLoad(load);
   const [read, setRead] = useRead(data?.body ? JSON.stringify(data.body) + wordsText(data.words) : '');
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
+  const [wrong, setWrong] = useState<Wrong | null>(null);
   const id = study.summary.study_id;
 
   const sign = async () => {
     if (!data) return;
     setBusy(true);
-    setProblem('');
+    setWrong(null);
     try {
       await signVersion(study, data);
       toast({ title: 'You signed version 1', body: data.others.length ? `${names(data.others)} sign${data.others.length === 1 ? 's' : ''} it next, and then each node decides.` : 'Each node decides next.' });
       onSigned();
     } catch (error) {
-      if (error instanceof AcceptanceMissing) onSigned();
-      setProblem(message(error));
+      setWrong({ ...wrongOf(error), login: wrongOf(error instanceof AcceptanceMissing ? error.cause : error).login });
+      onSigned();
     } finally {
       setBusy(false);
     }
   };
 
   let body: ReactNode;
-  if (failed) body = <Failed what="What you sign did not load." failed={failed} retry={reload} />;
-  else if (!data) body = <Spinner label="Making version 1" />;
+  if (!data) body = failed ? <Failed what="What you sign did not load." wrong={failed} retry={reload} /> : <Spinner label="Making version 1" />;
   else {
     const steps: [string, string][] = [
       ['1', SIGN_WORDS.both],
@@ -171,8 +193,9 @@ export function ProposerSign({ study, onSigned }: { study: Study; onSigned: () =
           </ol>
         </div>
         {data.compare.map((person) => <Compare key={person.request.digest} person={person} id={id} done={reload} />)}
+        {data.choose && <ChooseAgain study={study} text={data.choose} done={reload} />}
         {data.problems
-          .filter((text) => !data.compare.some((p) => text === SIGN_WORDS.notConfirmedHere(p.name)))
+          .filter((text) => text !== data.choose && !data.compare.some((p) => text === SIGN_WORDS.notConfirmedHere(p.name)))
           .map((text) => <p key={text} role="alert" className="m-0 text-sm font-semibold break-words text-bad">{text}</p>)}
         <p className="m-0 rounded-lg bg-warn-bg px-3 py-2.5 text-sm leading-5 break-words text-warn">
           {data.unanswered.length ? `${SIGN_WORDS.unanswered(data.unanswered.map((u) => u.email))} When you sign, ${data.unanswered.length === 1 ? 'their invitation is' : 'their invitations are'} canceled. ` : ''}
@@ -184,12 +207,17 @@ export function ProposerSign({ study, onSigned }: { study: Study; onSigned: () =
             <WordsList words={data.words} />
           </div>
         )}
-        <ReadBox read={read} setRead={setRead} hint={narrow ? 'The points above, the same text everyone else reads.' : 'The points above, the same text everyone in it and each node reads.'} />
-        <div className={foot}>
-          <Button variant="primary" busy={busy} disabled={!canSign || !read} onClick={() => void sign()}>Sign version 1 and send it</Button>
-          {!narrow && <span className="text-sm text-muted">{SIGN_WORDS.both}</span>}
-        </div>
-        {problem && <p role="alert" className="m-0 text-sm font-semibold break-words text-bad">{problem}</p>}
+        {data.words && (
+          <>
+            <ReadBox read={read} setRead={setRead} hint="The points above, the same text everyone in it and each node reads." />
+            <div className={`${foot} narrow:bg-white`}>
+              <Button variant="primary" busy={busy} disabled={!canSign || !read} onClick={() => void sign()}>Sign version 1 and send it</Button>
+              {!narrow && <span className="text-sm text-muted">{SIGN_WORDS.both}</span>}
+            </div>
+          </>
+        )}
+        {/* What stops it now, said above, comes before why the last try did not work. */}
+        {data.problems.length === 0 && <WrongLine wrong={wrong} />}
       </>
     );
   }
@@ -226,28 +254,33 @@ function CheckFailed({ joining }: { joining: Joining }) {
 export function MemberSign({ study, version, onSigned }: { study: Study; version: StoredVersion; onSigned: () => void }) {
   const narrow = useNarrow();
   const load = useCallback(() => loadJoining(study, version), [study, version]);
-  const { data, failed, reload } = useLoad(load);
+  const { data, wrong: failed, reload } = useLoad(load);
   const [read, setRead] = useRead(version.digest + wordsText(data?.words ?? null));
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
+  const [wrong, setWrong] = useState<Wrong | null>(null);
   const proposer = study.summary.role === 'proposer';
   const name = studyName(study.summary);
   const nodes = version.study_version.nodes.map((n) => n.node);
   const by = study.summary.proposer_name ?? 'Whoever created the study';
 
-  if (failed) return <section aria-label={`Sign version ${version.version} of ${name}`} className={card}><Failed what="The version did not load." failed={failed} retry={reload} /></section>;
-  if (!data) return <section aria-label={`Sign version ${version.version} of ${name}`} className={card}><Spinner label="Checking the version" /></section>;
+  if (!data) {
+    return (
+      <section aria-label={`Sign version ${version.version} of ${name}`} className={card}>
+        {failed ? <Failed what="The version did not load." wrong={failed} retry={reload} /> : <Spinner label="Checking the version" />}
+      </section>
+    );
+  }
   if (data.signed) return null;
 
   const sign = async () => {
     setBusy(true);
-    setProblem('');
+    setWrong(null);
     try {
       await acceptVersion(study, version, data.check.member!);
       toast({ title: proposer ? 'Your acceptance is in' : `You signed version ${version.version}`, body: `${names(nodes)} ${nodes.length === 1 ? 'decides' : 'each decide'} once everyone has signed.` });
       onSigned();
     } catch (error) {
-      setProblem(problemText(error));
+      setWrong(wrongOf(error));
     } finally {
       setBusy(false);
     }
@@ -285,21 +318,21 @@ export function MemberSign({ study, version, onSigned }: { study: Study; version
           </div>
         </>
       )}
-      {problem && <p role="alert" className="m-0 text-sm font-semibold break-words text-bad">{problem}</p>}
+      <WrongLine wrong={wrong} />
     </section>
   );
 }
 
 // After version 1: who has signed it, and who is still missing.
-export function WhoSigned({ version }: { version: StoredVersion }) {
+export function WhoSigned({ version, waiting }: { version: StoredVersion; waiting: boolean }) {
   const members = version.study_version.members;
-  const missing = members.filter((m) => !accepted(version, m.member));
+  const missing = unsigned(version);
   const done = members.length - missing.length;
-  const label = (m: (typeof members)[number]) => ('binding_token' in m ? personName(m) : m.member);
   return (
     <p className="m-0 text-[15px] leading-[22px] break-words">
       <b className="font-semibold">{done} of {members.length} signed</b>
-      {missing.length ? <span className="text-soft">. Waiting for {names(missing.map(label))}.</span> : <span className="text-soft">. Each node decides now.</span>}
+      {missing.length > 0 && <span className="text-soft">. Waiting for {names(missing.map(memberName))}.</span>}
+      {missing.length === 0 && waiting && <span className="text-soft">. {version.study_version.nodes.length === 1 ? 'The node decides now.' : 'Each node decides now.'}</span>}
     </p>
   );
 }

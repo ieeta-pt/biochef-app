@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, toFile, type WorkflowFile } from '../../core/workflow/file';
-import { fileNameOf, titleOf } from '../../core/workflow/names';
+import { fileNameOf, rename, titleOf } from '../../core/workflow/names';
 import { boundsOf } from '../../core/workflow/graph';
 import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
@@ -23,9 +23,10 @@ import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
 import { ExportDialog } from './ExportDialog';
-import { sharedCanvas } from './share';
+import { SHARE, sharedCanvas } from './share';
 import { ShareDialog } from './ShareDialog';
 import { takeForBuilder, waitsForBuilder } from '../../services/forBuilder';
+import { takeReturn } from '../../services/login/login';
 import { Start, type StartView } from './Start';
 import { Templates } from './Templates';
 import { focusRing } from '../../ui/focus';
@@ -424,10 +425,22 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
     handed.current = true;
     const item = takeForBuilder();
     if (!item) return;
-    void sharedCanvas(item, workflowRules).then(async (shared) => {
-      if ('error' in shared) return void toast({ title: shared.error, kind: 'error' });
-      if ((await bring(shared.canvas, item.name)) && shared.notice) toast({ title: shared.notice });
-    });
+    sharedCanvas(item, workflowRules)
+      .then(async (shared) => {
+        if ('error' in shared) return void toast({ title: shared.error, kind: 'error' });
+        if ((await bring(shared.canvas, item.name)) && shared.notice) toast({ title: shared.notice });
+      })
+      .catch((error: unknown) => {
+        console.error(error);
+        toast({ title: 'The workflow did not open. Open it again from the study.', kind: 'error' });
+      });
+  });
+  // Back from LS Login, where sharing sent the person, it goes on from where it was.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!opened || resumed.current) return;
+    resumed.current = true;
+    if (takeReturn(SHARE)) openShare();
   });
   const canvasTypes = [...new Set(nodes.flatMap((node) => {
     const canvasNode = node as unknown as CanvasNode;
@@ -547,6 +560,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
           closeShare();
           askOrExport();
         }}
+        onNamed={(members, name) => workflow.setNames(rename(asCanvas(nodes, edges), members, names, name))}
       />
 
       <div className="relative flex min-h-0 flex-1">

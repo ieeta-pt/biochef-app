@@ -1,19 +1,19 @@
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, useReactFlow } from '@xyflow/react';
 import type { EdgeProps } from '@xyflow/react';
-import { connectionFits, typeOnEdge } from '../../core/workflow/connections';
+import { lineOf } from '../../core/workflow/connections';
 import type { CanvasNode } from '../../core/workflow/types';
 import { workflowRules } from '../../services/workflowRules';
 import { typeColours } from '../../ui/typeColours';
 
 // A dashed line in the colour of the type it carries, with the type on it. A connection that no
-// longer fits is a red line that says so. Once clicked it is thicker, and Backspace takes it away.
+// longer fits is a red line that says so, and one from a block without its data yet has nothing to
+// compare. Once clicked it is thicker, and Backspace takes it away.
 export function WorkflowEdge({ id, selected, source, sourceHandleId, target, targetHandleId, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition }: EdgeProps) {
   const { getNode } = useReactFlow();
   const from = getNode(source) as unknown as CanvasNode | undefined;
   const to = getNode(target) as unknown as CanvasNode | undefined;
   const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
-  const fits = connectionFits(from, sourceHandleId, to, targetHandleId, workflowRules);
-  const type = fits && from && to ? typeOnEdge(from, sourceHandleId, to, targetHandleId, workflowRules) : undefined;
+  const { fits, type } = lineOf(from, sourceHandleId, to, targetHandleId, workflowRules);
   const colour = fits ? `var(--color-${typeColours(type ?? '').line})` : 'var(--color-bad)';
   const running = Boolean((from as { data?: { isRunning?: boolean } } | undefined)?.data?.isRunning);
   const label = fits ? type : 'Does not fit';

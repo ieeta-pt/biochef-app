@@ -115,7 +115,7 @@ export async function loginTrust(): Promise<{ issuer: string; audience: string; 
     const response = await fetch(as.jwks_uri, { signal: patience.signal(), headers: { accept: 'application/json' } });
     const body = (await response.json()) as { keys?: unknown };
     if (!response.ok || !Array.isArray(body.keys)) throw new LoginError(PHRASES.notAnswering);
-    return { issuer: settings().studies!.loginIssuer, audience: client.client_id, keys: body.keys as JsonWebKey[] };
+    return { issuer: as.issuer, audience: client.client_id, keys: body.keys as JsonWebKey[] };
   } catch (cause) {
     if (!(cause instanceof LoginError)) console.warn(cause);
     throw new LoginError(PHRASES.notAnswering);

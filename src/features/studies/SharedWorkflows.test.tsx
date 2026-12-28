@@ -3,17 +3,25 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { takeForBuilder } from '../../services/forBuilder';
+import { NeedsLogin } from '../../services/http';
 import type { StoredWorkflow } from '../../services/studies';
 import { summary, V, version, view } from './fixtures';
 import { NOT_SENT, SharedWorkflows, TAKEN_BACK } from './SharedWorkflows';
 import type { Study } from './study';
 
-const svc = vi.hoisted(() => ({ withdrawn: [] as string[] }));
+const svc = vi.hoisted(() => ({ withdrawn: [] as string[], fails: null as Error | null }));
 vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
   session: () => ({ person: { issuer: 'https://login.test/', sub: 'b@example.org' } }),
 }));
-vi.mock('../../services/studies', () => ({ studies: { withdrawWorkflow: async (_id: string, digest: string) => void svc.withdrawn.push(digest) } }));
+vi.mock('../../services/studies', () => ({
+  studies: {
+    withdrawWorkflow: async (_id: string, digest: string) => {
+      if (svc.fails) throw svc.fails;
+      svc.withdrawn.push(digest);
+    },
+  },
+}));
 
 const shared = (digest: string, change: Partial<StoredWorkflow> = {}): StoredWorkflow => ({
   digest,
@@ -46,6 +54,7 @@ const row = (text: RegExp) => screen.getByText(text).closest('li') as HTMLElemen
 
 beforeEach(() => {
   svc.withdrawn = [];
+  svc.fails = null;
   sessionStorage.clear();
 });
 afterEach(cleanup);
@@ -90,6 +99,17 @@ describe('the workflows of a study', () => {
     await act(async () => fireEvent.click(within(again).getByRole('button', { name: 'Take it back' })));
     expect(svc.withdrawn).toEqual(['sha256:b']);
     expect(reload).toHaveBeenCalled();
+  });
+
+  it('says why it could not take it back, with the sign in when the session ended', async () => {
+    svc.fails = new NeedsLogin();
+    const reload = show([shared('sha256:b', { added_by: 'm-02' })]);
+    fireEvent.click(screen.getByRole('button', { name: 'Take it back' }));
+    const dialog = await screen.findByRole('dialog');
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Take it back' })));
+    expect(within(dialog).getByRole('alert').textContent).toBe('Your session ended. Sign in again to go on.');
+    expect(within(dialog).getByRole('button', { name: 'Sign in again' })).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('opens one in the builder with its drawing and the workflow the nodes see', () => {

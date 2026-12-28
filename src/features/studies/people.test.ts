@@ -85,10 +85,10 @@ describe('inviting', () => {
 });
 
 describe('the requests to confirm', () => {
-  const stored = (join_request: unknown, change: object = {}) => ({ digest: V.join_request_digest, role: 'runs_jobs', accepted: false, left_at: null, join_request, ...change });
+  const stored = async (join_request: unknown, change: object = {}) => ({ digest: await digest(join_request), role: 'runs_jobs', accepted: false, left_at: null, join_request, ...change });
 
   it('puts the invited email, the name, the sub and the key code beside a request that checks', async () => {
-    state.requests = [stored(V.join_request)];
+    state.requests = [await stored(V.join_request)];
     state.invitations = [{ invitation_id: 'i0', email: 'someone.else@example.org', role: 'runs_jobs', state: 'sent', sent_at: null, expires_at: '2027-01-04T10:00:00Z', used_at: null, join_request: null }, { invitation_id: 'i1', email: 'researcher.b@example.org', role: 'runs_jobs', state: 'used', sent_at: null, expires_at: '2027-01-04T10:00:00Z', used_at: '2026-12-28T10:43:00Z', join_request: V.join_request_digest }];
     const people = await P.loadPeople(V.study_id);
     expect(people.asking).toHaveLength(1);
@@ -99,18 +99,32 @@ describe('the requests to confirm', () => {
   });
 
   it('says what failed in a request that does not check', async () => {
-    state.requests = [stored({ ...V.join_request, role: 'receives_results' })];
+    state.requests = [await stored({ ...V.join_request, role: 'receives_results' })];
     expect((await P.loadPeople(V.study_id)).asking[0].problem).toBe(CHECK.signature);
   });
 
+  it('says when the registry shows one request with the digest of another, because confirming sends the digest', async () => {
+    state.requests = [await stored(V.join_request, { digest: 'sha256:' + '5'.repeat(64) })];
+    expect((await P.loadPeople(V.study_id)).asking[0].problem).toBe(CHECK.digest);
+  });
+
   it('only lets refuse when LS Login cannot be asked for its keys', async () => {
-    state.requests = [stored(V.join_request)];
+    state.requests = [await stored(V.join_request, {})];
     state.trust = new Error('LS Login is not answering.');
-    expect((await P.loadPeople(V.study_id)).asking[0].problem).toBe(inviting.INVITE_WORDS.cannotCheck);
+    expect((await P.loadPeople('sha256:not-checked-before')).asking[0].problem).toBe(inviting.INVITE_WORDS.cannotCheck);
+  });
+
+  it('asks LS Login once for a request that passed, and again for the same request in another study', async () => {
+    state.requests = [await stored(V.join_request)];
+    await P.loadPeople(V.study_id);
+    state.trust = new Error('LS Login is not answering.');
+    expect((await P.loadPeople(V.study_id)).asking[0].problem).toBeNull();
+    state.trust = TRUST;
+    expect((await P.loadPeople('sha256:' + '4'.repeat(64))).asking[0].problem).toBe(CHECK.study);
   });
 
   it('keeps who is confirmed apart, and leaves out who left', async () => {
-    state.requests = [stored(V.join_request, { accepted: true }), stored(V.join_request, { digest: 'sha256:x', left_at: '2026-12-28T11:00:00Z' })];
+    state.requests = [await stored(V.join_request, { accepted: true }), await stored(V.join_request, { digest: 'sha256:x', left_at: '2026-12-28T11:00:00Z' })];
     const people = await P.loadPeople(V.study_id);
     expect(people.confirmed).toHaveLength(1);
     expect(people.asking).toHaveLength(0);
