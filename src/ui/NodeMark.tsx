@@ -6,6 +6,10 @@ const COLOURS = [
   'border-bed-line bg-bed-bg text-bed',
 ];
 
+// The same colour as a solid swatch, for a column or a bar of the node.
+const SWATCHES = ['bg-vcf-line', 'bg-seq-line', 'bg-bed-line'];
+export const swatchOf = (index: number) => SWATCHES[((index % SWATCHES.length) + SWATCHES.length) % SWATCHES.length];
+
 const SIZES = {
   small: 'size-[22px] text-xs',
   medium: 'size-9 text-base',

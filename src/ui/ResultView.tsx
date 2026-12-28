@@ -21,6 +21,8 @@ interface ResultViewProps {
   type: string;
   // Whether the type or the name of the file says the commas make columns.
   csv?: boolean;
+  // A table and its bars one at a time, as on a phone.
+  choose?: boolean;
   onSave: () => void;
 }
 
@@ -28,7 +30,7 @@ const moreNote = 'm-0 text-[13px] leading-[18px] text-muted';
 
 // What a step gave, in the shape its type and its lines have: a table, a tree of JSON, an image,
 // text, or the size of the bytes. All of it is put on the page as text.
-export function ResultView({ name, kind, text, bytes, type, csv = false, onSave }: ResultViewProps) {
+export function ResultView({ name, kind, text, bytes, type, csv = false, choose = false, onSave }: ResultViewProps) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {text === null || kind === 'binary' ? (
@@ -40,18 +42,24 @@ export function ResultView({ name, kind, text, bytes, type, csv = false, onSave 
       ) : kind === 'json' ? (
         <JsonView name={name} text={text} />
       ) : kind === 'table' ? (
-        <MaybeTable name={name} text={text} csv={csv} />
+        <MaybeTable name={name} text={text} csv={csv} choose={choose} />
       ) : (
         <TextView name={name} text={text} />
       )}
-      <Button onClick={onSave}>Save as a file</Button>
+      {choose ? (
+        <div className="fixed inset-x-0 bottom-0 z-50 border-0 border-t border-solid border-line-soft bg-white p-3 [&>button]:min-h-12 [&>button]:w-full">
+          <Button onClick={onSave}>Save as a file</Button>
+        </div>
+      ) : (
+        <Button onClick={onSave}>Save as a file</Button>
+      )}
     </div>
   );
 }
 
-function MaybeTable({ name, text, csv }: { name: string; text: string; csv: boolean }) {
+function MaybeTable({ name, text, csv, choose }: { name: string; text: string; csv: boolean; choose: boolean }) {
   const tables = useMemo(() => readTables(text, { csv }), [text, csv]);
-  return tables ? <ResultTables name={`What ${name} gave`} tables={tables} /> : <TextView name={name} text={text} />;
+  return tables ? <ResultTables name={`What ${name} gave`} tables={tables} choose={choose} /> : <TextView name={name} text={text} />;
 }
 
 export function TextView({ name, text }: { name: string; text: string }) {
