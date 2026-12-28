@@ -1,6 +1,8 @@
 import { byName, versionCells, workflowCells } from '../../core/approvals';
 import type { Cell, VersionCell } from '../../core/approvals';
 import { inTurns } from '../../core/inTurns';
+import { checkRefusal, latestTasks, refusalReason, STILL } from '../../core/runs';
+import type { Job, Latest, RefusalCheck } from '../../core/runs';
 import { keysNonce, tokenClaims } from '../../core/signed';
 import { studyNews } from '../../core/studyNews';
 import type { News, StudyFacts } from '../../core/studyNews';
@@ -8,7 +10,9 @@ import { ApiError, NeedsLogin, NotFound } from '../../services/http';
 import { currentKeys } from '../../services/keys';
 import { PHRASES, session } from '../../services/login/login';
 import { readSiteList, SiteListError } from '../../services/siteList';
+import { openedRuns } from './opened';
 import type { ReadList } from '../../services/siteList';
+import { readRuns } from '../../services/runs';
 import { studies } from '../../services/studies';
 import type { MyInvitation, StoredVersion, StoredWorkflow, StudyDraft, StudySummary, StudyView } from '../../services/studies';
 
@@ -27,7 +31,55 @@ export type Study = {
   facts: StudyFacts;
   mine?: Mine;
   approvals?: Approvals[];
+  // The person's own runs. Null when the coordinator did not answer: what the registry says still shows.
+  runs?: Runs | null;
 };
+export type Runs = { jobs: Job[]; latest: Map<string, Map<string, Latest>>; checks: Map<string, RefusalCheck> };
+export const checkKey = (jobId: string, node: string) => `${jobId}/${node}`;
+type Listed = { nodes: ReadList['list']['nodes']; expired: boolean };
+
+// The last task of each workflow in each node, and whether each refusal among them is signed by its node.
+export async function runsFrom(jobs: Job[], digests: string[], listed: Listed, known = new Map<string, RefusalCheck>()): Promise<Runs> {
+  const latest = latestTasks(jobs, digests);
+  const checks = new Map(known);
+  for (const byNode of latest.values())
+    for (const { job, task } of byNode.values())
+      if (task.state === 'refused' && !checks.has(checkKey(job.job_id, task.node))) checks.set(checkKey(job.job_id, task.node), await checkRefusal(job, task, listed));
+  return { jobs, latest, checks };
+}
+
+// What the runs add to the phrase of the study.
+export function runFacts(runs: Runs, sub: string | undefined): StudyFacts['runs'] {
+  const failed = new Set<string>();
+  const running = new Set<string>();
+  let unopened = false;
+  const opened = openedRuns(sub);
+  for (const byNode of runs.latest.values())
+    for (const { job, task } of byNode.values()) {
+      if (task.state === 'failed' || task.state === 'refused') failed.add(task.node);
+      if (STILL.has(task.state)) running.add(task.node);
+      if (task.state === 'partial_delivered' && !opened.has(job.job_id)) unopened = true;
+    }
+  return { failed: [...failed], running: [...running], unopened };
+}
+
+// The data the nodes refused for, from the last run in each node. A newer run that went through there
+// leaves the old refusal out.
+export function accessRefusals(runs: Runs | null | undefined, version: StoredVersion) {
+  const out: { node: string; datasets: string[]; reason: 'visa_missing' | 'access_revoked' }[] = [];
+  const newest = new Map<string, { at: number; reason: string | null }>();
+  for (const byNode of runs?.latest.values() ?? [])
+    for (const { job, task } of byNode.values()) {
+      const at = Date.parse(job.submitted_at);
+      if ((newest.get(task.node)?.at ?? -Infinity) > at) continue;
+      const signed = task.state === 'refused' && runs!.checks.get(checkKey(job.job_id, task.node)) === 'signed';
+      newest.set(task.node, { at, reason: signed ? refusalReason(task) : null });
+    }
+  for (const [node, { reason }] of newest)
+    if (reason === 'visa_missing' || reason === 'access_revoked') out.push({ node, reason, datasets: version.study_version.nodes.find((n) => n.node === node)?.datasets ?? [] });
+  return out;
+}
+
 // One that could not be read. It has its row all the same, and the others are not lost with it.
 export type Unread = { summary: StudySummary; unread: true };
 
@@ -89,8 +141,19 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
   const approvals = version
     ? await Promise.all((whole ? workflows : newest()).map(async (stored) => ({ stored, ...(await workflowCells(stored, version, listed)) })))
     : [];
+  const runs = version
+    ? await readRuns(summary.study_id).then(
+        (jobs) => runsFrom(jobs, workflows.map((w) => w.digest), listed),
+        (error: unknown) => {
+          if (error instanceof NeedsLogin) throw error;
+          console.warn('The runs were not read', error);
+          return null;
+        },
+      )
+    : undefined;
   const facts: StudyFacts = {
     ...base,
+    runs: runs ? runFacts(runs, session()?.person.sub) : undefined,
     version: version?.version ?? null,
     endsAt: view.end?.ends_at ?? summary.ends_at,
     signedByMe: version ? signedByMe(version, session()?.person.sub) : true,
@@ -102,7 +165,7 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
       main.stored.withdrawn ? [] : [{ name, nodes: main.cells.flatMap(({ node, state }) => (state === 'not sent' ? [] : [{ node, state }])) }],
     ),
   };
-  return { summary, view, draft: view.draft, nodes: rows, facts, approvals };
+  return { summary, view, draft: view.draft, nodes: rows, facts, approvals, runs };
 }
 
 export type Loaded = { studies: (Study | Unread)[]; nodes: ReadList; invitations: MyInvitation[] };

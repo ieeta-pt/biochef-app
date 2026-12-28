@@ -6,7 +6,7 @@ import type { VersionCell } from '../../core/approvals';
 import { formFrom } from '../../core/studyDraft';
 import { acceptedText, capital, ended, longDay, shortDay } from '../../core/studyNews';
 import { leaveWords, planWords } from '../../core/studyWords';
-import { session } from '../../services/login/login';
+import { PHRASES, session } from '../../services/login/login';
 import type { ReadList } from '../../services/siteList';
 import type { StoredVersion } from '../../services/studies';
 import { keptPlan, keptStudy } from '../../services/studies/kept';
@@ -28,6 +28,9 @@ import { useWorkflowActions } from './workflowActions';
 import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
 import type { Study } from './study';
 import { useLive } from './useLive';
+import { useLiveStudy } from './useFollow';
+import { useSites } from './RunInStudy';
+import { SIGN_IN_AGAIN } from './again';
 
 const TABS = { status: 'Status', members: 'Versions and members', results: 'Results' } as const;
 type Tab = keyof typeof TABS;
@@ -178,7 +181,10 @@ function NodeDecisions({ study, version, nodes }: { study: Study; version: Store
 }
 
 // The status of a study that has a version.
-function Signed({ study, version, nodes, reload, narrow }: { study: Study; version: StoredVersion; nodes: ReadList; reload: () => void; narrow: boolean }) {
+function Signed({ study: read, version, nodes, reload, narrow }: { study: Study; version: StoredVersion; nodes: ReadList; reload: () => void; narrow: boolean }) {
+  const { study, followed } = useLiveStudy(read, nodes);
+  const sites = useSites(undefined);
+  const offline = new Set(sites ? [...sites].filter(([, status]) => status === 'offline').map(([node]) => node) : []);
   const location = useLocation();
   const navigate = useNavigate();
   const [chosenHere, setChosenHere] = useState<Chosen | null>(null);
@@ -195,7 +201,7 @@ function Signed({ study, version, nodes, reload, narrow }: { study: Study; versi
     // Focus goes back to the box that opened it.
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(`${back?.digest}/${back?.node}`)}"]`)?.focus());
   };
-  const panel = chosen && <CellPanel study={study} list={nodes} pick={chosen} onClose={close} phone={narrow} actions={actions} />;
+  const panel = chosen && <CellPanel study={study} list={nodes} pick={chosen} onClose={close} phone={narrow} actions={actions} offline={offline} onChanged={reload} />;
   const approved = study.nodes.every((row) => row.state === 'approved');
   const over = ended(study.facts, new Date());
   // The second column goes under the first when the grid does not fit beside it.
@@ -205,7 +211,10 @@ function Signed({ study, version, nodes, reload, narrow }: { study: Study; versi
         <NewsLine news={news(study)} />
         {!study.facts.signedByMe && !over && <MemberSign study={study} version={version} onSigned={reload} />}
         {!approved && <NodeDecisions study={study} version={version} nodes={nodes} />}
-        <StudyWorkflows study={study} version={version} list={nodes} picked={chosen} onPick={choose} narrow={narrow} actions={actions} />
+        {study.runs === null && <p role="status" className="m-0 rounded-lg bg-warn-bg px-3 py-2 text-sm leading-5 text-warn">The runs did not come, because the coordinator did not answer. What the studies registry says is here.</p>}
+        {followed.signedOut && <NotUpdated since={new Date()} problem={PHRASES.keepUpToDate} again={SIGN_IN_AGAIN} />}
+        {!followed.signedOut && followed.since && <NotUpdated since={followed.since} problem="A run stopped coming live. The page connects again by itself." again={{ label: 'Read it now', go: reload }} />}
+        <StudyWorkflows study={study} version={version} list={nodes} picked={chosen} onPick={choose} narrow={narrow} actions={actions} offline={offline} />
       </div>
       <div className="flex min-w-0 grow basis-[380px] flex-col gap-4">
         {panel}

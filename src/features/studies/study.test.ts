@@ -7,6 +7,7 @@ import { ApiError, NeedsLogin, NotFound } from '../../services/http';
 import { isRead, loadStudies, loadStudy, news, studyName } from './study';
 
 const svc = vi.hoisted(() => ({
+  runs: [] as unknown[] | Error,
   me: 'b@example.org',
   views: new Map<string, unknown>(),
   list: [] as unknown[],
@@ -24,6 +25,12 @@ vi.mock('../../services/login/login', async (original) => ({
 vi.mock('../../services/siteList', async (original) => ({
   ...(await original<typeof import('../../services/siteList')>()),
   readSiteList: async () => svc.nodes,
+}));
+vi.mock('../../services/runs', () => ({
+  readRuns: async () => {
+    if (svc.runs instanceof Error) throw svc.runs;
+    return svc.runs;
+  },
 }));
 vi.mock('../../services/studies', () => ({
   studies: {
@@ -51,6 +58,7 @@ const said = async (s: StudySummary, v: StudyView | null, nodes: ReadList = svc.
 };
 
 beforeEach(() => {
+  svc.runs = [];
   svc.me = 'b@example.org';
   svc.views.clear();
   svc.nodes = realList();
@@ -65,6 +73,19 @@ describe('what is happening in a study', () => {
     const loaded = await loadStudy(summary(), realList());
     expect(loaded.nodes.map((n) => n.state)).toEqual(['approved']);
     expect(news(loaded, NOW).text).toBe('Ready for a workflow');
+  });
+
+  it('shows what the registry says when the coordinator does not answer, and says what the runs do when it does', async () => {
+    const v = view([version([at('node-a', 'approved', [V.decisions[0]])])]);
+    svc.views.set(V.study_id, v);
+    svc.runs = new Error('The coordinator is not answering.');
+    const without = await loadStudy(summary(), realList());
+    expect(without.runs).toBeNull();
+    expect(news(without, NOW).text).toBe('Ready for a workflow');
+    svc.runs = new NeedsLogin();
+    await expect(loadStudy(summary(), realList())).rejects.toBeInstanceOf(NeedsLogin);
+    svc.runs = [];
+    expect((await loadStudy(summary(), realList())).runs?.jobs).toEqual([]);
   });
 
   it('says when it ended, first of all', async () => {

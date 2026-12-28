@@ -5,6 +5,9 @@ import { Link } from 'react-router-dom';
 import { accessRows, byName, cellText, NOT_CHECKED, toneOf, UNNAMED } from '../../core/approvals';
 import type { Cell, Tone } from '../../core/approvals';
 import { ended, shortDay } from '../../core/studyNews';
+import { runTone } from '../../core/runs';
+import { Bar, joinsIn, RUN_TONES, RunDetail, runWords, stepsOf } from './RunBox';
+import { accessRefusals, checkKey } from './study';
 import { session } from '../../services/login/login';
 import type { ReadList } from '../../services/siteList';
 import type { StoredVersion } from '../../services/studies';
@@ -76,6 +79,23 @@ function RunIt({ study, row }: { study: Study; row: Row }) {
   );
 }
 
+// The run a box shows: the last one of this workflow in this node, unless the node has since refused it
+// or taken its approval back, which is what decides what comes next.
+const runOf = (study: Study, digest: string, cell: Cell) =>
+  cell.state === 'withdrawn' || cell.state === 'refused' ? undefined : study.runs?.latest.get(digest)?.get(cell.node);
+
+function BoxText({ study, row, cell, offline }: { study: Study; row: Row; cell: Cell; offline: Set<string> }) {
+  const run = runOf(study, row.a.stored.digest, cell);
+  if (!run) return <span className="min-w-0 break-words">{cellText(cell)}</span>;
+  const words = runWords(run, study.runs?.checks.get(checkKey(run.job.job_id, cell.node)), offline.has(cell.node));
+  return (
+    <span className={`flex min-w-0 flex-1 flex-col ${RUN_TONES[runTone(run.task)]}`}>
+      <span className="break-words">{words.text}</span>
+      <Bar run={run} steps={stepsOf(row.a.stored.workflow).length} joins={joinsIn(row.a.stored.about?.canvas)} />
+    </span>
+  );
+}
+
 // What there is in place of the boxes of a row the nodes have nothing of.
 function NotThere({ row, actions }: { row: Row; actions: Actions }) {
   const ask = actions.ask(row.a.stored);
@@ -89,7 +109,7 @@ function NotThere({ row, actions }: { row: Row; actions: Actions }) {
 
 // The workflows of the latest version, one row for each name with its newest version, and a column for
 // each node of the version. On a phone each is a card, with a line for each node.
-export function StudyWorkflows({ study, version, list, picked, onPick, narrow, actions }: { study: Study; version: StoredVersion; list: ReadList; picked: Chosen | null; onPick: (pick: Chosen) => void; narrow: boolean; actions: Actions }) {
+export function StudyWorkflows({ study, version, list, picked, onPick, narrow, actions, offline = new Set() }: { study: Study; version: StoredVersion; list: ReadList; picked: Chosen | null; onPick: (pick: Chosen) => void; narrow: boolean; actions: Actions; offline?: Set<string> }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const columns = version.study_version.nodes.map((n) => n.node);
   const named = byName(study.approvals ?? []);
@@ -106,7 +126,12 @@ export function StudyWorkflows({ study, version, list, picked, onPick, narrow, a
   }));
   const shared = (row: Row) => `version ${row.version}, shared by ${actions.who(row.a.stored)} on ${shortDay(row.a.stored.added_at)}`;
   const there = (row: Row) => !row.a.stored.withdrawn && row.a.stored.asked_at !== null;
-  const boxLabel = (row: Row, cell: Cell) => `${row.name}, version ${row.version}, ${cell.node}: ${cellText(cell)}`;
+  const boxLabel = (row: Row, cell: Cell) => {
+    const run = runOf(study, row.a.stored.digest, cell);
+    const said = run ? runWords(run, study.runs?.checks.get(checkKey(run.job.job_id, cell.node)), offline.has(cell.node)).text : cellText(cell);
+    return `${row.name}, version ${row.version}, ${cell.node}: ${said}`;
+  };
+  const mineOnly = (study.runs?.jobs.length ?? 0) > 0 && <p className="m-0 text-[13px] leading-[18px] text-muted">You see the runs you started.</p>;
   const pick = (row: Row, cell: Cell) => onPick({ digest: row.a.stored.digest, node: cell.node });
   const none = (
     <p className="m-0 text-sm leading-5 text-soft">
@@ -118,6 +143,7 @@ export function StudyWorkflows({ study, version, list, picked, onPick, narrow, a
     return (
       <section aria-label="Workflows in each node" className="flex flex-col gap-3">
         {groups.length === 0 && <Card><h2 className="m-0 mb-2 text-[17px] leading-6 font-semibold">Workflows in each node</h2>{none}</Card>}
+        {mineOnly}
         {groups.map(({ name, count, rows }) => (
           <div key={name} className="flex flex-col gap-2">
             {rows.map((row) => (
@@ -142,7 +168,7 @@ export function StudyWorkflows({ study, version, list, picked, onPick, narrow, a
                           className={`m-0 box-border flex min-h-14 w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-4 py-2 text-left font-sans text-[15px] leading-[22px] ${focusRing}`}
                         >
                           <NodeMarks nodes={[cell.node]} list={list} />
-                          <span className={`min-w-0 flex-1 break-words ${TONES[toneOf(cell.state)]}`}>{cellText(cell)}</span>
+                          <span className={`flex min-w-0 flex-1 ${TONES[toneOf(cell.state)]}`}><BoxText study={study} row={row} cell={cell} offline={offline} /></span>
                           <ChevronRight aria-hidden="true" size={18} className="shrink-0 text-muted" />
                         </button>
                       </li>
@@ -167,6 +193,7 @@ export function StudyWorkflows({ study, version, list, picked, onPick, narrow, a
         <h2 className="m-0 text-[17px] leading-6 font-semibold">Workflows in each node</h2>
         {groups.some(({ rows }) => rows.some(there)) && <p className="m-0 text-[13px] leading-[18px] text-muted">Click a box to see what is known</p>}
       </div>
+      {mineOnly && <div className="-mt-1 mb-2">{mineOnly}</div>}
       {groups.length === 0 ? (
         none
       ) : (
@@ -206,7 +233,7 @@ export function StudyWorkflows({ study, version, list, picked, onPick, narrow, a
                               onClick={() => pick(row, cell)}
                               className={`m-0 box-border flex min-h-11 w-full cursor-pointer items-center rounded-[10px] border border-solid px-2.5 py-2 text-left font-sans text-[13px] leading-[18px] ${on ? 'border-tint-strong bg-tint' : 'border-transparent bg-transparent hover:bg-hover'} ${TONES[toneOf(cell.state)]} ${focusRing}`}
                             >
-                              <span className="min-w-0 break-words">{cellText(cell)}</span>
+                              <BoxText study={study} row={row} cell={cell} offline={offline} />
                             </button>
                           </div>
                         );
@@ -244,11 +271,13 @@ function details(cell: Cell): string[] {
 }
 
 // What is known of one workflow in one node. Beside the grid on a big screen, the whole screen on a phone.
-export function CellPanel({ study, list, pick, onClose, phone, actions }: { study: Study; list: ReadList; pick: Chosen; onClose: () => void; phone: boolean; actions: Actions }) {
+export function CellPanel({ study, list, pick, onClose, phone, actions, offline = new Set(), onChanged = () => undefined }: { study: Study; list: ReadList; pick: Chosen; onClose: () => void; phone: boolean; actions: Actions; offline?: Set<string>; onChanged?: () => void }) {
   const all = byName(study.approvals ?? []);
   const found = study.approvals?.find((a) => a.stored.digest === pick.digest);
   const cell = found?.cells.find((c) => c.node === pick.node);
   if (!found || !cell) return null;
+  // The run stays here even when the node took its approval back after it.
+  const run = study.runs?.latest.get(found.stored.digest)?.get(cell.node);
   const name = found.stored.about?.name ?? UNNAMED;
   const version = all.find((group) => group.name === name)?.versionOf(found) ?? 1;
   const closeOnEscape = (event: KeyboardEvent) => {
@@ -282,6 +311,18 @@ export function CellPanel({ study, list, pick, onClose, phone, actions }: { stud
         {cell.comment && <p className="m-0 break-words whitespace-pre-line">{cell.node}’s manager wrote “{cell.comment}”</p>}
       </div>
       {cell.state === 'refused' && <div className="mt-4 narrow:[&>button]:min-h-12 narrow:[&>button]:w-full"><Button variant="primary" onClick={() => actions.open(found.stored)}>Change the workflow</Button></div>}
+      {run && (
+        <RunDetail
+          run={run}
+          check={study.runs?.checks.get(checkKey(run.job.job_id, cell.node))}
+          offline={offline.has(cell.node)}
+          workflow={found.stored.workflow}
+          canvas={found.stored.about?.canvas}
+          studyId={study.summary.study_id}
+          digest={found.stored.digest}
+          onChanged={onChanged}
+        />
+      )}
     </>
   );
   if (phone) {
@@ -309,6 +350,7 @@ export function AccessCard({ study, version, list }: { study: Study; version: St
     list: list.list,
     acceptedAt: acceptance ? String(acceptance.at) : null,
     proposer: study.summary.role === 'proposer',
+    refusals: accessRefusals(study.runs, version),
   });
   return (
     <Card>

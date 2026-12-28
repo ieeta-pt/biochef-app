@@ -1,0 +1,142 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { stepsInOrder } from '../../core/approvals';
+import type { ApprovedWorkflow } from '../../core/approvals';
+import { NOT_CHECKED } from '../../core/approvals';
+import { bar, changing, refusalReason, runText, runTone, why, whatHappened } from '../../core/runs';
+import type { Latest, Piece, RefusalCheck, RunTone } from '../../core/runs';
+import { cancelRun } from '../../services/runs';
+import { Button } from '../../ui/Button';
+import { Dialog } from '../../ui/Dialog';
+import { focusRing } from '../../ui/focus';
+import { toast } from '../../ui/Toasts';
+import { WrongLine } from './parts';
+import { wrongOf } from './again';
+import type { Wrong } from './again';
+
+export const RUN_TONES: Record<RunTone, string> = { ok: 'text-ok', wait: 'text-warn', bad: 'text-bad', off: 'text-muted' };
+const PIECE: Record<Piece, string> = { done: 'bg-ok', now: 'bg-warn', failed: 'bg-bad', todo: 'bg-line-soft' };
+
+export const joinsIn = (canvas: unknown) => ((canvas as { nodes?: { type?: string }[] } | null)?.nodes ?? []).some((n) => n.type === 'combineNode');
+export const stepsOf = (workflow: unknown) => stepsInOrder(workflow as ApprovedWorkflow);
+
+// The words of a run in a node, with the reason when it is checked.
+export function runWords(run: Latest, check: RefusalCheck | undefined, offline: boolean): { text: string; reason: string | null; todo: string; again: boolean } {
+  const text = runText(run.task, offline);
+  if (run.task.state === 'refused' && check !== 'signed') {
+    return { text, reason: check === 'not checked' ? NOT_CHECKED : `Refused, but the answer is not signed by ${run.task.node}.`, todo: '', again: true };
+  }
+  const known = why(run.task, refusalReason(run.task));
+  return { text, reason: known?.text ?? null, todo: known?.todo ?? '', again: known?.again ?? ['canceled', 'withheld', 'partial_delivered'].includes(run.task.state) };
+}
+
+// A piece for each step, and the block that joins in the editor. Without the step, it only says it runs.
+export function Bar({ run, steps, joins }: { run: Latest; steps: number; joins: boolean }) {
+  const pieces = bar(run.task, steps, joins);
+  if (!pieces) return <span aria-hidden="true" className="mt-1 block h-1 w-full animate-pulse rounded-full bg-tint-strong" />;
+  return (
+    <span aria-hidden="true" className="mt-1 flex w-full gap-0.5">
+      {pieces.map((piece, i) => <span key={i} className={`h-1 min-w-2 flex-1 rounded-full ${PIECE[piece]}`} />)}
+    </span>
+  );
+}
+
+const ago = (since: string, now: number) => {
+  const minutes = Math.max(0, Math.round((now - Date.parse(since)) / 60_000));
+  return minutes < 1 ? 'less than a minute' : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+};
+
+// The chosen run, beside the grid: its steps, how long it has been on the one it is on, why it stopped,
+// and what the person can do.
+export function RunDetail({ run, check, offline, workflow, canvas, studyId, digest, onChanged }: {
+  run: Latest;
+  check: RefusalCheck | undefined;
+  offline: boolean;
+  workflow: unknown;
+  canvas: unknown;
+  studyId: string;
+  digest: string;
+  onChanged: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [wrong, setWrong] = useState<Wrong | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { job, task } = run;
+  const words = runWords(run, check, offline);
+  const steps = stepsOf(workflow);
+  const at = task.step?.number;
+  const finished = !changing(job);
+  const copy = async () => {
+    const text = whatHappened(job, task, words.text, words.reason);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: 'Copied what happened', body: `Paste it where you talk to the manager of ${task.node}.` });
+    } catch {
+      toast({ title: 'It was not copied', body: text, kind: 'error' });
+    }
+  };
+  const cancel = async () => {
+    setBusy(true);
+    try {
+      await cancelRun(job.job_id);
+      setAsking(false);
+      onChanged();
+    } catch (error) {
+      setWrong(wrongOf(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-label="The run" className="mt-4 flex flex-col gap-3 border-0 border-t border-solid border-line-soft pt-3">
+      <div>
+        <p className={`m-0 font-semibold ${RUN_TONES[runTone(task)]}`}>{words.text}</p>
+        <p className="m-0 text-[13px] leading-[18px] text-muted">Sent on {new Date(job.submitted_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC</p>
+      </div>
+      {steps.length > 0 && (
+        <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm leading-5">
+          {steps.map((step, i) => {
+            const n = i + 1;
+            const state = task.state === 'partial_delivered' || ['barrier_1', 'withheld'].includes(task.state) || (at !== undefined && n < at) ? 'Done' : at === n ? (task.state === 'failed' ? 'Failed here' : task.state === 'running' ? `Running for ${ago(task.step!.since, Date.now())}` : '') : '';
+            return (
+              <li key={step.id} className="flex flex-wrap justify-between gap-x-3">
+                <span className="min-w-0 break-words">{n}. {String(step.data?.repo ?? step.id).replace(/^biochef-plugins-/, '').replace(/@.*$/, '')}</span>
+                <span className={state === 'Failed here' ? 'text-bad' : 'text-muted'}>{state}</span>
+              </li>
+            );
+          })}
+          {joinsIn(canvas) && <li className="text-muted">Then the block that joins, in your editor</li>}
+        </ol>
+      )}
+      {words.reason && <p className="m-0 break-words text-[15px] leading-[22px] text-soft">{words.reason}{words.todo && ` ${words.todo}.`}</p>}
+      <p className="m-0 text-sm leading-5 text-muted">Its log stays in {task.node}, where its manager can read it.</p>
+      <div className="flex flex-wrap gap-2 narrow:[&>*]:min-h-12 narrow:[&>*]:w-full">
+        {finished && words.again && (
+          <Link
+            to={`/studies/${encodeURIComponent(studyId)}/run/${encodeURIComponent(digest)}`}
+            state={{ only: task.node }}
+            className={`inline-flex min-h-11 items-center justify-center rounded-lg bg-action px-4 text-[15px] font-semibold text-white no-underline ${focusRing}`}
+          >
+            Run again in {task.node}
+          </Link>
+        )}
+        {(task.state === 'failed' || task.state === 'refused' || task.state === 'withheld') && <Button onClick={() => void copy()}>Copy what happened</Button>}
+        {/* The coordinator lists only the runs this person sent, and only they can cancel one. */}
+        {!finished && <Button onClick={() => setAsking(true)}>Cancel this run</Button>}
+      </div>
+      <WrongLine wrong={wrong} />
+      <Dialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Cancel this run?"
+        description="Each node stops the next time it checks in. What already arrived stays."
+        actions={
+          <>
+            <Button onClick={() => setAsking(false)}>Keep it running</Button>
+            <Button variant="danger" busy={busy} onClick={() => void cancel()}>Cancel the run</Button>
+          </>
+        }
+      />
+    </section>
+  );
+}
