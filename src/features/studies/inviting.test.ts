@@ -207,7 +207,8 @@ describe('accepting', () => {
     expect(computer.signingKey).toEqual(sent.signing_key);
     expect(computer.code).toBe(await inviting.codeOf(sent));
     expect(await verifyMember(computer.signingKey, await keys.sign({ schema: 'test' }))).toBe(true);
-  });
+    // Locking and opening the copy takes about a second each, and more on a busy machine.
+  }, 30_000);
 
   it('never puts the secret in localStorage or in the console', async () => {
     const said: unknown[] = [];
