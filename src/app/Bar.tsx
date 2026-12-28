@@ -11,6 +11,9 @@ import { barItem } from './barLook';
 import { settings } from '../services/settings';
 import { places } from './places';
 import type { Place } from './places';
+import { NeedsItems } from '../features/studies/Needs';
+import { useNeeds } from '../features/studies/useNeeds';
+import type { NeedsState } from '../features/studies/useNeeds';
 
 export const PAGE_ID = 'page';
 
@@ -68,12 +71,14 @@ function Item({ place, wide, here }: { place: Place; wide: boolean; here: boolea
   );
 }
 
-function Items({ wide, pathname, accountSide }: { wide: boolean; pathname: string; accountSide?: 'top' }) {
+function Items({ wide, pathname, accountSide, needs, phone = false }: { wide: boolean; pathname: string; accountSide?: 'top'; needs: NeedsState | null; phone?: boolean }) {
   return (
     <>
       {shown().filter((place) => !place.bottom).map((place) => (
         <Item key={place.to} place={place} wide={wide} here={isHere(place, pathname)} />
       ))}
+      {/* Only with a session, in a BioChef with studies. */}
+      {needs && settings().studies && <NeedsItems state={needs} phone={phone} look={(here) => barItem(wide, here)} />}
       <div className="min-h-3 grow" />
       {shown().filter((place) => place.bottom).map((place) => (
         <Item key={place.to} place={place} wide={wide} here={!place.external && isHere(place, pathname)} />
@@ -94,10 +99,11 @@ function Logo() {
 const iconButton = `m-0 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent p-0 text-soft hover:bg-line-soft hover:text-ink ${focusRing}`;
 
 // On a narrow screen: one row, with where you are, and a menu that opens the wide bar over the page.
-function Row({ pathname }: { pathname: string }) {
+function Row({ pathname, needs }: { pathname: string; needs: NeedsState | null }) {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [pathname]);
   const here = shown().find((place) => !place.external && isHere(place, pathname));
+  const count = needs && settings().studies ? needs.count : 0;
   return (
     <header id="bar" className="box-border flex h-14 w-full items-center gap-2.5 border-0 border-b border-solid border-line-soft bg-rail pr-1.5 pl-3 font-sans">
       <Link to="/explore/tools" aria-label="BioChef" className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-brand ${focusRing}`}>
@@ -105,8 +111,14 @@ function Row({ pathname }: { pathname: string }) {
       </Link>
       <span className="min-w-0 grow truncate text-[17px] leading-6 font-semibold text-ink">{here?.label ?? 'BioChef'}</span>
       <Dialog.Root open={open} onOpenChange={(next) => setOpen(next)}>
-        <Dialog.Trigger aria-label="Menu" className={iconButton}>
+        {/* The same number as in the menu, to see it without opening it. */}
+        <Dialog.Trigger aria-label={count ? `Menu, ${count} need you` : 'Menu'} className={`${iconButton} relative`}>
           <Menu aria-hidden="true" size={22} strokeWidth={1.8} />
+          {count > 0 && (
+            <span aria-hidden="true" className="absolute top-1 right-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-bad px-1 text-[11px] leading-none font-semibold text-white">
+              {count}
+            </span>
+          )}
         </Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-40 bg-ink/40" />
@@ -120,7 +132,7 @@ function Row({ pathname }: { pathname: string }) {
                 </Dialog.Close>
               </div>
               {/* Beside the bar there is no room on a phone, and a menu that sticks out makes the whole page wider. */}
-              <Items wide pathname={pathname} accountSide="top" />
+              <Items wide pathname={pathname} accountSide="top" needs={needs} phone />
             </nav>
           </Dialog.Popup>
         </Dialog.Portal>
@@ -135,6 +147,7 @@ export function Bar() {
   const [open, setOpen] = useState(storedOpen);
   const narrow = useNarrow();
   const { pathname } = useLocation();
+  const needs = useNeeds(Boolean(settings().studies));
 
   useLayoutEffect(() => {
     const root = document.documentElement.style;
@@ -159,7 +172,7 @@ export function Bar() {
         Skip to the page
       </button>
       {narrow ? (
-        <Row pathname={pathname} />
+        <Row pathname={pathname} needs={needs} />
       ) : (
         <nav
           id="bar"
@@ -180,7 +193,7 @@ export function Bar() {
               {open ? <PanelLeftClose aria-hidden="true" size={20} strokeWidth={1.8} /> : <PanelLeftOpen aria-hidden="true" size={20} strokeWidth={1.8} />}
             </button>
           </div>
-          <Items wide={open} pathname={pathname} />
+          <Items wide={open} pathname={pathname} needs={needs} />
         </nav>
       )}
     </>

@@ -106,7 +106,9 @@ function fromRuns(study: NeedsStudy, opened: Set<string>): Need[] {
     return w ? `${w.name}, version ${w.version}` : 'A workflow';
   };
   // The last run of each workflow in each node: an older failure that ran again since is not said.
-  for (const [digest, byNode] of latestTasks(study.jobs, [...names.keys()]))
+  // A run of a workflow that is no longer in the version is still the person's run.
+  const digests = [...new Set([...names.keys(), ...study.jobs.map((j) => j.workflow_digest)])];
+  for (const [digest, byNode] of latestTasks(study.jobs, digests))
     for (const { job, task } of byNode.values()) {
       const signed = study.signedRefusals.has(`${job.job_id}/${task.node}`);
       const reason = typeof task.refusal?.decision.reason === 'string' ? task.refusal.decision.reason : null;
