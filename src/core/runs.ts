@@ -22,6 +22,29 @@ export function latestTasks(jobs: Job[], digests: string[]): Map<string, Map<str
   return out;
 }
 
+// The node took it and started it: it said a step, or its state or its reason only comes after that.
+const STARTED = new Set(['running', 'barrier_1', 'partial_delivered', 'withheld']);
+const STOPPED_THERE = new Set(['tool_unavailable', 'tool_verification_failed', 'executor_error', 'system_error', 'result_too_large']);
+export const started = (task: Pick<Task, 'state' | 'reason' | 'step'>): boolean =>
+  Boolean(task.step) || STARTED.has(task.state) || (task.state === 'failed' && STOPPED_THERE.has(task.reason ?? ''));
+
+// The refusals of a node over access to its data, and the one that only comes after that check.
+const OVER_ACCESS = new Set(['visa_missing', 'access_revoked']);
+const PAST_ACCESS = 'dataset_not_bound';
+
+// For each node, the newest run that says how access to its data stands: one it started, or one it
+// refused over access. One still waiting, or that stopped on the way, says nothing about it.
+export function accessSaid(jobs: Job[], digests: string[]): Map<string, Latest> {
+  const out = new Map<string, Latest>();
+  for (const job of [...jobs].sort(order))
+    if (digests.includes(job.workflow_digest))
+      for (const task of job.tasks) {
+        const reason = task.state === 'refused' ? refusalReason(task) : null;
+        if (started(task) || (reason !== null && (OVER_ACCESS.has(reason) || reason === PAST_ACCESS))) out.set(task.node, { job, task });
+      }
+  return out;
+}
+
 // Each run that can still change, for following it live.
 export const STILL = new Set(['queued', 'leased', 'running', 'barrier_1']);
 export const changing = (job: Job) => job.state === 'running' && job.tasks.some((t) => STILL.has(t.state));
@@ -100,12 +123,9 @@ export function bar(task: Task, steps: number, joins: boolean): Piece[] | null {
   if (['partial_delivered', 'barrier_1', 'withheld'].includes(task.state)) return fill(steps, joins ? 'todo' : 'done');
   // Refused before any step, or not started: no piece is done. Only a running one without its step pulses.
   if (task.state === 'refused') return fill(0, 'failed');
-  if (!task.step && task.state !== 'running') return task.state === 'failed' ? fill(0, 'failed') : fill(0, 'todo');
-  if (!task.step) return null;
-  const at = Math.min(task.step.number, steps) - 1;
-  if (task.state === 'failed') return fill(at, 'failed');
-  if (task.state === 'running') return fill(at, 'now');
-  return null;
+  if (!task.step && task.state === 'running') return null;
+  const at = task.step ? Math.min(task.step.number, steps) - 1 : 0;
+  return fill(at, task.state === 'failed' ? 'failed' : task.state === 'running' ? 'now' : 'todo');
 }
 
 // A refusal counts only when the node signed it, about this request. With the list of nodes past its

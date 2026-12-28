@@ -21,6 +21,11 @@ const svc = vi.hoisted(() => ({
   jobs: [] as unknown[],
   ends: [] as unknown[],
   endFails: [] as Error[],
+  // The registry took the end, and its answer did not come back.
+  lost: false,
+  requests: [] as unknown[],
+  requestsFail: false,
+  listFails: false,
   cancels: [] as string[],
   cancelFails: new Set<string>(),
   order: [] as string[],
@@ -57,10 +62,16 @@ vi.mock('../../services/runs', () => ({
 }));
 vi.mock('../../services/studies', () => ({
   studies: {
-    list: async () => svc.list,
+    list: async () => {
+      if (svc.listFails) throw new ApiError('The studies registry is not answering. Try again in a moment.', 503);
+      return svc.list;
+    },
     view: async (id: string) => svc.views.get(id),
     draft: async () => ({ study_id: V.study_id, draft: V.draft }),
-    joinRequests: async () => [],
+    joinRequests: async () => {
+      if (svc.requestsFail) throw new ApiError('The studies registry answered 500.', 500);
+      return svc.requests;
+    },
     invitations: async () => [],
     myInvitations: async () => [],
     end: async (id: string, end: StudyEnd) => {
@@ -71,6 +82,7 @@ vi.mock('../../services/studies', () => ({
       // The registry now gives the new end.
       svc.list = [summary({ role: 'proposer', ends_at: end.ends_at })];
       svc.views.set(id, view([version([at('node-a', 'pending')])], { role: 'proposer', end }));
+      if (svc.lost) throw new ApiError('The studies registry is not answering. Try again in a moment.', 503);
     },
     leave: async () => {
       if (svc.leaveFails) throw svc.leaveFails;
@@ -119,6 +131,10 @@ beforeEach(() => {
   svc.jobs = [];
   svc.ends = [];
   svc.endFails = [];
+  svc.lost = false;
+  svc.requests = [];
+  svc.requestsFail = false;
+  svc.listFails = false;
   svc.cancels = [];
   svc.cancelFails = new Set();
   svc.order = [];
@@ -179,11 +195,15 @@ describe('whoever created the study ends it', () => {
     fireEvent.click(button('End the study'));
     fireEvent.click(screen.getByRole('radio', { name: 'On an earlier day' }));
     const day = screen.getByLabelText('The last day it runs') as HTMLInputElement;
-    expect(day.max).toBe('2027-06-30');
+    expect(day.max).toBe('2027-06-29');
+    expect(day.min).toBe(new Date().toISOString().slice(0, 10));
     expect(screen.getByText(END_WORDS.later)).toBeTruthy();
     fireEvent.change(day, { target: { value: '2027-07-01' } });
     expect(alerts()).toContain(END_WORDS.later);
     expect(screen.getAllByText(END_WORDS.later)).toHaveLength(1);
+    expect(button('End the study').hasAttribute('disabled')).toBe(true);
+    fireEvent.change(day, { target: { value: '2027-06-30' } });
+    expect(alerts()).toContain(END_WORDS.same);
     expect(button('End the study').hasAttribute('disabled')).toBe(true);
     fireEvent.change(day, { target: { value: '2020-01-01' } });
     expect(alerts()).toContain(END_WORDS.past);
@@ -195,6 +215,70 @@ describe('whoever created the study ends it', () => {
     expect((svc.ends[0] as StudyEnd).ends_at).toBe('2027-03-01T23:59:59Z');
     // Set for later, it has not ended yet.
     expect(screen.getByText('It ends by itself on 1 March 2027. Ending it sooner holds at once in every node.')).toBeTruthy();
+  });
+
+  it('leaves the runs alone when it ends on a later day, also when stopping them was chosen before', async () => {
+    svc.jobs = [job('j1', 'running')];
+    await open(members);
+    fireEvent.click(button('End the study'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Stop it' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'On an earlier day' }));
+    expect(screen.queryByText('You have a run going')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Stop it' })).toBeNull();
+    expect(screen.getByText('Each node finishes the runs it has by then.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('The last day it runs'), { target: { value: '2027-03-01' } });
+    fireEvent.click(button('End the study'));
+    await settle();
+    expect(svc.order).toEqual(['end']);
+  });
+
+  it('stops the runs from the ended study when the answer of the end was lost, or one did not stop', async () => {
+    svc.jobs = [job('j1', 'running'), job('j2', 'leased')];
+    svc.lost = true;
+    await open(members);
+    fireEvent.click(button('End the study'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Stop them' }));
+    fireEvent.click(button('End the study'));
+    await settle();
+    expect(svc.cancels).toEqual([]);
+    // Open again, the study ended and its two runs still go.
+    cleanup();
+    svc.cancelFails.add('j2');
+    await open(members);
+    expect(screen.getByRole('heading', { name: 'The study ended' })).toBeTruthy();
+    fireEvent.click(button('Stop my 2 runs'));
+    await settle();
+    expect(svc.cancels).toEqual(['j1']);
+    expect(alerts()).toContain('A workflow without a name of 28 Dec 2026 did not stop. The coordinator answered 500.');
+    expect(svc.ends).toHaveLength(1);
+  });
+
+  it('only ends now on its last day', async () => {
+    asProposer({ ends_at: `${new Date().toISOString().slice(0, 10)}T23:59:59Z` });
+    await open(members);
+    fireEvent.click(button('End the study'));
+    expect(screen.queryByRole('radio', { name: 'On an earlier day' })).toBeNull();
+    fireEvent.click(button('End the study'));
+    await settle();
+    expect(Math.abs(Date.parse((svc.ends[0] as StudyEnd).ends_at) - Date.now())).toBeLessThan(5000);
+  });
+
+  it('shows the study ended as soon as the end went, also when reading it again fails', async () => {
+    await open(members);
+    fireEvent.click(button('End the study'));
+    svc.listFails = true;
+    fireEvent.click(button('End the study'));
+    await settle();
+    expect(screen.getByRole('heading', { name: 'The study ended' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'End the study' })).toBeNull();
+  });
+
+  it('takes the focus to the question, and back to its button', async () => {
+    await open(members);
+    fireEvent.click(button('End the study'));
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'End the study' }));
+    fireEvent.click(button('Keep the study open'));
+    expect(document.activeElement).toBe(button('End the study'));
   });
 
   it('says the clock of the computer is not right when the registry takes the end as past', async () => {
@@ -261,6 +345,18 @@ describe('whoever created the study ends it', () => {
     expect(screen.queryByRole('button', { name: 'Leave the study' })).toBeNull();
   });
 
+  it('sees which member left, and when, in place of what they signed', async () => {
+    svc.requests = [{ digest: 'sha256:r', role: 'runs_jobs', accepted: true, left_at: '2026-12-28T14:10:00Z', join_request: V.join_request }];
+    await open(members);
+    expect(screen.getByText('Left on 28 December 2026')).toBeTruthy();
+    cleanup();
+    // Without the answer, the page still shows.
+    svc.requestsFail = true;
+    await open(members);
+    expect(screen.queryByText(/^Left on/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Members' })).toBeTruthy();
+  });
+
   it('sends them to their account when this browser has no keys', async () => {
     svc.db = new Map();
     await open(members);
@@ -270,6 +366,11 @@ describe('whoever created the study ends it', () => {
     expect(alerts()).toContain(END_WORDS.noKeys);
     expect(screen.getByRole('link', { name: 'Open your account' }).getAttribute('href')).toBe('/account');
     expect(svc.ends).toEqual([]);
+    // Asked again, it starts clean.
+    fireEvent.click(button('Keep the study open'));
+    fireEvent.click(button('End the study'));
+    expect(alerts()).toEqual([]);
+    expect(screen.queryByRole('link', { name: 'Open your account' })).toBeNull();
   });
 
   it('says three weeks before that the study ends, and only to whoever created it', async () => {
@@ -306,13 +407,15 @@ describe('a member leaves', () => {
   });
 
   it('is told how many results they have not opened, and goes back to their studies', async () => {
-    svc.jobs = [job('j1', 'partial_delivered'), job('j2', 'partial_delivered'), job('j3', 'running')];
+    // One a manager held back has nothing to open.
+    svc.jobs = [job('j1', 'partial_delivered'), job('j2', 'partial_delivered'), job('j3', 'running'), job('j4', 'withheld')];
     localStorage.setItem('biochef.results.opened.b@example.org', JSON.stringify(['j2']));
     await open(members);
     expect(screen.queryByRole('heading', { name: 'End the study' })).toBeNull();
     fireEvent.click(button('Leave the study'));
     expect(screen.getByText('The study goes from your list, and the results you have not opened stop being here.')).toBeTruthy();
     expect(screen.getByText('You have not opened 1 result of it yet.')).toBeTruthy();
+    expect(screen.getByText('You have a run going, and its result will not be here either.')).toBeTruthy();
     expect(screen.getByText('To come back you need a new invitation.')).toBeTruthy();
     fireEvent.click(button('Leave'));
     await settle();
@@ -327,6 +430,15 @@ describe('a member leaves', () => {
     fireEvent.click(button('Leave'));
     await settle();
     expect(screen.getByText('Your studies')).toBeTruthy();
+  });
+
+  it('leaves a study with no version signed yet', async () => {
+    svc.views.set(V.study_id, view([]));
+    await open(members);
+    fireEvent.click(button('Leave the study'));
+    fireEvent.click(button('Leave'));
+    await settle();
+    expect(svc.leaves).toBe(1);
   });
 
   it('leaves a study that whoever created it ended already', async () => {

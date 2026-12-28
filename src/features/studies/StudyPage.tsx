@@ -32,7 +32,7 @@ import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, st
 import type { Study } from './study';
 import { useLive } from './useLive';
 import { useLiveStudy } from './useFollow';
-import { useSites } from './RunInStudy';
+import { useSites } from './useSites';
 import { SIGN_IN_AGAIN } from './again';
 
 const TABS = { status: 'Status', members: 'Versions and members', results: 'Results' } as const;
@@ -239,12 +239,13 @@ function Members({ study, nodes, reload }: { study: Study; nodes: ReadList; relo
     ? version.study_version.members.map((m) => {
         const proposer = m.member === version.study_version.proposer;
         const signed = accepted(version, m.member);
+        const left = 'ls_aai_id' in m ? study.left?.get(m.ls_aai_id) : undefined;
         return {
           key: m.member,
           name: 'binding_token' in m ? personName(m) : m.member,
           role: proposer ? 'Created it, runs workflows' : 'Runs workflows',
-          signed: signed ? `Signed version ${version.version}` : `Has not signed version ${version.version} yet`,
-          late: !signed,
+          signed: left ? `Left on ${longDay(left)}` : signed ? `Signed version ${version.version}` : `Has not signed version ${version.version} yet`,
+          late: !signed && !left,
         };
       })
     : [{ key: 'proposer', name: personName(study.draft.proposer), role: 'Created it, runs workflows', signed: 'Not signed yet', late: true }];
@@ -308,7 +309,7 @@ function Members({ study, nodes, reload }: { study: Study; nodes: ReadList; relo
         </ul>
       </Section>
       {version && study.summary.role === 'proposer' && <EndStudy study={study} onEnded={reload} />}
-      {version && study.summary.role === 'member' && <LeaveStudy study={study} />}
+      {study.summary.role === 'member' && <LeaveStudy study={study} />}
       </div>
     </div>
   );

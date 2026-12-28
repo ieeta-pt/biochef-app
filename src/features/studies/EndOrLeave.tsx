@@ -1,8 +1,8 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { UNNAMED } from '../../core/approvals';
 import type { Job } from '../../core/runs';
-import { END_WORDS, endedWords, endOf, endProblem, endsWords, endWords, lastDay, leaveWords, letFinish, stopThem } from '../../core/studyEnd';
+import { daysBefore, END_WORDS, endedToast, endedWords, endOf, endProblem, endsWords, endWords, leaveWords, letFinish, stopMine, stopThem } from '../../core/studyEnd';
 import { ended } from '../../core/studyNews';
 import { NotFound, refused } from '../../services/http';
 import { session } from '../../services/login/login';
@@ -34,13 +34,28 @@ function Radio({ name, checked, onChange, label }: { name: string; checked: bool
   );
 }
 
+// A question asked in place takes the focus, and gives it back to its button when it closes.
+function useQuestion() {
+  const [asking, setAsking] = useState(false);
+  const question = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const before = useRef(false);
+  useEffect(() => {
+    if (asking) question.current?.focus();
+    else if (before.current) opener.current?.focus();
+    before.current = asking;
+  }, [asking]);
+  return { asking, setAsking, question, opener };
+}
+const asked = 'mt-4 flex flex-col gap-4 outline-none';
+
 const workflowName = (study: Study) => (job: Job) => study.view?.workflows.find((w) => w.digest === job.workflow_digest)?.about?.name ?? UNNAMED;
 
 // Whoever created the study ends it now, or on a day before the one in its version.
 export function EndStudy({ study, onEnded }: { study: Study; onEnded: () => void }) {
   const version = latest(study.view);
-  const [asking, setAsking] = useState(false);
-  const [day, setDay] = useState<string | null>(null);
+  const { asking, setAsking, question, opener } = useQuestion();
+  const [picked, setDay] = useState<string | null>(null);
   const [stop, setStop] = useState(false);
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Wrong | null>(null);
@@ -48,25 +63,43 @@ export function EndStudy({ study, onEnded }: { study: Study; onEnded: () => void
   const [left, setLeft] = useState<string[]>([]);
   // What was signed is sent again as it is: the registry takes the same document twice.
   const signed = useRef<StudyEnd | null>(null);
+  // The end this page sent holds from then on, without waiting for the study to be read again.
+  const [sent, setSent] = useState<string | null>(null);
   const dayId = useId();
   if (!version) return null;
-  const endsAt = study.facts.endsAt ?? version.study_version.ends_at;
-  const versionEnds = version.study_version.ends_at;
+  const held = study.facts.endsAt ?? version.study_version.ends_at;
+  const endsAt = sent !== null && Date.parse(sent) < Date.parse(held) ? sent : held;
+  const going = runsGoing(study.runs?.jobs);
+  const notStopped = left.map((line) => <p key={line} role="alert" className="m-0 mt-2 text-sm leading-5 font-semibold break-words text-bad">{line}</p>);
 
-  if (ended(study.facts, new Date())) {
+  if (ended({ endsAt }, new Date())) {
+    const stopNow = async () => {
+      setBusy(true);
+      setLeft(await stopRuns(going, workflowName(study)));
+      setBusy(false);
+      onEnded();
+    };
     return (
       <Card>
         <h2 className={title}>The study ended</h2>
         <p className={text}>{endedWords(endsAt)}</p>
-        {left.map((line) => <p key={line} role="alert" className="m-0 mt-2 text-sm leading-5 font-semibold break-words text-bad">{line}</p>)}
+        {notStopped}
+        {/* The end went even when its answer was lost, or a run did not stop: they can still be stopped. */}
+        {going.length > 0 && (
+          <div className={`mt-4 ${buttons}`}>
+            <Button busy={busy} onClick={() => void stopNow()}>{stopMine(going.length)}</Button>
+          </div>
+        )}
       </Card>
     );
   }
-  const going = runsGoing(study.runs?.jobs);
-  const problem = endProblem(day, versionEnds, new Date());
+  const days = daysBefore(endsAt, new Date());
+  const day = days ? picked : null;
+  const problem = endProblem(day, endsAt, new Date());
   const change = (next: () => void) => {
     signed.current = null;
     setWrong(null);
+    setNoKeys(false);
     next();
   };
 
@@ -78,12 +111,14 @@ export function EndStudy({ study, onEnded }: { study: Study; onEnded: () => void
       const now = new Date();
       signed.current ??= await signEnd(study, endOf(day, now), now);
       await sendEnd(study.summary.study_id, signed.current);
+      setSent(signed.current.ends_at);
       signed.current = null;
       // Only once the end is in the registry: a run stopped before that could not be sent again.
-      const failed = stop ? await stopRuns(going, workflowName(study)) : [];
+      const failed = stop && day === null ? await stopRuns(going, workflowName(study)) : [];
       setLeft(failed);
       setAsking(false);
-      toast({ title: day === null ? 'The study ended' : 'The end of the study is set', body: 'No new run starts.', kind: failed.length ? 'error' : 'info' });
+      setDay(null);
+      toast({ ...endedToast(day), kind: failed.length ? 'error' : 'info' });
       onEnded();
     } catch (error) {
       // A refusal is signed again on the next try, because the same bytes would be refused again.
@@ -99,15 +134,15 @@ export function EndStudy({ study, onEnded }: { study: Study; onEnded: () => void
     <Card>
       <h2 className={title}>End the study</h2>
       <p className={text}>{endsWords(endsAt)}</p>
-      {left.map((line) => <p key={line} role="alert" className="m-0 mt-2 text-sm leading-5 font-semibold break-words text-bad">{line}</p>)}
+      {notStopped}
       {!asking && (
         <div className={`mt-4 ${buttons}`}>
-          <Button variant="danger" onClick={() => setAsking(true)}>End the study</Button>
+          <Button ref={opener} variant="danger" onClick={() => setAsking(true)}>End the study</Button>
         </div>
       )}
       {asking && (
-        <div className="mt-4 flex flex-col gap-4" role="group" aria-label="End the study">
-          <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+        <div ref={question} tabIndex={-1} className={asked} role="group" aria-label="End the study">
+          {days && <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
             <legend className="mb-2 p-0 text-sm leading-5 font-semibold">When it ends</legend>
             <Radio name="end-when" checked={day === null} onChange={() => change(() => setDay(null))} label="End it now" />
             <Radio name="end-when" checked={day !== null} onChange={() => change(() => setDay(''))} label="On an earlier day" />
@@ -118,17 +153,19 @@ export function EndStudy({ study, onEnded }: { study: Study; onEnded: () => void
                   id={dayId}
                   type="date"
                   value={day}
-                  max={lastDay(versionEnds)}
+                  min={days.min}
+                  max={days.max}
                   onChange={(e) => change(() => setDay(e.target.value))}
-                  className={`box-border min-h-11 max-w-[220px] rounded-lg border border-solid border-line px-3 font-sans text-[15px] ${focusRing}`}
+                  className={`box-border min-h-11 max-w-[220px] rounded-lg border border-solid border-line px-3 font-sans text-[15px] narrow:text-base ${focusRing}`}
                 />
                 {/* Said once: as the reason the day was not taken, when it is later. */}
                 {problem !== END_WORDS.later && <span className="text-[13px] leading-[18px] text-muted">{END_WORDS.later}</span>}
               </div>
             )}
             {day !== null && day !== '' && problem && <p role="alert" className="m-0 text-sm leading-5 font-semibold text-bad">{problem}</p>}
-          </fieldset>
-          {going.length > 0 && (
+          </fieldset>}
+          {/* On a later day they have time to finish. */}
+          {going.length > 0 && day === null && (
             <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
               <legend className="mb-2 p-0 text-sm leading-5 font-semibold">{going.length === 1 ? 'You have a run going' : `You have ${going.length} runs going`}</legend>
               <Radio name="end-runs" checked={!stop} onChange={() => setStop(false)} label={letFinish(going.length)} />
@@ -136,7 +173,7 @@ export function EndStudy({ study, onEnded }: { study: Study; onEnded: () => void
             </fieldset>
           )}
           <ul className="m-0 flex flex-col gap-1 pl-5 text-[15px] leading-[22px] text-soft">
-            {endWords(going.length).map((line) => <li key={line}>{line}</li>)}
+            {endWords(day).map((line) => <li key={line}>{line}</li>)}
           </ul>
           <WrongLine wrong={wrong} />
           {noKeys && <p className="m-0"><Link to="/account" className={`rounded-sm font-medium text-action-dark underline underline-offset-3 ${focusRing}`}>Open your account</Link></p>}
@@ -155,10 +192,10 @@ export function EndStudy({ study, onEnded }: { study: Study; onEnded: () => void
 // The other members leave. Whoever created it ends it instead.
 export function LeaveStudy({ study }: { study: Study }) {
   const navigate = useNavigate();
-  const [asking, setAsking] = useState(false);
+  const { asking, setAsking, question, opener } = useQuestion();
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Wrong | null>(null);
-  const count = unopened(study.runs?.jobs, session()?.person.sub);
+  const words = leaveWords(unopened(study.runs?.jobs, session()?.person.sub), runsGoing(study.runs?.jobs).length);
   const over = ended(study.facts, new Date());
   const leave = async () => {
     setBusy(true);
@@ -173,7 +210,7 @@ export function LeaveStudy({ study }: { study: Study }) {
         return;
       }
     }
-    toast({ title: `You left ${studyName(study.summary)}`, body: 'Whoever created it sees that you left.', });
+    toast({ title: `You left ${studyName(study.summary)}`, body: 'Whoever created it sees that you left.' });
     navigate('/studies');
   };
   return (
@@ -182,13 +219,13 @@ export function LeaveStudy({ study }: { study: Study }) {
       <p className={text}>{over && study.facts.endsAt ? endedWords(study.facts.endsAt) : 'You stop getting its results and notices.'}</p>
       {!asking && (
         <div className={`mt-4 ${buttons}`}>
-          <Button variant="danger" onClick={() => setAsking(true)}>Leave the study</Button>
+          <Button ref={opener} variant="danger" onClick={() => setAsking(true)}>Leave the study</Button>
         </div>
       )}
       {asking && (
-        <div className="mt-4 flex flex-col gap-4" role="group" aria-label="Leave the study">
+        <div ref={question} tabIndex={-1} className={asked} role="group" aria-label="Leave the study">
           <ul className="m-0 flex flex-col gap-1 pl-5 text-[15px] leading-[22px] text-soft">
-            {leaveWords(count).map((line) => <li key={line}>{line}</li>)}
+            {words.map((line) => <li key={line}>{line}</li>)}
           </ul>
           <WrongLine wrong={wrong} />
           <div className={buttons}>

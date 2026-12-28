@@ -1,21 +1,33 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Decrypter, Encrypter, generateX25519Identity, identityToRecipient } from 'age-encryption';
 import { createTar } from 'nanotar';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Withheld } from '../../core/partial';
 import type { Job, Task } from '../../core/runs';
 import { base64url, canonical, sha256 } from '../../core/signed';
+import { signOut } from '../../services/login/login';
 import type { ReadList } from '../../services/siteList';
 import { realList } from './fixtures';
 import { Results } from './Results';
 import type { Study } from './study';
 
-const svc = vi.hoisted(() => ({ partials: new Map<string, unknown[]>(), identity: '', builder: [] as unknown[] }));
-vi.mock('../../services/results', () => ({ readPartials: async (id: string) => svc.partials.get(id) ?? [] }));
+const svc = vi.hoisted(() => ({ partials: new Map<string, unknown[]>(), asked: [] as string[], identity: '', keys: true, builder: [] as unknown[], saved: [] as { name: string; what: unknown }[] }));
+vi.mock('../../services/results', () => ({
+  readPartials: async (id: string) => {
+    svc.asked.push(id);
+    return svc.partials.get(id) ?? [];
+  },
+}));
+vi.mock('../../services/files', async (original) => ({
+  ...(await original<typeof import('../../services/files')>()),
+  download: (name: string, what: unknown) => void svc.saved.push({ name, what }),
+}));
 vi.mock('../../services/keys', () => ({
+  currentKeys: async () => (svc.keys ? {} : null),
   openResult: async (bytes: Uint8Array) => {
+    if (!svc.keys) throw new Error('There are no keys in this browser.');
     const d = new Decrypter();
     d.addIdentity(svc.identity);
     return d.decrypt(bytes);
@@ -62,6 +74,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  Object.assign(svc, { asked: [], keys: true, builder: [], saved: [] });
 });
 
 const task = (node: string, state: string, more: Partial<Task> = {}): Task => ({ node, state, attempt: 1, ...more });
@@ -101,17 +114,19 @@ function studyWith(jobs: Job[], { outputs = ['out'], join = true } = {}): Study 
   return {
     summary: { study_id: 's1' },
     view: { versions: [{ version: 1, digest: STUDY_DIGEST }], workflows: [stored] },
-    runs: { jobs, latest: new Map(), checks: new Map() },
-    facts: { proposerName: 'Ana' },
+    runs: { jobs, latest: new Map(), access: new Map(), checks: new Map() },
+    nodes: ['Node A', 'Node B', 'Node C'].map((node) => ({ node, state: 'approved' })),
+    approvals: [{ stored, digest: stored.digest, cells: ['Node A', 'Node B'].map((node) => ({ node, state: 'approved' })) }],
+    facts: { proposerName: 'Ana', endsAt: '2099-01-01T00:00:00Z' },
   } as unknown as Study;
 }
 
-const show = (study: Study, narrow = false) =>
-  render(
-    <MemoryRouter>
-      <Results study={study} list={list} narrow={narrow} />
-    </MemoryRouter>,
-  );
+const page = (study: Study, narrow = false) => (
+  <MemoryRouter>
+    <Results study={study} list={list} narrow={narrow} />
+  </MemoryRouter>
+);
+const show = (study: Study, narrow = false) => render(page(study, narrow));
 
 describe('the results of a study', () => {
   it('opens what two nodes sent, adds it up, says where it came from and until when it stays, and marks the run as seen', async () => {
@@ -274,11 +289,191 @@ describe('the results of a study', () => {
     expect(screen.queryByRole('region', { name: 'Count reads, version 1' })).toBeNull();
   });
 
+  it('joins again when a node runs again and sends another number of the same length', async () => {
+    const first = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'partial_delivered')]);
+    await send(first, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);
+    await send(first, 'Node B', [{ name: step('fastq-info-1'), data: reads(25) }]);
+    const view = show(studyWith([first]));
+    expect((await screen.findByRole('row', { name: /Total reads/ })).textContent).toBe('Total reads402565');
+    const again = job('2026-12-02T10:00:00Z', [task('Node A', 'partial_delivered')]);
+    await send(again, 'Node A', [{ name: step('fastq-info-1'), data: reads(41) }]);
+    view.rerender(page(studyWith([first, again])));
+    await waitFor(() => expect(screen.getByRole('row', { name: /Total reads/ }).textContent).toBe('Total reads412566'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save as a file' }));
+    expect(String(svc.saved[0].what)).toContain('Total reads\t66');
+  });
+
+  it('takes in a node that was left out once it sends its result, and no longer says why it was missing', async () => {
+    const first = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'failed', { step: { number: 1, of: 1, since: '' } }), task('Node C', 'partial_delivered')]);
+    await send(first, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);
+    await send(first, 'Node C', [{ name: step('fastq-info-1'), data: reads(25) }]);
+    const view = show(studyWith([first]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add up A and C only' }));
+    expect(screen.getByText('Node B failed at step 1.')).toBeTruthy();
+    const again = job('2026-12-02T10:00:00Z', [task('Node B', 'partial_delivered')]);
+    await send(again, 'Node B', [{ name: step('fastq-info-1'), data: reads(10) }]);
+    view.rerender(page(studyWith([first, again])));
+    await waitFor(() => expect(screen.getByRole('row', { name: /Total reads/ }).textContent).toBe('Total reads40102575'));
+    expect(screen.queryByText(/Node B failed|did not leave Node B|Node B was left out/)).toBeNull();
+    // The nodes come in the order of the list, not in the order they answered.
+    expect(screen.getByText('Node A on 1 Dec, Node B on 2 Dec, Node C on 1 Dec. Opened with your key in this browser.')).toBeTruthy();
+  });
+
+  it('still shows what a node sent when it held a newer one back, and says both', async () => {
+    const first = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'partial_delivered')]);
+    const again = job('2026-12-03T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'withheld')]);
+    await send(first, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);
+    await send(first, 'Node B', [{ name: step('fastq-info-1'), data: reads(25) }]);
+    await send(again, 'Node A', [{ name: step('fastq-info-1'), data: reads(44) }]);
+    await send(again, 'Node B', [], { withheld: 'manager' });
+    show(studyWith([first, again]));
+    expect((await screen.findByRole('row', { name: /Total reads/ })).textContent).toBe('Total reads442569');
+    expect(screen.getByText('Held back by Node B')).toBeTruthy();
+    expect(screen.getByText("The node's manager did not let it leave. The result here from Node B is of an earlier run, sent on 1 Dec.")).toBeTruthy();
+    expect(screen.getByText('Node A on 3 Dec, Node B on 1 Dec. Opened with your key in this browser.')).toBeTruthy();
+  });
+
+  it('dates the card by the results it has, and not by a later run that gave none', async () => {
+    const first = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered')]);
+    const later = job('2026-12-09T10:00:00Z', [task('Node A', 'failed')]);
+    await send(first, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);
+    show(studyWith([first, later]));
+    expect((await screen.findByRole('button', { name: /Count reads, version 1/ })).textContent).toContain('1 Dec, from Node A');
+  });
+
+  it('in a browser without the keys asks for their copy, and opens the results once it has them', async () => {
+    svc.keys = false;
+    const run = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'partial_delivered')]);
+    await send(run, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);
+    await send(run, 'Node B', [{ name: step('fastq-info-1'), data: reads(25) }]);
+    const view = show(studyWith([run]));
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Node A and Node B: There are no keys in this browser, so this result does not open here yet. Bring the copy of your keys.']);
+    expect(within(alert).getByRole('link', { name: 'Open your account' }).getAttribute('href')).toBe('/account');
+    // The nodes did send theirs, so nothing says they did not.
+    expect(screen.queryByText(/sent anything|was not opened/)).toBeNull();
+    svc.keys = true;
+    view.rerender(page(studyWith([run])));
+    expect((await screen.findByRole('row', { name: /Total reads/ })).textContent).toBe('Total reads402565');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says it is locked to other keys only when this browser has some, with no way to the account', async () => {
+    const run = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered')]);
+    await send(run, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);
+    const mine = svc.identity;
+    svc.identity = await generateX25519Identity();
+    show(studyWith([run]));
+    expect((await screen.findByRole('alert')).textContent).toBe('Node A: This result is locked to other keys. If you made new keys since you ran it, it does not open any more.');
+    svc.identity = mine;
+  });
+
+  it('forgets what it opened at Sign out', async () => {
+    const run = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered')]);
+    await send(run, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);
+    show(studyWith([run]));
+    await screen.findByText(/Opened with your key/);
+    cleanup();
+    show(studyWith([run]));
+    await screen.findByText(/Opened with your key/);
+    expect(svc.asked).toEqual([run.job_id]);
+    cleanup();
+    act(() => signOut());
+    show(studyWith([run]));
+    await screen.findByText(/Opened with your key/);
+    expect(svc.asked).toEqual([run.job_id, run.job_id]);
+  });
+
+  it('shows JSON as a tree, and saves it as JSON', async () => {
+    const run = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered')]);
+    await send(run, 'Node A', [{ name: step('fastq-info-1'), data: '{"reads": 40}' }]);
+    show(studyWith([run], { join: false }));
+    expect(await screen.findByText('1 key')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as a file' }));
+    expect(svc.saved.map((s) => s.name)).toEqual(['fastq-info-gto-node-a.json']);
+  });
+
+  it('runs again only in a node that still takes it', async () => {
+    const run = job('2026-12-01T10:00:00Z', [task('Node B', 'withheld'), task('Node C', 'withheld')]);
+    await send(run, 'Node B', [], { withheld: 'unreadable' });
+    await send(run, 'Node C', [], { withheld: 'unreadable' });
+    show(studyWith([run]));
+    expect(await screen.findByRole('link', { name: 'Run again in Node B' })).toBeTruthy();
+    // Node C did not approve the workflow.
+    expect(screen.queryByRole('link', { name: 'Run again in Node C' })).toBeNull();
+  });
+
   it('says there is nothing yet, and that the runs did not come when the coordinator did not answer', () => {
     show(studyWith([]));
     expect(screen.getByText('No results yet. What the workflows send back from the nodes comes here.')).toBeTruthy();
     cleanup();
     show({ ...studyWith([]), runs: null });
     expect(screen.getByText(/The runs did not come/)).toBeTruthy();
+  });
+});
+
+describe('the results on a phone', () => {
+  function Address() {
+    const { pathname } = useLocation();
+    const navigate = useNavigate();
+    return (
+      <>
+        <p>At {pathname}</p>
+        <button type="button" onClick={() => navigate(-1)}>The back button of the phone</button>
+      </>
+    );
+  }
+  const onPhone = (study: Study, entries: (string | { pathname: string; state: unknown })[]) =>
+    render(
+      <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+        <Address />
+        <Routes>
+          <Route path="/studies/s1/results" element={<Results study={study} list={list} narrow />} />
+          <Route path="*" element={null} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  const open = () => screen.queryByRole('dialog', { name: 'Count reads, version 1' });
+  const card = () => screen.getByRole('button', { name: /Count reads, version 1/, hidden: true });
+  const twoNodes = async (outputs = ['out']) => {
+    const run = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered')]);
+    await send(run, 'Node A', outputs.map((output) => ({ name: step('fastq-info-1', output), data: reads(40) })));
+    return studyWith([run], { outputs, join: false });
+  };
+
+  it('closes a result with the back button of the phone, with Escape and with its arrow, and stays on the page', async () => {
+    onPhone(await twoNodes(), ['/studies/s1', '/studies/s1/results']);
+    for (const close of [
+      () => fireEvent.click(screen.getByRole('button', { name: 'The back button of the phone', hidden: true })),
+      () => fireEvent.keyDown(open()!, { key: 'Escape' }),
+      () => fireEvent.click(screen.getByRole('button', { name: 'Back to the results' })),
+    ]) {
+      fireEvent.click(card());
+      expect(await screen.findByRole('row', { name: /Total reads/ })).toBeTruthy();
+      act(close);
+      await waitFor(() => expect(open()).toBeNull());
+      expect(screen.getByText('At /studies/s1/results')).toBeTruthy();
+    }
+    await waitFor(() => expect(document.activeElement).toBe(card()));
+  });
+
+  it('opens on the result the panel of a run asked for, and its arrow goes to the list', async () => {
+    onPhone(await twoNodes(), ['/studies/s1', { pathname: '/studies/s1/results', state: { result: 'sha256:w' } }]);
+    expect(await screen.findByRole('row', { name: /Total reads/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the results' }));
+    await waitFor(() => expect(open()).toBeNull());
+    expect(screen.getByText('At /studies/s1/results')).toBeTruthy();
+  });
+
+  it('keeps saving at the bottom of the screen with one result, and gives each its own button with two', async () => {
+    onPhone(await twoNodes(), [{ pathname: '/studies/s1/results', state: { result: 'sha256:w' } }]);
+    expect((await screen.findByRole('button', { name: 'Save as a file' })).parentElement!.className).toContain('fixed');
+    cleanup();
+    onPhone(await twoNodes(['out', 'stats']), [{ pathname: '/studies/s1/results', state: { result: 'sha256:w' } }]);
+    const buttons = await screen.findAllByRole('button', { name: 'Save as a file' });
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) expect(button.parentElement!.className).not.toContain('fixed');
+    buttons.forEach((button) => fireEvent.click(button));
+    expect(svc.saved.map((s) => s.name)).toEqual(['fastq-info-gto-out-node-a.txt', 'fastq-info-gto-stats-node-a.txt']);
   });
 });
