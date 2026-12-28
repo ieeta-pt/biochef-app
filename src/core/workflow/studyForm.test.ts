@@ -74,6 +74,12 @@ describe('the workflow the nodes approve', () => {
     expect(await formDigest(reversed)).toBe(vectors.canvas_workflow_digest);
   });
 
+  it('puts the blocks in the same order in every language, capitals first', () => {
+    const step = (id: string): ToolNode => ({ ...tool(fromVectors(), VIEW_ID), id });
+    const ids = formOf({ nodes: [step('a-step'), step('Z-step'), step('é-step')], edges: [] }, rules).nodes.map((node) => node.id);
+    expect(ids.filter((id) => id.endsWith('-step'))).toEqual(['Z-step', 'a-step', 'é-step']);
+  });
+
   it('keeps its digest when a block moves or the workflow has another name', async () => {
     const canvas = fromVectors();
     const moved = withStep(canvas, VIEW_ID, (node) => ({ ...node, position: { x: 400, y: 900 }, data: { ...node.data } }));

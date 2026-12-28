@@ -72,6 +72,12 @@ describe('the workflows of a study', () => {
     expect(screen.getByRole('button', { name: 'Take it back' })).toBeTruthy();
   });
 
+  it('does not offer to take back one taken back already', () => {
+    show([shared('sha256:b', { added_by: 'm-02', withdrawn: true })], 'proposer');
+    expect(screen.getByText(TAKEN_BACK)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Take it back' })).toBeNull();
+  });
+
   it('asks before taking it back, and says it cannot be undone', async () => {
     const reload = show([shared('sha256:b', { added_by: 'm-02' })]);
     fireEvent.click(screen.getByRole('button', { name: 'Take it back' }));
