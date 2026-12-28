@@ -39,6 +39,7 @@
     "jszip": "^3.10.1",
     "lodash.debounce": "^4.0.8",
     "lucide-react": "^1.96.0",
+    "nanotar": "^0.3.0",
     "oauth4webapi": "^3.8.9",
     "openapi-fetch": "^0.17.0",
     "pako": "^1.0.11",
