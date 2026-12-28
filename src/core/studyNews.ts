@@ -14,6 +14,8 @@ export type StudyFacts = {
   endsAt: string | null;
   version: number | null;
   signedByMe: boolean;
+  // The others in the newest version who have not signed it, by name. No node accepts it before they do.
+  unsigned?: string[];
   nodes: NodeStanding[];
   workflows: number;
   // Only for whoever created a study with no version yet.
@@ -68,6 +70,7 @@ export function studyNews(facts: StudyFacts, now: Date): News {
   if (facts.version === null && facts.role === 'proposer') return { text: notSigned(facts.waiting), tone: 'waiting' };
   if (facts.role === 'pending') return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to confirm you`, tone: 'waiting' };
   if (facts.version === null) return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to sign version 1`, tone: 'waiting' };
+  if (!facts.signedByMe && facts.role === 'proposer') return { text: 'Your acceptance is missing', tone: 'problem' };
   if (!facts.signedByMe) return { text: `Waiting for you to sign version ${facts.version}`, tone: 'waiting' };
 
   const refused = where(facts.nodes, 'refused');
@@ -80,6 +83,7 @@ export function studyNews(facts: StudyFacts, now: Date): News {
   }
   const problem = unchecked(facts.nodes);
   if (problem) return { text: problem, tone: 'problem' };
+  if (facts.unsigned?.length) return { text: `Waiting for ${names(facts.unsigned)} to sign version ${facts.version}`, tone: 'waiting' };
   const waiting = where(facts.nodes, 'pending', 'superseded');
   if (waiting.length) return { text: `Waiting for ${names(waiting)}`, tone: 'waiting' };
   if (facts.workflows === 0) return { text: 'Ready for a workflow', tone: 'good' };

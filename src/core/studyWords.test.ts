@@ -48,9 +48,10 @@ describe('the words of a draft', () => {
 
 describe('the words of a version', () => {
   const version = V.version as unknown as VersionDoc;
+  const listed = { 'node-a': version.nodes[0].encryption_key };
 
   it('show every field of a version', () => {
-    const words = versionWords(version);
+    const words = versionWords(version, listed);
     everyFieldShown(version, words);
     const all = text(words);
     expect(all).toContain(version.goal);
@@ -62,7 +63,7 @@ describe('the words of a version', () => {
 
   it('show a version with a name, a start and files of other types', () => {
     const full = { ...version, name: 'Read counts', starts_at: '2027-01-01T00:00:00Z', previous_digest: `sha256:${'1'.repeat(64)}`, output_rules: { aggregates_only: false, min_count: 10, types: ['VCF'], max_bytes: 10485760 } };
-    const words = versionWords(full);
+    const words = versionWords(full, listed);
     everyFieldShown(full, words);
     expect(words.title).toBe('Version 1 of Read counts.');
     expect(text(words)).toContain('Files of these types may leave a node: VCF, up to 10 MB. Each count in them has to come from at least 10 people.');
@@ -71,7 +72,43 @@ describe('the words of a version', () => {
   });
 
   it('stop at a field they do not show', () => {
-    expect(() => versionWords({ ...version, extra: 1 } as VersionDoc)).toThrow(UnreadField);
+    expect(() => versionWords({ ...version, extra: 1 } as VersionDoc, listed)).toThrow(UnreadField);
+  });
+
+  it('stop at a field inside the nodes, the members or what may leave', () => {
+    const inNode = { ...version, nodes: [{ ...version.nodes[0], region: 'eu' }] } as unknown as VersionDoc;
+    expect(() => versionWords(inNode, listed)).toThrow('This document has nodes.region');
+    const inMember = { ...version, members: [{ ...version.members[0], role: 'admin' }, version.members[1]] } as VersionDoc;
+    expect(() => versionWords(inMember, listed)).toThrow('This document has members.role');
+    const inRules = { ...version, output_rules: { ...version.output_rules, raw: true } } as VersionDoc;
+    expect(() => versionWords(inRules, listed)).toThrow('This document has output_rules.raw');
+    const inDraft = { ...smallDraft, nodes: [{ node: 'node-a', datasets: ['node-a-reads'], extra: 1 }] } as unknown as DraftDoc;
+    expect(() => draftWords(inDraft)).toThrow('This document has nodes.extra');
+  });
+
+  it('say every member, also one who only gets results, and then who gets them', () => {
+    const withResults = { ...version, members: [...version.members, { member: 'm-03', result_key: version.members[1].result_key }] };
+    const people = versionWords(withResults, listed).points[3].text;
+    expect(people).toContain('can run workflows.');
+    expect(people).toMatch(/m-03 is in it and runs nothing\. Results go only to whoever sent the run\.$/);
+  });
+
+  it('say who gets the results in words, and stop at a value they do not know', () => {
+    expect(text(versionWords({ ...version, result_recipients: 'all_members' }, listed))).toContain('Everyone in it gets the results.');
+    expect(() => versionWords({ ...version, result_recipients: 'the-world' }, listed)).toThrow(UnreadField);
+  });
+
+  it('say each node is named with its listed key only after comparing them', () => {
+    expect(text(versionWords(version, listed))).toContain('Each node is named with the key it has in the list of nodes.');
+    const other = text(versionWords(version, { 'node-a': `sha256:${'2'.repeat(64)}` }));
+    expect(other).toContain('node-a has another key in the list of nodes today.');
+    expect(other).not.toContain('Each node is named with the key');
+    expect(text(versionWords(version, {}))).toContain('node-a is not in the list of nodes today.');
+  });
+
+  it('say the study asks the nodes, because whoever reads it is not always who proposed it', () => {
+    expect(text(versionWords(version, listed))).toContain('The study asks node-a to take part');
+    expect(text(versionWords(version, listed))).not.toContain('You ask');
   });
 });
 

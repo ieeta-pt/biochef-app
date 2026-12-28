@@ -74,14 +74,19 @@ async function problemOf(request: StoredJoinRequest, own: string, id: string, tr
   return problem;
 }
 
+// Requests with what their check said, for whoever created the study to compare the key codes.
+export async function toCompare(requests: StoredJoinRequest[], id: string, invitations: Invitation[]): Promise<Asking[]> {
+  const own = await Promise.all(requests.map((r) => digest(r.join_request)));
+  const trust = own.some((mine) => !passed.has(`${id} ${mine}`)) ? await loginTrust().catch(() => null) : null;
+  return Promise.all(requests.map(async (request, index) => asking(request, invitations, await problemOf(request, own[index], id, trust))));
+}
+
 export async function loadPeople(id: string): Promise<People> {
   const [requests, invitations] = await Promise.all([studies.joinRequests(id), studies.invitations(id)]);
-  const open = await Promise.all(requests.filter((r) => r.left_at === null).map(async (request) => ({ request, own: await digest(request.join_request) })));
-  const waiting = open.filter(({ request }) => !request.accepted);
-  const trust = waiting.some(({ own }) => !passed.has(`${id} ${own}`)) ? await loginTrust().catch(() => null) : null;
+  const open = requests.filter((r) => r.left_at === null);
   return {
     invitations,
-    asking: await Promise.all(waiting.map(async ({ request, own }) => asking(request, invitations, await problemOf(request, own, id, trust)))),
-    confirmed: await Promise.all(open.filter(({ request }) => request.accepted).map(({ request }) => asking(request, invitations, null))),
+    asking: await toCompare(open.filter((r) => !r.accepted), id, invitations),
+    confirmed: await Promise.all(open.filter((r) => r.accepted).map((r) => asking(r, invitations, null))),
   };
 }

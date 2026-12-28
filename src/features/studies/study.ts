@@ -58,11 +58,19 @@ async function nodeRows(version: StoredVersion, { list, expired }: ReadList): Pr
   });
 }
 
+export const accepted = (version: StoredVersion, member: string) =>
+  version.acceptances.some((a) => a.member === member && a.version === version.version && a.digest === version.digest);
+
+type VersionMember = StoredVersion['study_version']['members'][number];
+export const unsigned = (version: StoredVersion): VersionMember[] => version.study_version.members.filter((m) => !accepted(version, m.member));
+export const memberName = (m: VersionMember) => ('binding_token' in m ? personName(m) : m.member);
+
 export function signedByMe(version: StoredVersion, sub: string | undefined): boolean {
   const me = version.study_version.members.find((m) => 'ls_aai_id' in m && m.ls_aai_id === sub);
-  // Whoever is not in the version has nothing to sign. Whoever proposed it signed the version itself.
-  if (!me || me.member === version.study_version.proposer) return true;
-  return version.acceptances.some((a) => a.member === me.member && a.version === version.version);
+  // Whoever is not in the version has nothing to sign. Whoever proposed it signs the version and
+  // an acceptance, and only the acceptance in the registry says both are there.
+  if (!me) return true;
+  return accepted(version, me.member);
 }
 
 async function waitingFor(id: string): Promise<StudyFacts['waiting']> {
@@ -91,6 +99,7 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList): Promise
     version: version?.version ?? null,
     endsAt: view.end?.ends_at ?? summary.ends_at,
     signedByMe: version ? signedByMe(version, session()?.person.sub) : true,
+    unsigned: version ? unsigned(version).map(memberName) : [],
     nodes: rows,
     workflows: view.workflows.filter((w) => !w.withdrawn && w.study_version === version?.version).length,
     waiting: !version && summary.role === 'proposer' ? await waitingFor(summary.study_id) : undefined,

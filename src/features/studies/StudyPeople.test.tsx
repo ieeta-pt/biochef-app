@@ -216,6 +216,8 @@ describe('the people of a study before version 1', () => {
     expect(svc.calls).toEqual([`accept ${V.join_request_digest}`]);
     // What is happening in the study changes at once, not half a minute later.
     expect(screen.queryByText('Not signed yet, 1 person to confirm')).toBeNull();
+    // Version 1 takes only whoever was confirmed here, by the digest worked out from the request.
+    expect(localStorage.getItem(`biochef.confirmed.${V.issuer}#b@example.org.${V.study_id}`)).toContain(await digest(V.join_request));
   });
 
   it('says what failed and only lets refuse a request that does not check', async () => {

@@ -1,13 +1,14 @@
 import { X } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
+import { digest } from '../../core/signed';
 import { emailProblem } from '../../core/studyDraft';
 import { shortDay } from '../../core/studyNews';
 import { ApiError } from '../../services/http';
 import { session } from '../../services/login/login';
 import { studies } from '../../services/studies';
 import type { Invitation } from '../../services/studies';
-import { keptPlan } from '../../services/studies/kept';
+import { keptConfirmed, keptPlan } from '../../services/studies/kept';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
 import { Field } from '../../ui/Field';
@@ -60,6 +61,8 @@ function Confirm({ person, id, done }: { person: Asking; id: string; done: (text
     setWrong(null);
     try {
       await (yes ? studies.acceptJoinRequest : studies.refuseJoinRequest)(id, person.request.digest);
+      // Version 1 takes only whoever was confirmed here, by the digest of the request worked out here.
+      if (yes) keptConfirmed.add(id, await digest(person.request.join_request), new Date());
       if (!yes) toast({ title: `You refused ${person.name}`, body: 'What they sent is deleted. You can invite them again.' });
       done();
     } catch (error) {

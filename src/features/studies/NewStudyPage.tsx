@@ -25,6 +25,7 @@ import { Data, LEADS, Leaves, People, Purpose, Signing, stepSummary, TITLES } fr
 import type { Change } from './NewStudySteps';
 import { WrongLine } from './parts';
 import { studyPath } from './StudiesPage';
+import { useRead } from './useRead';
 
 type Sheet = 'signing' | 'steps';
 const sheetOf = (state: unknown): Sheet | null => {
@@ -97,8 +98,6 @@ export default function NewStudyPage() {
   const { list, retry: reloadList } = useSiteList();
   const [kept, save, notKept] = useKept();
   const [proposer, setProposer] = useState<Proposer>();
-  // The box holds for the text it was ticked on, so it comes off when anything in that text changes.
-  const [readText, setReadText] = useState('');
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const [tried, setTried] = useState<number | null>(null);
@@ -117,8 +116,7 @@ export default function NewStudyPage() {
   }, [form, nodes, list]);
   const words = useMemo(() => wordsOf(form, list, proposer), [form, list, proposer]);
   const later = useMemo(() => laterOf(form, !problems[2]), [form, problems]);
-  const text = JSON.stringify([words, later]);
-  const read = readText === text;
+  const [read, setRead] = useRead(JSON.stringify([words, later]));
 
   const change: Change = (part) => {
     save({ ...kept, form: { ...form, ...part }, signed: null });
@@ -242,7 +240,7 @@ export default function NewStudyPage() {
     <Data key="1" form={form} change={change} list={list} retry={reloadList} />,
     <Leaves key="2" form={form} change={change} problem={tried === 2 ? problems[2] : null} />,
     <People key="3" form={form} change={change} />,
-    <SignStep key="4" narrow={narrow} words={words} later={later} read={read || busy} setRead={(on) => setReadText(on ? text : '')} />,
+    <SignStep key="4" narrow={narrow} words={words} later={later} read={read || busy} setRead={setRead} />,
   ][step];
 
   const status = (

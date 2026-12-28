@@ -31,7 +31,8 @@ export const version = (nodes: AtNode[], change: Partial<StoredVersion> = {}): S
   digest: V.version_digest,
   stored_at: '2026-12-23T10:10:00Z',
   study_version: V.version as unknown as StoredVersion['study_version'],
-  acceptances: [V.acceptance as unknown as StoredVersion['acceptances'][number]],
+  // Whoever proposed accepts the version too. Nothing checks the signature of an acceptance here.
+  acceptances: [{ ...V.acceptance, member: 'm-01' }, V.acceptance] as unknown as StoredVersion['acceptances'],
   nodes,
   ...change,
 });

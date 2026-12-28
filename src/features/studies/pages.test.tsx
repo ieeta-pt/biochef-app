@@ -265,23 +265,22 @@ describe('a study without version 1, for whoever created it', () => {
     svc.views.set(V.study_id, view([], { role: 'proposer' }));
   });
 
-  it('says what is left, from what this browser kept when it was signed', async () => {
+  it('has the people not invited yet, and version 1 with the end this browser kept', async () => {
     const rules = { aggregates_only: true, min_count: 10, types: ['TEXT', 'NUM', 'LIST', 'JSON'], max_bytes: 10485760 };
     localStorage.setItem(`biochef.study-plan.https://login.test/#b@example.org.${V.study_id}`, JSON.stringify({ ends_at: '2027-06-30T23:59:59Z', output_rules: rules, emails: ['c@lab.example'] }));
     await open(`/studies/${encodeURIComponent(V.study_id)}`);
-    const left = screen.getByRole('heading', { name: 'What is left' }).parentElement!;
     // The people not invited yet wait in People, with the button that sends them.
     const people = screen.getByRole('heading', { name: 'People' }).parentElement!;
     expect(people.textContent).toContain('c@lab.exampleNot invited yet');
     expect(screen.getByRole('button', { name: 'Send the invitation' })).toBeTruthy();
-    expect(left.textContent).toContain('It ends at the end of 30 June 2027, in UTC.');
+    expect(screen.getByText('It runs until the end of 30 June 2027, in UTC.')).toBeTruthy();
     // Before version 1 there is no end yet, only the start the draft says.
     expect(screen.getByText('From 1 Dec 2026')).toBeTruthy();
   });
 
   it('starts a new draft with the same values, and the signed one stays as it is', async () => {
     await open(`/studies/${encodeURIComponent(V.study_id)}`);
-    expect(screen.getByText(/This browser does not have the end and what may leave/)).toBeTruthy();
+    expect(screen.getByText(/so it cannot change\. Start a new study with the same values/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Start over from this one' }));
     await settle();
     expect(screen.getByTestId('where').textContent).toBe('/studies/new');
@@ -291,10 +290,23 @@ describe('a study without version 1, for whoever created it', () => {
     expect(kept.form.data).toEqual({ 'node-a': ['node-a-reads'] });
   });
 
+  it('says each node decides now only while one has not decided', async () => {
+    const both = [{ ...V.acceptance, member: 'm-01' }, V.acceptance] as never;
+    svc.list = [summary()];
+    svc.views.set(V.study_id, view([version([at('node-a', 'pending')], { acceptances: both })]));
+    await open(`/studies/${encodeURIComponent(V.study_id)}`);
+    expect(screen.getByText(/The node decides now\./)).toBeTruthy();
+    cleanup();
+    svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])], { acceptances: both })]));
+    await open(`/studies/${encodeURIComponent(V.study_id)}`);
+    expect(screen.getByText('2 of 2 signed')).toBeTruthy();
+    expect(screen.queryByText(/decides now/)).toBeNull();
+  });
+
   it('is not shown to a member, nor once there is a version', async () => {
     svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])])], { role: 'proposer' }));
     svc.list = [summary({ role: 'proposer' })];
     await open(`/studies/${encodeURIComponent(V.study_id)}`);
-    expect(screen.queryByRole('heading', { name: 'What is left' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start over from this one' })).toBeNull();
   });
 });

@@ -16,10 +16,11 @@ import { Problem } from '../../ui/Problem';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
+import { MemberSign, ProposerSign, WhoSigned } from './SignVersion';
 import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
 import { ExpiredList, studyPath } from './StudiesPage';
-import { isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
+import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
 import type { NodeRow, Study } from './study';
 import { useLive } from './useLive';
 
@@ -99,9 +100,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-// Before version 1, whoever created the study sees what is left, and can start a new draft from
-// this one: a signed draft never changes, because the ID of the study is its digest.
-function Left({ study }: { study: Study }) {
+// Before version 1, whoever created the study can start a new draft from this one: a signed draft
+// never changes, because the ID of the study is its digest.
+function StartOver({ study }: { study: Study }) {
   const navigate = useNavigate();
   const plan = keptPlan.read(study.summary.study_id);
   const unfinished = keptStudy.read() !== null;
@@ -111,14 +112,8 @@ function Left({ study }: { study: Study }) {
     navigate('/studies/new');
   };
   return (
-    <Section title="What is left">
-      <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5 text-[15px] leading-[22px]">
-        <li>Invite the people who run workflows with you, in People, and confirm each one who accepts.</li>
-        <li>
-          Sign version 1. {plan ? `${planWords(plan)[0]} ${leaveWords(plan.output_rules)}` : 'It says when the study ends and what may leave each node.'} Then each node decides.
-        </li>
-      </ol>
-      {!plan && <p className="m-0 mt-2 text-sm text-muted">This browser does not have the end and what may leave that you chose, so you choose them again when you sign version 1.</p>}
+    <Section title="Change what it is for, or its data">
+      <p className="m-0 text-[15px] leading-[22px] text-soft">You signed the draft, so it cannot change. Start a new study with the same values, change them there, and invite the people again.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={startOver}>Start over from this one</Button>
         <span className="text-sm text-muted">
@@ -131,14 +126,18 @@ function Left({ study }: { study: Study }) {
 
 function Status({ study, nodes, reload }: { study: Study; nodes: ReadList; reload: () => void }) {
   const version = latest(study.view);
+  const creating = !version && study.summary.role === 'proposer';
   return (
     <div className="flex flex-col gap-4">
       <NewsLine news={news(study)} />
-      {!version && study.summary.role === 'proposer' && <StudyPeople id={study.summary.study_id} ownName={personName(study.draft.proposer)} onChanged={reload} />}
-      {!version && study.summary.role === 'proposer' && <Left study={study} />}
+      {creating && <StudyPeople id={study.summary.study_id} ownName={personName(study.draft.proposer)} onChanged={reload} />}
+      {creating && <ProposerSign study={study} onSigned={reload} />}
+      {creating && <StartOver study={study} />}
+      {version && !study.facts.signedByMe && <MemberSign study={study} version={version} onSigned={reload} />}
       {version && (
         <Section title={`What each node decided about version ${version.version}`}>
-          <ul className="m-0 list-none p-0">
+          <WhoSigned version={version} waiting={study.nodes.some((row) => row.state === 'pending')} />
+          <ul className="m-0 mt-2 list-none p-0">
             {study.nodes.map((row) => (
               <li key={row.node} className="flex gap-3 border-0 border-b border-solid border-line-soft py-3 last:border-b-0">
                 <NodeMarks nodes={[row.node]} list={nodes} />
@@ -168,7 +167,7 @@ function Members({ study, nodes }: { study: Study; nodes: ReadList }) {
   const people = version
     ? version.study_version.members.map((m) => {
         const proposer = m.member === version.study_version.proposer;
-        const signed = proposer || version.acceptances.some((a) => a.member === m.member && a.version === version.version);
+        const signed = accepted(version, m.member);
         return {
           key: m.member,
           name: 'binding_token' in m ? personName(m) : m.member,
