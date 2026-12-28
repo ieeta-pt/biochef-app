@@ -47,11 +47,15 @@ async function nodeRows(version: StoredVersion, { list, expired }: ReadList): Pr
   });
 }
 
+export const accepted = (version: StoredVersion, member: string) =>
+  version.acceptances.some((a) => a.member === member && a.version === version.version && a.digest === version.digest);
+
 export function signedByMe(version: StoredVersion, sub: string | undefined): boolean {
   const me = version.study_version.members.find((m) => 'ls_aai_id' in m && m.ls_aai_id === sub);
-  // Whoever is not in the version has nothing to sign. Whoever proposed it signed the version itself.
-  if (!me || me.member === version.study_version.proposer) return true;
-  return version.acceptances.some((a) => a.member === me.member && a.version === version.version);
+  // Whoever is not in the version has nothing to sign. Whoever proposed it signs the version and
+  // an acceptance, and only the acceptance in the registry says both are there.
+  if (!me) return true;
+  return accepted(version, me.member);
 }
 
 async function waitingFor(id: string): Promise<StudyFacts['waiting']> {

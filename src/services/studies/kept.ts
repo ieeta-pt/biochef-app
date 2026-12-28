@@ -1,6 +1,6 @@
 import type { StudyForm, StudyPlan } from '../../core/studyDraft';
 import { session } from '../login/login';
-import type { StudyDraft } from './index';
+import type { Acceptance, StudyDraft, StudyVersion } from './index';
 
 // What a person writes for a new study stays in this browser, under their name, until it is signed
 // and the registry has it. The draft once signed stays too, so that sending again sends the same bytes.
@@ -56,4 +56,28 @@ export const keptStudy = {
 export const keptPlan = {
   read: (id: string) => read<StudyPlan>(whose((who) => planKey(who, id))),
   write: (id: string, plan: StudyPlan) => write(whose((who) => planKey(who, id)), plan),
+};
+
+// The join requests this person confirmed in this browser, by the digest worked out here from each
+// request and never the one the registry gives, in the order they were confirmed.
+export type Confirmed = { digest: string; at: string };
+const confirmedKey = (who: string, id: string) => `biochef.confirmed.${who}.${id}`;
+export const keptConfirmed = {
+  read: (id: string) => read<Confirmed[]>(whose((who) => confirmedKey(who, id))) ?? [],
+  add: (id: string, digest: string, at: Date) => {
+    const before = keptConfirmed.read(id).filter((c) => c.digest !== digest);
+    write(whose((who) => confirmedKey(who, id)), [...before, { digest, at: at.toISOString() }]);
+  },
+};
+
+// A version and an acceptance once signed, so that sending again sends the same bytes.
+export type KeptSigned = { version?: StudyVersion; acceptance?: Acceptance };
+const signedKey = (who: string, id: string) => `biochef.study-signed.${who}.${id}`;
+export const keptSigned = {
+  read: (id: string) => read<KeptSigned>(whose((who) => signedKey(who, id))) ?? {},
+  write: (id: string, value: KeptSigned) => write(whose((who) => signedKey(who, id)), value),
+  clear: (id: string) => {
+    const key = whose((who) => signedKey(who, id));
+    if (key) localStorage.removeItem(key);
+  },
 };

@@ -88,11 +88,13 @@ describe('what is happening in a study', () => {
     expect(await said(summary({ role: 'pending', proposer_name: null }), null)).toBe('Waiting for whoever created the study to confirm you');
   });
 
-  it('asks a member to sign the version, and not whoever proposed it', async () => {
+  it('asks a member to sign the version, and says when the acceptance of whoever proposed it is missing', async () => {
     const unsigned = view([version([at('node-a', 'pending')], { acceptances: [] })]);
     expect(await said(summary(), unsigned)).toBe('Waiting for you to sign version 1');
     svc.me = 'a@example.org';
-    expect(await said(summary({ role: 'proposer' }), unsigned)).toBe('Waiting for node-a');
+    expect(await said(summary({ role: 'proposer' }), unsigned)).toBe('Your acceptance is missing');
+    const proposerOnly = view([version([at('node-a', 'pending')], { acceptances: [{ ...V.acceptance, member: 'm-01' }] as never })]);
+    expect(await said(summary({ role: 'proposer' }), proposerOnly)).toBe('Waiting for node-a');
   });
 
   describe('with what each node decided', () => {

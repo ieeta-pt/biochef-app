@@ -1,11 +1,12 @@
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { digest } from '../../core/signed';
 import { emailProblem } from '../../core/studyDraft';
 import { shortDay } from '../../core/studyNews';
 import { ApiError } from '../../services/http';
 import { studies } from '../../services/studies';
 import type { Invitation } from '../../services/studies';
-import { keptPlan } from '../../services/studies/kept';
+import { keptConfirmed, keptPlan } from '../../services/studies/kept';
 import { Button } from '../../ui/Button';
 import { Field } from '../../ui/Field';
 import { focusRing } from '../../ui/focus';
@@ -61,6 +62,8 @@ function Confirm({ person, id, done }: { person: Asking; id: string; done: (text
     setProblem('');
     try {
       await (yes ? studies.acceptJoinRequest : studies.refuseJoinRequest)(id, person.request.digest);
+      // Version 1 takes only whoever was confirmed here, by the digest of the request worked out here.
+      if (yes) keptConfirmed.add(id, await digest(person.request.join_request), new Date());
       if (!yes) toast({ title: `You refused ${person.name}`, body: 'What they sent is deleted. You can invite them again.' });
       done();
     } catch (error) {
@@ -151,7 +154,7 @@ function InvitationRow({ invitation, id, refresh }: { invitation: Invitation; id
 }
 
 // Before version 1, whoever created the study invites people here and confirms each one who accepts.
-export function StudyPeople({ id, ownName }: { id: string; ownName: string }) {
+export function StudyPeople({ id, ownName, onChange }: { id: string; ownName: string; onChange?: () => void }) {
   const [people, setPeople] = useState<People | null>(null);
   const [failed, setFailed] = useState('');
   const [notice, setNotice] = useState('');
@@ -163,7 +166,8 @@ export function StudyPeople({ id, ownName }: { id: string; ownName: string }) {
   const refresh = useCallback((text?: string) => {
     setNotice(text ?? '');
     setAttempt((n) => n + 1);
-  }, []);
+    onChange?.();
+  }, [onChange]);
 
   useEffect(() => {
     let current = true;

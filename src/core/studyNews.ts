@@ -65,6 +65,7 @@ export function studyNews(facts: StudyFacts, now: Date): News {
   if (facts.version === null && facts.role === 'proposer') return { text: notSigned(facts.waiting), tone: 'waiting' };
   if (facts.role === 'pending') return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to confirm you`, tone: 'waiting' };
   if (facts.version === null) return { text: 'Not signed yet', tone: 'waiting' };
+  if (!facts.signedByMe && facts.role === 'proposer') return { text: 'Your acceptance is missing', tone: 'problem' };
   if (!facts.signedByMe) return { text: `Waiting for you to sign version ${facts.version}`, tone: 'waiting' };
 
   const refused = where(facts.nodes, 'refused');

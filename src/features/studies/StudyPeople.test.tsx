@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { keyCode, tokenClaims } from '../../core/signed';
+import { digest, keyCode, tokenClaims } from '../../core/signed';
 import { ApiError } from '../../services/http';
 import { realList, summary, V, view } from './fixtures';
 import StudiesPage from './StudiesPage';
@@ -169,6 +169,8 @@ describe('the people of a study before version 1', () => {
     fireEvent.click(screen.getByRole('button', { name: 'It is the same, confirm' }));
     await settle();
     expect(svc.calls).toEqual([`accept ${V.join_request_digest}`]);
+    // Version 1 takes only whoever was confirmed here, by the digest worked out from the request.
+    expect(localStorage.getItem(`biochef.confirmed.${V.issuer}#b@example.org.${V.study_id}`)).toContain(await digest(V.join_request));
   });
 
   it('says what failed and only lets refuse a request that does not check', async () => {

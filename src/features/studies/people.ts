@@ -46,7 +46,7 @@ export type Asking = {
 };
 export type People = { invitations: Invitation[]; asking: Asking[]; confirmed: Asking[] };
 
-async function asking(request: StoredJoinRequest, id: string, invitations: Invitation[], trust: Trust | null): Promise<Asking> {
+export async function asking(request: StoredJoinRequest, id: string, invitations: Invitation[], trust: Trust | null): Promise<Asking> {
   const doc = request.join_request;
   const email = tokenClaims(doc.binding_token).email;
   return {

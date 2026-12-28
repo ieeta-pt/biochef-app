@@ -11,7 +11,8 @@ import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { AcceptedCard, EmailedInvitations, InviteCard } from './Invitations';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
-import { loadStudies, news, studyName } from './study';
+import { MemberSign } from './SignVersion';
+import { latest, loadStudies, news, studyName } from './study';
 import type { Study } from './study';
 import { useLive } from './useLive';
 
@@ -69,6 +70,10 @@ export default function StudiesPage() {
   }
   const count = data.studies.length;
   const accepted = data.studies.filter((s) => s.summary.role === 'pending');
+  const toSign = data.studies.flatMap((s) => {
+    const version = latest(s.view);
+    return version && !s.facts.signedByMe ? [[s, version] as const] : [];
+  });
   return (
     <Page title="Studies" lead={lead} actions={newStudy}>
       {problem && updatedAt && <div className="mb-4"><NotUpdated since={updatedAt} problem={problem} retry={retry} /></div>}
@@ -76,6 +81,7 @@ export default function StudiesPage() {
       <div className="mb-6 flex flex-col gap-3 empty:hidden">
         <InviteCard nodes={data.nodes} onAnswered={retry} />
         {accepted.map((study) => <AcceptedCard key={study.summary.study_id} study={study} onWithdrawn={retry} />)}
+        {toSign.map(([study, version]) => <MemberSign key={study.summary.study_id} study={study} version={version} onSigned={retry} />)}
         {/* The invitation opened from its link is the card above, and an email says nothing more. */}
         {!openedInvitation.read() && <EmailedInvitations invitations={data.invitations} />}
       </div>
