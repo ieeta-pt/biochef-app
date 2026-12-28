@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { stepsInOrder } from '../../core/approvals';
 import type { ApprovedWorkflow } from '../../core/approvals';
-import { NOT_CHECKED } from '../../core/approvals';
-import { bar, changing, refusalReason, started, STILL, runText, runTone, why, whatHappened } from '../../core/runs';
+import { bar, changing, runWords, started, STILL, runTone, whatHappened } from '../../core/runs';
 import type { Latest, Piece, RefusalCheck, RunTone } from '../../core/runs';
 import { cancelRun } from '../../services/runs';
 import { Button, linkAsButton } from '../../ui/Button';
@@ -18,16 +17,6 @@ const PIECE: Record<Piece, string> = { done: 'bg-ok', now: 'bg-warn', failed: 'b
 
 export const joinsIn = (canvas: unknown) => ((canvas as { nodes?: { type?: string }[] } | null)?.nodes ?? []).some((n) => n.type === 'combineNode');
 export const stepsOf = (workflow: unknown) => stepsInOrder(workflow as ApprovedWorkflow);
-
-// The words of a run in a node, with the reason when it is checked.
-export function runWords(run: Latest, check: RefusalCheck | undefined, offline: boolean): { text: string; reason: string | null; todo: string; again: boolean } {
-  const text = runText(run.task, offline);
-  if (run.task.state === 'refused' && check !== 'signed') {
-    return { text, reason: check === 'not checked' ? NOT_CHECKED : `Refused, but the answer is not signed by ${run.task.node}.`, todo: '', again: true };
-  }
-  const known = why(run.task, refusalReason(run.task));
-  return { text, reason: known?.text ?? null, todo: known?.todo ?? '', again: known?.again ?? ['canceled', 'partial_delivered'].includes(run.task.state) };
-}
 
 // A piece for each step, and the block that joins in the editor. Without the step, it only says it runs.
 export function Bar({ run, steps, joins }: { run: Latest; steps: number; joins: boolean }) {

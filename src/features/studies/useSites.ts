@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { coordinator } from '../../services/coordinator';
 
 type Status = 'online' | 'degraded' | 'offline';
-// Who is online, from the coordinator. Null while it reads, and false when it did not answer.
-export function useSites(again: number | undefined): Map<string, Status> | null | false {
+// Who is online, from the coordinator, read each time `again` changes. Null while it reads, and false
+// when it did not answer.
+export function useSites(again: unknown): Map<string, Status> | null | false {
   const [sites, setSites] = useState<Map<string, Status> | null | false>(null);
   useEffect(() => {
     let live = true;

@@ -5,6 +5,7 @@ import { NeedsLogin } from '../../services/http';
 import { session } from '../../services/login/login';
 import { followRun } from '../../services/runs';
 import type { ReadList } from '../../services/siteList';
+import { readAgain } from '../../services/studiesFeed';
 import { OPENED } from './opened';
 import { runFacts, runsFrom } from './study';
 import type { Runs, Study } from './study';
@@ -61,6 +62,8 @@ export function useFollow(jobs: Job[] | undefined): Followed {
             },
             stop.signal,
           );
+          // It is over. The bar says so now, and not at its next turn.
+          readAgain();
           return;
         } catch (error) {
           if (stop.signal.aborted) return;

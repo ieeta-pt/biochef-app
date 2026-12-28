@@ -7,6 +7,7 @@ import { at, nodeKeys, realList, summary, V, version, view } from './fixtures';
 import { settle } from './settle';
 import StudiesPage from './StudiesPage';
 import StudyPage from './StudyPage';
+import { readAgain, SETTLE_MS } from '../../services/studiesFeed';
 import { EVERY_MS } from './useLive';
 
 const svc = vi.hoisted(() => ({
@@ -193,6 +194,18 @@ describe('the list of studies', () => {
     expect(screen.getByRole('link', { name: /QC across sites/ })).toBeTruthy();
     expect(screen.getByText('Not updated since 10:42')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('reads again, once, when something changed from elsewhere, as from a notice of the bar over the page', async () => {
+    await open('/studies');
+    expect(screen.getByRole('link', { name: /Rare variants/ })).toBeTruthy();
+    svc.list = [];
+    act(() => (readAgain(), readAgain()));
+    await settle();
+    expect(screen.getByRole('link', { name: /Rare variants/ })).toBeTruthy();
+    await act(() => new Promise((resolve) => setTimeout(resolve, SETTLE_MS + 20)));
+    await settle();
+    expect(screen.queryByRole('link', { name: /Rare variants/ })).toBeNull();
   });
 
   it('when the session ends, stops asking and has the button that signs in, with what it had still there', async () => {

@@ -8,6 +8,8 @@ vi.mock('../features/explore/ExplorePage', () => ({ default: () => <p>The tools<
 vi.mock('../pages/ToolsPage', () => ({ default: ({ toolId }: { toolId: string }) => <p>Trying {toolId}</p> }));
 vi.mock('./BuildPage', () => ({ default: () => <p>The builder</p> }));
 vi.mock('../features/studies/StudiesPage', () => ({ default: () => <p>The list of studies</p> }));
+// What the bar asks of the studies has its own tests, in needs.test.tsx. Here nothing asks the network.
+vi.mock('../features/studies/useNeeds', () => ({ useNeeds: () => null }));
 vi.mock('../pages/AboutPage', async () => {
   throw new Error('The file did not come');
 });

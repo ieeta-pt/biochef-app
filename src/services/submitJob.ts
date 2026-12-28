@@ -13,6 +13,7 @@ import type { SiteNode } from './siteList';
 import { keyOf, SENDING, sentRuns, unsentRuns } from './sendStore';
 import type { Unsent } from './sendStore';
 import { studiesSettings } from './studiesConfig';
+import { readAgain as readStudiesAgain } from './studiesFeed';
 import { studies } from './studies';
 import type { StoredVersion } from './studies';
 
@@ -224,6 +225,8 @@ export async function sendAgain(unsent: Unsent): Promise<Sent> {
     const response = await send('The coordinator', new Request(url, { method: 'POST', body: unsent.body, headers: { 'Content-Type': 'application/json', Accept: 'application/json' } }));
     const job = (await response.json()) as { job_id: string };
     await unsentRuns.remove(unsent.key);
+    // So that the bar shows it running at once.
+    readStudiesAgain();
     return { jobId: job.job_id, studyId: unsent.studyId, nodes: unsent.nodes };
   } catch (error) {
     if (refused(error)) {

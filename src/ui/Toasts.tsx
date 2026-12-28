@@ -81,7 +81,8 @@ export function Toasts() {
   return (
     <Toast.Provider toastManager={manager} limit={3}>
       <Toast.Portal>
-        <Toast.Viewport className="fixed bottom-[calc(var(--dock-height,0px)+24px)] left-[calc(var(--bar-width,0px)+24px)] z-50 flex flex-col-reverse gap-2 outline-none narrow:right-4 narrow:bottom-[calc(var(--dock-height,0px)+16px)] narrow:left-4">
+        {/* Over a panel or a dialog that is open, on a phone too. */}
+        <Toast.Viewport className="fixed bottom-[calc(var(--dock-height,0px)+24px)] left-[calc(var(--bar-width,0px)+24px)] z-[60] flex flex-col-reverse gap-2 outline-none narrow:right-4 narrow:bottom-[calc(var(--dock-height,0px)+16px)] narrow:left-4">
           <ToastList />
         </Toast.Viewport>
       </Toast.Portal>

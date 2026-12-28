@@ -68,6 +68,7 @@ vi.mock('./coordinator', () => ({ coordinator: () => ({ GET: async () => ({ data
 vi.mock('./studiesConfig', () => ({ studiesSettings: () => ({ coordinatorUrl: 'https://coordinator.test' }) }));
 
 const { NotSent, SEND, comeBack, sendAgain, startSend, unsentOf } = await import('./submitJob');
+const { onReadAgain } = await import('./studiesFeed');
 
 type Task = { job_request: Record<string, string>; signature: unknown; payload: { enc: string; ciphertext: string }; sealed_token?: { enc: string; ciphertext: string } };
 type Body = { request_id: string; tasks: Task[] };
@@ -237,8 +238,16 @@ describe('sending a run', () => {
     const [unsent] = await unsentOf('study-1');
     expect(unsent.body).toBe(posted[0]);
 
+    // The bar shows it running once the coordinator has it, and not before.
+    const told = vi.fn();
+    const stop = onReadAgain(told);
+    await sendAgain(unsent).catch(() => undefined);
+    expect(told).not.toHaveBeenCalled();
     answer = async () => new Response(JSON.stringify({ job_id: 'job-1' }), { status: 201 });
     expect(await sendAgain(unsent)).toEqual({ jobId: 'job-1', studyId: 'study-1', nodes: ['node-a'] });
+    expect(told).toHaveBeenCalledTimes(1);
+    stop();
+    posted.splice(1, 1);
     expect(posted[1]).toBe(posted[0]);
     expect(await unsentOf('study-1')).toEqual([]);
 

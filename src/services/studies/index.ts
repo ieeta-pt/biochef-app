@@ -2,6 +2,7 @@ import type { AtNode } from '../../core/decisions';
 import type { Schemas } from '../coordinator';
 import { sendJson } from '../http';
 import { studiesSettings } from '../studiesConfig';
+import { readAgain } from '../studiesFeed';
 
 // The studies registry describes its bodies as objects with no shape, so the routes are written
 // here by hand. The signed documents are the same models the coordinator describes.
@@ -50,7 +51,12 @@ export type AboutWorkflow = { name: string; canvas: unknown };
 
 const SERVICE = 'The studies registry';
 const url = (path: string) => `${studiesSettings().studiesUrl}/api/v1${path}`;
-const call = async <T>(method: string, path: string, body?: unknown) => sendJson<T>(SERVICE, url(path), method, body);
+// After anything the person changed, what the tab had read is old.
+const call = async <T>(method: string, path: string, body?: unknown) => {
+  const answer = await sendJson<T>(SERVICE, url(path), method, body);
+  if (method !== 'GET') readAgain();
+  return answer;
+};
 const at = (id: string, ...rest: (string | number)[]) =>
   ['/studies', id, ...rest].map((part, index) => (index === 0 ? part : encodeURIComponent(String(part)))).join('/');
 

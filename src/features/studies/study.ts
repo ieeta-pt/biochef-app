@@ -1,6 +1,7 @@
 import { byName, versionCells, workflowCells } from '../../core/approvals';
 import type { Cell, VersionCell } from '../../core/approvals';
 import { inTurns } from '../../core/inTurns';
+import { KEPT_DAYS } from '../../core/results';
 import { accessSaid, checkRefusal, latestTasks, refusalReason, STILL } from '../../core/runs';
 import type { Job, Latest, RefusalCheck } from '../../core/runs';
 import { keysNonce, tokenClaims } from '../../core/signed';
@@ -13,6 +14,8 @@ import { readSiteList, SiteListError } from '../../services/siteList';
 import { openedRuns } from './opened';
 import type { ReadList } from '../../services/siteList';
 import { readRuns } from '../../services/runs';
+import { shared } from '../../services/studiesFeed';
+import type { Reader } from '../../services/studiesFeed';
 import { studies } from '../../services/studies';
 import type { MyInvitation, StoredVersion, StoredWorkflow, StudyDraft, StudySummary, StudyView } from '../../services/studies';
 
@@ -23,6 +26,9 @@ export type Mine = { at: string; code: string | null };
 // A workflow of the latest version, with the digest made here from what the registry keeps, and
 // what each node of the version decided about it.
 export type Approvals = { stored: StoredWorkflow; digest: string | null; cells: Cell[] };
+
+// Read through the tab's shared reads, by person, so that the bar and an open page ask once.
+const feed = <T>(key: string, load: () => Promise<T>, by: Reader) => shared(`${session()?.person.sub ?? ''} ${key}`, load, by);
 export type Study = {
   summary: StudySummary;
   view: StudyView | null;
@@ -35,6 +41,9 @@ export type Study = {
   left?: Map<string, string>;
   // The person's own runs. Null when the coordinator did not answer: what the registry says still shows.
   runs?: Runs | null;
+  // Whoever created a study with no version: who accepted and waits to be confirmed, and how many were.
+  asking?: { name: string; at: string; digest: string }[];
+  confirmed?: number;
 };
 export type Runs = { jobs: Job[]; latest: Map<string, Map<string, Latest>>; access: Map<string, Latest>; checks: Map<string, RefusalCheck> };
 export const checkKey = (jobId: string, node: string) => `${jobId}/${node}`;
@@ -85,7 +94,8 @@ export function accessRefusals(runs: Runs | null | undefined, version: StoredVer
 }
 
 // One that could not be read. It has its row all the same, and the others are not lost with it.
-export type Unread = { summary: StudySummary; unread: true };
+// A study that ended long ago is not read in the list, only named, so its row says it ended.
+export type Unread = { summary: StudySummary; unread: true; ended?: true };
 
 export const latest = (view: StudyView | null): StoredVersion | undefined =>
   view?.versions.reduce<StoredVersion | undefined>((last, v) => (!last || v.version > last.version ? v : last), undefined);
@@ -116,11 +126,13 @@ export function signedByMe(version: StoredVersion, sub: string | undefined): boo
   return accepted(version, me.member);
 }
 
-async function waitingFor(id: string): Promise<StudyFacts['waiting']> {
+async function waitingFor(id: string): Promise<{ waiting: StudyFacts['waiting']; asking: Study['asking']; confirmed: number }> {
   const [requests, invitations] = await Promise.all([studies.joinRequests(id), studies.invitations(id)]);
+  const asking = requests.filter((r) => !r.accepted && r.left_at === null);
   return {
-    toConfirm: requests.filter((r) => !r.accepted && r.left_at === null).length,
-    notUsed: invitations.filter((i) => i.state === 'sent' || i.state === 'not_sent').length,
+    confirmed: requests.filter((r) => r.accepted && r.left_at === null).length,
+    waiting: { toConfirm: asking.length, notUsed: invitations.filter((i) => i.state === 'sent' || i.state === 'not_sent').length },
+    asking: asking.map((r) => ({ name: personName(r.join_request as { ls_aai_id: string; binding_token: string }), at: (r.join_request as { at: string }).at, digest: r.digest })),
   };
 }
 
@@ -137,7 +149,7 @@ const whoLeft = (id: string): Promise<Study['left']> =>
 
 // `whole` is for the page of one study. The list of the studies says only what is happening, and for
 // that it is enough to check the newest version of each workflow the nodes were asked about.
-export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = true): Promise<Study> {
+export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = true, by: Reader = 'page'): Promise<Study> {
   const base = { role: summary.role, proposerName: summary.proposer_name, version: summary.latest_version };
   if (summary.role === 'pending') {
     const rows = summary.nodes.map((node): VersionCell => ({ node, state: 'pending', at: null, comment: null }));
@@ -147,7 +159,7 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
     const mine = request && { at: request.at, code: same ? keys!.code : null };
     return { summary, view: null, draft, nodes: rows, facts: { ...base, endsAt: summary.ends_at, signedByMe: true, nodes: rows, workflows: 0 }, mine };
   }
-  const view = await studies.view(summary.study_id);
+  const view = await feed(`view ${summary.study_id}`, () => studies.view(summary.study_id), by);
   const version = latest(view);
   const listed = { nodes: nodes.list.nodes, expired: nodes.expired };
   const rows = version ? await versionCells(version, listed) : [];
@@ -157,7 +169,7 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
     ? await Promise.all((whole ? workflows : newest()).map(async (stored) => ({ stored, ...(await workflowCells(stored, version, listed)) })))
     : [];
   const reading = version
-    ? readRuns(summary.study_id).then(
+    ? feed(`runs ${summary.study_id}`, () => readRuns(summary.study_id), by).then(
         (jobs) => runsFrom(jobs, workflows.map((w) => w.digest), listed),
         (error: unknown) => {
           if (error instanceof NeedsLogin) throw error;
@@ -166,7 +178,12 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
         },
       )
     : undefined;
-  const [runs, left] = await Promise.all([reading, whole && version && summary.role === 'proposer' ? whoLeft(summary.study_id) : undefined]);
+  const creating = summary.role === 'proposer';
+  const [runs, left, people] = await Promise.all([
+    reading,
+    whole && version && creating ? whoLeft(summary.study_id) : undefined,
+    !version && creating ? waitingFor(summary.study_id) : undefined,
+  ]);
   const facts: StudyFacts = {
     ...base,
     runs: runs ? runFacts(runs, session()?.person.sub) : undefined,
@@ -176,32 +193,36 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
     unsigned: version ? unsigned(version).map(memberName) : [],
     nodes: rows,
     workflows: workflows.filter((w) => !w.withdrawn).length,
-    waiting: !version && summary.role === 'proposer' ? await waitingFor(summary.study_id) : undefined,
+    waiting: people?.waiting,
     asked: byName(approvals).flatMap(({ name, main }) =>
       main.stored.withdrawn ? [] : [{ name, nodes: main.cells.flatMap(({ node, state }) => (state === 'not sent' ? [] : [{ node, state }])) }],
     ),
   };
-  return { summary, view, draft: view.draft, nodes: rows, facts, approvals, runs, left };
+  return { summary, view, draft: view.draft, nodes: rows, facts, approvals, runs, left, asking: people?.asking, confirmed: people?.confirmed };
 }
 
 export type Loaded = { studies: (Study | Unread)[]; nodes: ReadList; invitations: MyInvitation[] };
 export const isRead = (study: Study | Unread): study is Study => !('unread' in study);
 
 // Without them the studies still show.
-const myInvitations = () =>
-  studies.myInvitations().catch((error: unknown): MyInvitation[] => {
+const myInvitations = (by: Reader) =>
+  feed('invitations', () => studies.myInvitations(), by).catch((error: unknown): MyInvitation[] => {
     if (error instanceof NeedsLogin) throw error;
     console.warn('The invitations were not shown', error);
     return [];
   });
 
-export async function loadStudies(only?: string): Promise<Loaded> {
-  const [summaries, nodes, invitations] = await Promise.all([studies.list(), readSiteList(), only === undefined ? myInvitations() : []]);
-  if (only !== undefined) return { studies: await Promise.all(summaries.filter((s) => s.study_id === only).map((s) => loadStudy(s, nodes))), nodes, invitations };
+export async function loadStudies(only?: string, by: Reader = 'page'): Promise<Loaded> {
+  const [summaries, nodes, invitations] = await Promise.all([feed('list', () => studies.list(), by), feed('sites', readSiteList, by), only === undefined ? myInvitations(by) : []]);
+  if (only !== undefined) return { studies: await Promise.all(summaries.filter((s) => s.study_id === only).map((s) => loadStudy(s, nodes, true, by))), nodes, invitations };
   let problem: unknown;
+  const now = Date.now();
   const read = await inTurns(summaries, async (summary): Promise<Study | Unread | null> => {
+    // The runs it had go on after a study ends, and their results come. Once the coordinator keeps
+    // none, nothing in it changes, so the list does not ask for it again. Its page does.
+    if (summary.role !== 'pending' && summary.ends_at && Date.parse(summary.ends_at) + KEPT_DAYS * 24 * 3600_000 <= now) return { summary, unread: true, ended: true };
     try {
-      return await loadStudy(summary, nodes, false);
+      return await loadStudy(summary, nodes, false, by);
     } catch (error) {
       if (error instanceof NeedsLogin) throw error;
       // The person left it, or was taken out, after the list came.

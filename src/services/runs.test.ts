@@ -12,9 +12,11 @@ vi.mock('./coordinator', () => ({
       const { limit, before } = params.query;
       return { data: listed.jobs.filter((j) => before === undefined || j.submitted_at < before).slice(0, limit) };
     },
+    POST: async () => ({ data: { job_id: 'j1', state: 'canceled' } }),
   }),
 }));
-const { followRun, readRuns } = await import('./runs');
+const { cancelRun, followRun, readRuns } = await import('./runs');
+const { onReadAgain } = await import('./studiesFeed');
 const { NeedsLogin } = await import('./http');
 
 const state = (s: string) => JSON.stringify({ job_id: 'j1', state: s, tasks: [] });
@@ -38,6 +40,18 @@ describe('the runs of a study', () => {
     listed.jobs = listed.jobs.slice(0, 3);
     expect(await readRuns('s1')).toHaveLength(3);
     expect(listed.asked).toHaveLength(1);
+  });
+});
+
+describe('cancelling a run', () => {
+  it('tells whoever shows the studies that something changed', async () => {
+    const told = vi.fn();
+    const stop = onReadAgain(told);
+    await readRuns('s1');
+    expect(told).not.toHaveBeenCalled();
+    expect((await cancelRun('j1')).state).toBe('canceled');
+    expect(told).toHaveBeenCalledTimes(1);
+    stop();
   });
 });
 

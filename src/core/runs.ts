@@ -1,3 +1,4 @@
+import { NOT_CHECKED } from './approvals';
 import type { Decision, ListedNode } from './decisions';
 import { verifyNode } from './signed';
 
@@ -142,6 +143,16 @@ export async function checkRefusal(job: Job, task: Task, list: { nodes: ListedNo
 }
 
 export const refusalReason = (task: Task) => (typeof task.refusal?.decision.reason === 'string' ? task.refusal.decision.reason : null);
+
+// The words of a run in a node, with the reason when it is checked.
+export function runWords(run: Latest, check: RefusalCheck | undefined, offline: boolean): { text: string; reason: string | null; todo: string; again: boolean } {
+  const text = runText(run.task, offline);
+  if (run.task.state === 'refused' && check !== 'signed') {
+    return { text, reason: check === 'not checked' ? NOT_CHECKED : `Refused, but the answer is not signed by ${run.task.node}.`, todo: '', again: true };
+  }
+  const known = why(run.task, refusalReason(run.task));
+  return { text, reason: known?.text ?? null, todo: known?.todo ?? '', again: known?.again ?? ['canceled', 'partial_delivered'].includes(run.task.state) };
+}
 
 // What to paste where the person talks to the node's manager.
 export function whatHappened(job: Job, task: Task, words: string, reason: string | null): string {

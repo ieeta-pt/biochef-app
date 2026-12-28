@@ -4,6 +4,7 @@ import { coordinator } from './coordinator';
 import { ApiError, NeedsLogin } from './http';
 import { idToken } from './login/login';
 import { studiesSettings } from './studiesConfig';
+import { readAgain } from './studiesFeed';
 
 // The most the coordinator gives at a time, and the most pages read, for a study nobody would have.
 const PAGE = 100;
@@ -25,6 +26,7 @@ export async function readRuns(studyId: string): Promise<Job[]> {
 // Only whoever sent it. Each node stops the next time it checks in.
 export async function cancelRun(jobId: string): Promise<Job> {
   const { data } = await coordinator().POST('/api/v1/jobs/{job_id}/cancel', { params: { path: { job_id: jobId } } });
+  readAgain();
   return data as Job;
 }
 

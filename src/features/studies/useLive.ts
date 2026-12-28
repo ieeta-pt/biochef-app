@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NeedsLogin } from '../../services/http';
+import { onReadAgain, readAgain, SETTLE_MS } from '../../services/studiesFeed';
 import { SIGN_IN_AGAIN } from './again';
 import type { Again } from './again';
 import { problemText } from './study';
@@ -26,6 +27,7 @@ export function useLive<T>(load: () => Promise<T>): Live<T> {
   const asked = useRef(0);
   const reading = useRef(false);
   const stopped = useRef(false);
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -51,14 +53,27 @@ export function useLive<T>(load: () => Promise<T>): Live<T> {
     const again = () => document.visibilityState === 'visible' && !reading.current && !stopped.current && read();
     const timer = setInterval(again, EVERY_MS);
     document.addEventListener('visibilitychange', again);
+    // Something was changed from elsewhere, as from a notice of the bar over this page.
+    const stop = onReadAgain(() => {
+      clearTimeout(settling.current);
+      settling.current = setTimeout(() => !stopped.current && read(), SETTLE_MS);
+    });
     return () => {
       asked.current++;
+      stop();
+      clearTimeout(settling.current);
       clearInterval(timer);
       document.removeEventListener('visibilitychange', again);
     };
   }, [read, load]);
 
-  return { ...state, again: signedOut ? SIGN_IN_AGAIN : { label: 'Try again', go: read }, reload: read };
+  // After something the person did, what the tab read is old, for the bar too.
+  const reload = useCallback(() => {
+    readAgain();
+    clearTimeout(settling.current);
+    void read();
+  }, [read]);
+  return { ...state, again: signedOut ? SIGN_IN_AGAIN : { label: 'Try again', go: reload }, reload };
 }
 
 export const timeText = (at: Date) => at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

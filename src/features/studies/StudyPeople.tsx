@@ -53,7 +53,7 @@ function UnsentLink({ address }: { address: string }) {
   );
 }
 
-function Confirm({ person, id, done }: { person: Asking; id: string; done: (text?: string) => void }) {
+export function Confirm({ person, id, done }: { person: Asking; id: string; done: (text?: string) => void }) {
   const [busy, setBusy] = useState<'yes' | 'no' | null>(null);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const decide = async (yes: boolean) => {
