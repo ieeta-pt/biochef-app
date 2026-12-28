@@ -207,7 +207,7 @@ export function needsOf(studies: NeedsStudy[], invitations: NeedsInvitation[], o
         study: study.name,
         studyId: study.id,
         title: `Sign version 1 of ${study.name}`,
-        text: 'Everyone you invited is in. Version 1 starts with your signature, and then they sign it.',
+        text: 'Nobody waits to join or to be confirmed. Version 1 starts with your signature, and then the others sign it.',
         at: null,
         to: path(study.id),
         acts: true,
