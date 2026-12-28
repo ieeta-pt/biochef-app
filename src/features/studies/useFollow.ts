@@ -81,8 +81,9 @@ export function useFollow(jobs: Job[] | undefined): Followed {
   return { jobs: followed, since, signedOut };
 }
 
-// The list with what came live in place of what the list said, when it is newer.
-export const withFollowed = (jobs: Job[], followed: Map<string, Job>) => jobs.map((job) => followed.get(job.job_id) ?? job);
+// The list with what came live in place of what the list said. A run the list gives as ended has
+// ended, whatever came live before, as when it was cancelled after its stream closed.
+export const withFollowed = (jobs: Job[], followed: Map<string, Job>) => jobs.map((job) => (changing(job) ? followed.get(job.job_id) ?? job : job));
 
 // The study with what came live in its runs, and the phrase of the study made again with them.
 export function useLiveStudy(study: Study, list: ReadList): { study: Study; followed: Followed } {

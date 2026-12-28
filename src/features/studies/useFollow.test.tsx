@@ -11,7 +11,7 @@ vi.mock('../../services/runs', () => ({
       calls.list.push({ id, signal, onState, settle: { ok, fail } });
     }),
 }));
-const { useFollow, LIVE_AT_ONCE } = await import('./useFollow');
+const { useFollow, LIVE_AT_ONCE, withFollowed } = await import('./useFollow');
 
 const job = (id: string, state = 'running', task = 'running'): Job => ({ job_id: id, request_id: id, state, study_id: 's', study_version: 1, submitted_at: '2027-01-10T11:00:00Z', submitted_by: 'a', workflow_digest: 'w', tasks: [{ node: 'n', state: task }] });
 const open = () => calls.list.filter((c) => !c.signal.aborted);
@@ -74,5 +74,11 @@ describe('following runs live', () => {
     expect(result.current.signedOut).toBe(true);
     await act(async () => void vi.advanceTimersByTime(120_000));
     expect(open()).toEqual([]);
+  });
+
+  it('takes what came live over the list, unless the list gives the run as ended', () => {
+    const followed = new Map([['a', job('a', 'running', 'barrier_1')], ['b', job('b', 'running', 'queued')]]);
+    const merged = withFollowed([job('a', 'running', 'running'), job('b', 'canceled', 'canceled')], followed);
+    expect(merged.map((j) => j.tasks[0].state)).toEqual(['barrier_1', 'canceled']);
   });
 });
