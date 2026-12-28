@@ -1,6 +1,5 @@
 import { STILL } from '../../core/runs';
 import type { Job } from '../../core/runs';
-import { DELIVERED } from '../../core/results';
 import { behindClock, END_WORDS, endBody } from '../../core/studyEnd';
 import type { EndDoc } from '../../core/studyEnd';
 import { shortDay } from '../../core/studyNews';
@@ -26,10 +25,10 @@ export class NoKeys extends Error {
 // The runs this person started that a node still has to do. The coordinator lists only theirs.
 export const runsGoing = (jobs: Job[] | undefined) => (jobs ?? []).filter((job) => job.tasks.some((task) => STILL.has(task.state)));
 
-// The runs with a result this person has not opened in this browser.
+// The runs with a result this person has not opened in this browser. One held back has none to open.
 export function unopened(jobs: Job[] | undefined, sub: string | undefined): number {
   const opened = openedRuns(sub);
-  return (jobs ?? []).filter((job) => !opened.has(job.job_id) && job.tasks.some((task) => DELIVERED.has(task.state))).length;
+  return (jobs ?? []).filter((job) => !opened.has(job.job_id) && job.tasks.some((task) => task.state === 'partial_delivered')).length;
 }
 
 // Signed with the draft's key, for the newest version the registry has.

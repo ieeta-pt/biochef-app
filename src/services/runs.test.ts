@@ -4,7 +4,19 @@ import type { Job } from '../core/runs';
 
 vi.mock('./login/login', () => ({ idToken: () => 'id-token', NeedsLogin: class NeedsLogin extends Error {} }));
 vi.mock('./studiesConfig', () => ({ studiesSettings: () => ({ coordinatorUrl: 'https://coordinator.test' }) }));
-const { followRun } = await import('./runs');
+const listed = vi.hoisted(() => ({ jobs: [] as { job_id: string; submitted_at: string }[], asked: [] as unknown[] }));
+vi.mock('./coordinator', () => ({
+  coordinator: () => ({
+    GET: async (_path: string, { params }: { params: { query: { limit: number; before?: string } } }) => {
+      listed.asked.push(params.query);
+      const { limit, before } = params.query;
+      return { data: listed.jobs.filter((j) => before === undefined || j.submitted_at < before).slice(0, limit) };
+    },
+    POST: async () => ({ data: { job_id: 'j1', state: 'canceled' } }),
+  }),
+}));
+const { cancelRun, followRun, readRuns } = await import('./runs');
+const { onReadAgain } = await import('./studiesFeed');
 const { NeedsLogin } = await import('./http');
 
 const state = (s: string) => JSON.stringify({ job_id: 'j1', state: s, tasks: [] });
@@ -17,6 +29,31 @@ const stream = (chunks: string[]) =>
   });
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('the runs of a study', () => {
+  it('reads every page the coordinator has, and asks once when they fit in one', async () => {
+    listed.jobs = Array.from({ length: 230 }, (_, i) => ({ job_id: `j${i}`, submitted_at: new Date(Date.UTC(2027, 0, 20) - i * 60_000).toISOString() }));
+    const all = await readRuns('s1');
+    expect(all.map((j) => j.job_id)).toEqual(listed.jobs.map((j) => j.job_id));
+    expect(listed.asked).toEqual([{ limit: 100, before: undefined }, { limit: 100, before: listed.jobs[99].submitted_at }, { limit: 100, before: listed.jobs[199].submitted_at }]);
+    listed.asked = [];
+    listed.jobs = listed.jobs.slice(0, 3);
+    expect(await readRuns('s1')).toHaveLength(3);
+    expect(listed.asked).toHaveLength(1);
+  });
+});
+
+describe('cancelling a run', () => {
+  it('tells whoever shows the studies that something changed', async () => {
+    const told = vi.fn();
+    const stop = onReadAgain(told);
+    await readRuns('s1');
+    expect(told).not.toHaveBeenCalled();
+    expect((await cancelRun('j1')).state).toBe('canceled');
+    expect(told).toHaveBeenCalledTimes(1);
+    stop();
+  });
+});
 
 describe('following a run', () => {
   it('reads an event cut in half, two in one piece, and leaves a comment out', async () => {

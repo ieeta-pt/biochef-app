@@ -1,5 +1,5 @@
-import { latestTasks, STILL } from './runs';
-import type { Job, Task } from './runs';
+import { latestTasks, refusalReason, runWords, STILL } from './runs';
+import type { Job, Latest, RefusalCheck, Task } from './runs';
 import { endsSoon } from './studyEnd';
 import { listed } from './workflow/notices';
 
@@ -7,6 +7,9 @@ import { listed } from './workflow/notices';
 // There is no service of notices: each read of the studies makes the list again.
 
 export type NeedKind = 'invitation' | 'confirm' | 'sign' | 'refused' | 'approved' | 'failed' | 'ready' | 'held' | 'access' | 'ends';
+
+// Where a notice leads, and the state the page takes there.
+export type Way = { label: string; to: string; state?: unknown };
 
 export type Need = {
   // The same notice has the same id at each read, so what was seen stays seen.
@@ -16,16 +19,15 @@ export type Need = {
   studyId: string | null;
   title: string;
   text: string;
-  // When it happened, when that is known.
+  // When it happened, when that is known. For what a run brought, when the run was sent: the
+  // coordinator does not say when a node finished.
   at: string | null;
-  // Where it leads, and the state the page takes there.
-  to: string;
-  state?: unknown;
+  sent?: true;
+  // What to do about it, the first one first.
+  ways: Way[];
   // It waits for something the person does, and counts until it is done. The others only tell, and
   // count until they are opened.
   acts: boolean;
-  // A run again in one node, done from the notice.
-  again?: { node: string; to: string };
   // Someone to confirm, done from the notice.
   confirm?: { digest: string };
 };
@@ -42,218 +44,239 @@ export type NeedsStudy = {
   version: number | null;
   versionAt: string | null;
   signedByMe: boolean;
-  // Whoever created it, before version 1: who accepted and waits to be confirmed.
+  // Whoever created it, before version 1: who accepted and waits to be confirmed, how many were
+  // confirmed, and the invitations nobody used yet.
   asking: { name: string; at: string; digest: string }[];
-  // Whoever created it, before version 1: the invitations nobody used yet.
+  confirmed: number;
   invitationsOpen: number;
   versionCells: Decided[];
+  // The newest version of each workflow the nodes were asked about.
   workflows: { digest: string; name: string; version: number; withdrawn: boolean; cells: Decided[] }[];
-  // The person's own runs, and the refusals that check.
+  // The name of every workflow of the version, the older ones too: a run can be of any.
+  names: Map<string, string>;
+  // The person's own runs, what they say of access in each node, and which refusals the nodes signed.
   jobs: Job[];
-  signedRefusals: Set<string>;
+  access: Map<string, Latest>;
+  checks: Map<string, RefusalCheck>;
 };
 
 export type NeedsInvitation = { name: string; invited_by: string | null; expires_at: string };
 
 const path = (id: string, rest = '') => `/studies/${encodeURIComponent(id)}${rest}`;
 const runPath = (id: string, digest: string) => path(id, `/run/${encodeURIComponent(digest)}`);
+// The page of the study opens on what a node says of a workflow, and the results on those of one.
+const onCell = (digest: string, node: string) => ({ cell: { digest, node } });
+const resultsOf = (study: NeedsStudy, digest: string, label: string): Way => ({ label, to: path(study.id, '/results'), state: { result: digest } });
 const ACCESS = new Set(['visa_missing', 'access_revoked']);
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-const newest = (cells: Decided[]) => cells.reduce<Decided | null>((last, c) => (c.at && (!last?.at || c.at > last.at) ? c : last), null);
+const newest = (cells: Decided[]) => cells.reduce<Decided | null>((last, c) => (c.at && (!last?.at || Date.parse(c.at) > Date.parse(last.at)) ? c : last), null);
 const asked = (cells: Decided[]) => cells.filter((c) => c.state !== 'not sent' && c.state !== 'gone');
+const nameOf = (study: NeedsStudy, digest: string) => study.names.get(digest) ?? 'A workflow';
+// A node runs a workflow only while it approves the version of the study too.
+const takes = (study: NeedsStudy, cell: Decided) => cell.state === 'approved' && study.versionCells.find((v) => v.node === cell.node)?.state === 'approved';
 
 function fromWorkflow(study: NeedsStudy, w: NeedsStudy['workflows'][number]): Need[] {
-  if (w.withdrawn) return [];
-  const out: Need[] = [];
+  // Once the study ended nothing runs, whatever the nodes said.
+  if (w.withdrawn || study.ended) return [];
+  const about = { study: study.name, studyId: study.id };
   const label = `${w.name}, version ${w.version}`;
-  for (const c of w.cells)
-    if (c.state === 'refused' || c.state === 'withdrawn')
-      out.push({
-        id: `refused ${study.id} ${w.digest} ${c.node} ${c.state} ${c.at}`,
-        kind: 'refused',
-        study: study.name,
-        studyId: study.id,
-        title: c.state === 'refused' ? `${c.node} refused ${label}` : `${c.node} took back its approval of ${label}`,
-        text: c.state === 'refused' ? `It does not run in ${c.node}.` : `Nothing new of it runs in ${c.node}.`,
-        at: c.at,
-        to: path(study.id),
-        acts: false,
-      });
-  // Only the last approval that was missing, and not one by one.
+  const out = w.cells.flatMap((c): Need[] => {
+    if (c.state !== 'refused' && c.state !== 'withdrawn') return [];
+    const no = c.state === 'refused';
+    return [{
+      ...about,
+      id: `refused ${study.id} ${w.digest} ${c.node} ${c.state} ${c.at}`,
+      kind: 'refused',
+      title: no ? `${c.node} refused ${label}` : `${c.node} took back its approval of ${label}`,
+      text: no ? `It does not run in ${c.node}.` : `Nothing new of it runs in ${c.node}.`,
+      at: c.at,
+      ways: [{ label: 'See what it said', to: path(study.id), state: onCell(w.digest, c.node) }],
+      acts: false,
+    }];
+  });
+  // Once no node is left to decide, and not one by one. Once it ran, it is known that it can.
   const nodes = asked(w.cells);
-  if (!study.ended && nodes.length > 0 && nodes.every((c) => c.state === 'approved')) {
-    const last = newest(nodes);
+  const yes = nodes.filter((c) => takes(study, c));
+  const last = newest(yes);
+  const ran = study.jobs.some((j) => j.workflow_digest === w.digest && !(last?.at && Date.parse(j.submitted_at) < Date.parse(last.at)));
+  if (yes.length > 0 && !nodes.some((c) => c.state === 'pending') && !ran)
     out.push({
+      ...about,
       id: `approved ${study.id} ${w.digest}`,
       kind: 'approved',
-      study: study.name,
-      studyId: study.id,
-      title: `${last?.node ?? nodes[0].node} approved ${label}`,
-      text: nodes.length === 1 ? 'It can run now.' : `${listed(nodes.map((c) => c.node), Infinity)} approved it, so it can run now.`,
+      title: `${last?.node ?? yes[0].node} approved ${label}`,
+      text: nodes.length === 1 ? 'It can run now.' : `${listed(yes.map((c) => c.node), Infinity)} approved it, so it can run ${yes.length === nodes.length ? 'now' : 'there now'}.`,
       at: last?.at ?? null,
-      to: runPath(study.id, w.digest),
+      ways: [{ label: 'Run it', to: runPath(study.id, w.digest) }],
+      acts: false,
+    });
+  return out;
+}
+
+const finished = (task: Task) => !STILL.has(task.state);
+const checkOf = (study: NeedsStudy, { job, task }: Latest) => study.checks.get(`${job.job_id}/${task.node}`);
+const overAccess = (study: NeedsStudy, run: Latest) => {
+  const reason = run.task.state === 'refused' && checkOf(study, run) === 'signed' ? refusalReason(run.task) : null;
+  return reason !== null && ACCESS.has(reason) ? reason : null;
+};
+
+function fromRuns(study: NeedsStudy, opened: Set<string>): Need[] {
+  const about = { study: study.name, studyId: study.id };
+  const out: Need[] = [];
+  // Only what the page of the results shows: what each node sent for the last run it had.
+  const sent = new Map<string, { job: Job; nodes: string[] }>();
+  // The last run of each workflow in each node: an older failure that ran again since is not said.
+  for (const [digest, byNode] of latestTasks(study.jobs, [...study.names.keys()]))
+    for (const run of byNode.values()) {
+      const { job, task } = run;
+      const label = nameOf(study, digest);
+      if (task.state === 'partial_delivered') sent.set(job.job_id, { job, nodes: [...(sent.get(job.job_id)?.nodes ?? []), task.node] });
+      if (task.state === 'withheld')
+        out.push({
+          ...about,
+          id: `held ${job.job_id} ${task.node}`,
+          kind: 'held',
+          title: `${task.node} held back a result`,
+          text: `Of ${label}.`,
+          at: job.submitted_at,
+          sent: true,
+          ways: [resultsOf(study, digest, 'See why')],
+          acts: false,
+        });
+      // What it says of access is said once for the node, below.
+      if ((task.state === 'failed' || task.state === 'refused') && !overAccess(study, run)) {
+        const words = runWords(run, checkOf(study, run), false);
+        const cell = study.workflows.find((w) => w.digest === digest && !w.withdrawn)?.cells.find((c) => c.node === task.node);
+        const again = words.again && !study.ended && cell !== undefined && takes(study, cell);
+        out.push({
+          ...about,
+          id: `failed ${job.job_id} ${task.node}`,
+          kind: 'failed',
+          title: task.state === 'failed' ? `${label} failed in ${task.node}` : `${task.node} refused to run ${label}`,
+          text: `${task.step ? `At step ${task.step.number} of ${task.step.of}. ` : ''}${words.reason ?? (task.state === 'failed' ? 'It stopped with an error.' : 'It did not say why.')}`,
+          at: job.submitted_at,
+          sent: true,
+          ways: [
+            ...(again ? [{ label: `Run again in ${task.node}`, to: runPath(study.id, digest), state: { only: task.node } }] : []),
+            { label: 'See the run', to: path(study.id), state: onCell(digest, task.node) },
+          ],
+          acts: false,
+        });
+      }
+    }
+  // Every node chosen answered, and at least one sent something.
+  for (const { job, nodes } of sent.values())
+    if (!opened.has(job.job_id) && job.tasks.every(finished))
+      out.push({
+        ...about,
+        id: `ready ${job.job_id}`,
+        kind: 'ready',
+        title: 'Results are ready',
+        text: `Of ${nameOf(study, job.workflow_digest)}, from ${listed(nodes, Infinity)}.`,
+        at: job.submitted_at,
+        sent: true,
+        ways: [resultsOf(study, job.workflow_digest, 'See the results')],
+        acts: false,
+      });
+  // Until a run goes through in that node.
+  for (const [node, run] of study.ended ? [] : study.access) {
+    const reason = overAccess(study, run);
+    if (!reason) continue;
+    const missing = reason === 'visa_missing';
+    out.push({
+      ...about,
+      id: `access ${run.job.job_id} ${node}`,
+      kind: 'access',
+      title: missing ? `Your access is not approved in ${node} yet` : `Your access was taken back in ${node}`,
+      text: `${node} refused ${nameOf(study, run.job.workflow_digest)}, because your access to its data ${missing ? 'is not approved yet' : 'was taken back'}.`,
+      at: run.job.submitted_at,
+      sent: true,
+      ways: [{ label: 'See your access', to: path(study.id) }],
       acts: false,
     });
   }
   return out;
 }
 
-const finished = (task: Task) => !STILL.has(task.state);
-
-function fromRuns(study: NeedsStudy, opened: Set<string>): Need[] {
-  const out: Need[] = [];
-  const names = new Map(study.workflows.map((w) => [w.digest, w]));
-  const nameOf = (digest: string) => {
-    const w = names.get(digest);
-    return w ? `${w.name}, version ${w.version}` : 'A workflow';
-  };
-  // The last run of each workflow in each node: an older failure that ran again since is not said.
-  // A run of a workflow that is no longer in the version is still the person's run.
-  const digests = [...new Set([...names.keys(), ...study.jobs.map((j) => j.workflow_digest)])];
-  for (const [digest, byNode] of latestTasks(study.jobs, digests))
-    for (const { job, task } of byNode.values()) {
-      const signed = study.signedRefusals.has(`${job.job_id}/${task.node}`);
-      const reason = typeof task.refusal?.decision.reason === 'string' ? task.refusal.decision.reason : null;
-      if (task.state === 'refused' && signed && reason && ACCESS.has(reason)) {
-        out.push({
-          id: `access ${job.job_id} ${task.node}`,
-          kind: 'access',
-          study: study.name,
-          studyId: study.id,
-          title: reason === 'visa_missing' ? `Your access was not approved in ${task.node}` : `Your access was taken back in ${task.node}`,
-          text: reason === 'visa_missing' ? `${task.node} refused ${nameOf(digest)}, because your access to its data is not approved yet.` : `${task.node} refused ${nameOf(digest)}, because your access to its data was taken back.`,
-          at: job.submitted_at,
-          to: path(study.id),
-          acts: false,
-        });
-        continue;
-      }
-      if (task.state === 'withheld')
-        out.push({
-          id: `held ${job.job_id} ${task.node}`,
-          kind: 'held',
-          study: study.name,
-          studyId: study.id,
-          title: `${task.node} held back a result`,
-          text: `Of ${nameOf(digest)}. The results say why.`,
-          at: job.submitted_at,
-          to: path(study.id, '/results'),
-          acts: false,
-        });
-      if (task.state === 'failed' || task.state === 'refused')
-        out.push({
-          id: `failed ${job.job_id} ${task.node}`,
-          kind: 'failed',
-          study: study.name,
-          studyId: study.id,
-          title: `${nameOf(digest)} failed in ${task.node}`,
-          text: task.state === 'refused' ? `${task.node} refused the run.` : task.step ? `It stopped at step ${task.step.number} of ${task.step.of}.` : 'It stopped with an error.',
-          at: task.step?.since ?? job.submitted_at,
-          to: path(study.id),
-          acts: false,
-          again: study.ended ? undefined : { node: task.node, to: runPath(study.id, digest) },
-        });
-    }
-  for (const job of study.jobs) {
-    const label = nameOf(job.workflow_digest);
-    // Every node chosen answered, and at least one sent something.
-    if (!opened.has(job.job_id) && job.tasks.length > 0 && job.tasks.every(finished) && job.tasks.some((t) => t.state === 'partial_delivered'))
-      out.push({
-        id: `ready ${job.job_id}`,
-        kind: 'ready',
-        study: study.name,
-        studyId: study.id,
-        title: 'Results are ready',
-        text: `Of ${label}, from ${listed(job.tasks.filter((t) => t.state === 'partial_delivered').map((t) => t.node), Infinity)}.`,
-        at: job.submitted_at,
-        to: path(study.id, '/results'),
-        acts: false,
-      });
-  }
-  return out;
-}
-
 export function needsOf(studies: NeedsStudy[], invitations: NeedsInvitation[], opened: Set<string>, now: Date): Need[] {
-  const out: Need[] = invitations.map((i) => ({
+  const out = invitations.map((i): Need => ({
     id: `invitation ${i.name} ${i.expires_at}`,
-    kind: 'invitation' as const,
+    kind: 'invitation',
     study: i.name,
     studyId: null,
     title: 'You have an invitation',
-    text: `${i.invited_by ?? 'Someone'} invites you to ${i.name}. It can be answered until ${day(i.expires_at)}.`,
+    text: `${i.invited_by ?? 'Someone'} invites you to ${i.name}. Open the link in your email, until ${day(i.expires_at)}.`,
     at: null,
-    to: '/studies',
+    ways: [{ label: 'See your studies', to: '/studies' }],
     acts: true,
   }));
   for (const study of studies) {
+    const about = { study: study.name, studyId: study.id };
     for (const person of study.asking)
       out.push({
+        ...about,
         id: `confirm ${study.id} ${person.digest}`,
         kind: 'confirm',
-        study: study.name,
-        studyId: study.id,
         title: `${person.name} accepted your invitation`,
         text: 'Compare their key code, and confirm them.',
         at: person.at,
-        to: path(study.id),
+        ways: [{ label: 'Open the study', to: path(study.id) }],
         acts: true,
         confirm: { digest: person.digest },
       });
-    // Before version 1, whoever created the study signs it first, once nobody is waited for.
-    if (study.version === null && study.role === 'proposer' && !study.ended && study.asking.length === 0 && study.invitationsOpen === 0)
+    // Before version 1 whoever created the study signs it first, once nobody is waited for. Until
+    // someone else is in, more may still be invited, so nothing is asked.
+    if (study.version === null && study.role === 'proposer' && !study.ended && study.confirmed > 0 && study.asking.length === 0 && study.invitationsOpen === 0)
       out.push({
+        ...about,
         id: `sign ${study.id} 1`,
         kind: 'sign',
-        study: study.name,
-        studyId: study.id,
         title: `Sign version 1 of ${study.name}`,
         text: 'Nobody waits to join or to be confirmed. Version 1 starts with your signature, and then the others sign it.',
         at: null,
-        to: path(study.id),
+        ways: [{ label: 'Read and sign it', to: path(study.id) }],
         acts: true,
       });
     if (study.version !== null && !study.signedByMe && !study.ended)
       out.push({
+        ...about,
         id: `sign ${study.id} ${study.version}`,
         kind: 'sign',
-        study: study.name,
-        studyId: study.id,
         title: `Sign version ${study.version} of ${study.name}`,
         text: 'No node accepts it before every member signs it.',
         at: study.versionAt,
-        to: path(study.id),
+        ways: [{ label: 'Read and sign it', to: path(study.id) }],
         acts: true,
       });
-    for (const c of study.versionCells)
+    for (const c of study.ended ? [] : study.versionCells)
       if (c.state === 'refused' || c.state === 'withdrawn')
         out.push({
+          ...about,
           id: `refused ${study.id} v${study.version} ${c.node} ${c.state} ${c.at}`,
           kind: 'refused',
-          study: study.name,
-          studyId: study.id,
           title: c.state === 'refused' ? `${c.node} refused version ${study.version} of ${study.name}` : `${c.node} took back its approval of version ${study.version}`,
           text: `Nothing of the study runs in ${c.node}.`,
           at: c.at,
-          to: path(study.id, '/members'),
+          ways: [{ label: 'See what it said', to: path(study.id, '/members') }],
           acts: false,
         });
     for (const w of study.workflows) out.push(...fromWorkflow(study, w));
     out.push(...fromRuns(study, opened));
     if (study.role === 'proposer' && !study.ended && endsSoon(study.endsAt, now))
       out.push({
+        ...about,
         id: `ends ${study.id} ${study.endsAt}`,
         kind: 'ends',
-        study: study.name,
-        studyId: study.id,
         title: `${study.name} ends on ${day(study.endsAt!)}`,
         text: 'After that no new run starts. A later end is a new version, that every member signs.',
         at: null,
-        to: path(study.id, '/members'),
+        ways: [{ label: 'Open the study', to: path(study.id, '/members') }],
         acts: false,
       });
   }
-  // The newest first, and what has no time at the top.
-  return out.sort((a, b) => (b.at ?? '9').localeCompare(a.at ?? '9'));
+  // What waits for the person first, and then the newest. What has no time is of now.
+  const time = (n: Need) => (n.at === null ? Number.MAX_SAFE_INTEGER : Date.parse(n.at));
+  return out.sort((a, b) => Number(b.acts) - Number(a.acts) || time(b) - time(a));
 }
 
 // What counts in the number: what waits for an action, and what only tells until it is opened.
@@ -264,31 +287,44 @@ export type Going = {
   study: string;
   studyId: string;
   workflow: string;
-  digest: string;
   at: string;
   nodes: { node: string; state: string; step: Task['step'] }[];
+  // The page of the study, on a node that still runs it.
+  way: Way;
 };
 
 // The person's runs that a node still has to do.
 export function runningOf(studies: NeedsStudy[]): Going[] {
   return studies.flatMap((study) =>
-    study.jobs
-      .filter((job) => job.tasks.some((t) => STILL.has(t.state)))
-      .map((job) => {
-        const w = study.workflows.find((x) => x.digest === job.workflow_digest);
-        return {
-          jobId: job.job_id,
-          study: study.name,
-          studyId: study.id,
-          workflow: w ? `${w.name}, version ${w.version}` : 'A workflow',
-          digest: job.workflow_digest,
-          at: job.submitted_at,
-          nodes: job.tasks.map((t) => ({ node: t.node, state: t.state, step: t.step ?? null })),
-        };
-      }),
+    study.jobs.flatMap((job) => {
+      const still = job.tasks.find((t) => STILL.has(t.state));
+      if (!still) return [];
+      return [{
+        jobId: job.job_id,
+        study: study.name,
+        studyId: study.id,
+        workflow: nameOf(study, job.workflow_digest),
+        at: job.submitted_at,
+        nodes: job.tasks.map((t) => ({ node: t.node, state: t.state, step: t.step ?? null })),
+        way: { label: 'See the run', to: path(study.id), state: study.names.has(job.workflow_digest) ? onCell(job.workflow_digest, still.node) : undefined },
+      }];
+    }),
   )
     // The newest first, so that the run just sent is at the top.
-    .sort((a, b) => b.at.localeCompare(a.at));
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+// What to say, once, of a run that was going and is over, and where to go. Null when the person
+// stopped it, and when the study no longer has it.
+export function overWords(study: NeedsStudy | undefined, jobId: string): { title: string; body: string; way: Way } | null {
+  const job = study?.jobs.find((j) => j.job_id === jobId);
+  if (!study || !job || !job.tasks.every(finished)) return null;
+  const name = nameOf(study, job.workflow_digest);
+  const sent = job.tasks.filter((t) => t.state === 'partial_delivered').map((t) => t.node);
+  if (sent.length) return { title: 'Results are ready', body: `Of ${name}, from ${listed(sent, Infinity)}, in ${study.name}.`, way: resultsOf(study, job.workflow_digest, 'See the results') };
+  const other = job.tasks.find((t) => t.state !== 'canceled');
+  if (!other) return null;
+  return { title: `${name} ended without results`, body: `In ${study.name}.`, way: { label: 'See why', to: path(study.id), state: onCell(job.workflow_digest, other.node) } };
 }
 
 // The ring of the bar: of all the nodes of the runs going, how many finished.
@@ -298,16 +334,18 @@ export function ringOf(going: Going[]): { done: number; of: number; label: strin
   return { done, of, label: `Running, ${done} of ${of} finished` };
 }
 
-// What a node of a run going is doing, in words.
+// What a node of a run going is doing, beside its name.
 export function goingWords(node: Going['nodes'][number]): string {
-  if (node.state === 'queued') return 'Waiting for the node to take it';
-  if (node.state === 'leased') return 'The node took it';
-  if (node.state === 'barrier_1') return 'Waiting for its manager to let the result leave';
-  if (node.state === 'running') return node.step ? `At step ${node.step.number} of ${node.step.of}` : 'Running';
-  if (node.state === 'partial_delivered') return 'Sent its result';
-  if (node.state === 'withheld') return 'Held its result back';
-  if (node.state === 'failed') return 'Failed';
-  if (node.state === 'refused') return 'Refused it';
-  if (node.state === 'canceled') return 'Canceled';
-  return node.state;
+  switch (node.state) {
+    case 'queued': return 'Has not taken it yet';
+    case 'leased': return 'Is checking it';
+    case 'running': return node.step ? `At step ${node.step.number} of ${node.step.of}` : 'Running';
+    case 'barrier_1': return 'Being checked before it leaves';
+    case 'partial_delivered': return 'Sent its result';
+    case 'withheld': return 'Held its result back';
+    case 'failed': return 'Failed';
+    case 'refused': return 'Refused it';
+    case 'canceled': return 'Canceled';
+    default: return node.state;
+  }
 }

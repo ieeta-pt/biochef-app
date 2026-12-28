@@ -486,6 +486,16 @@ describe('the runs', () => {
     await withRuns(made, (o) => [refused(o), job('j2', o, '2027-01-10T11:00:00Z', [{ node: 'node-b', state: 'partial_delivered' }], 'complete')]);
     card();
     expect(screen.queryByText('Your access is not approved yet')).toBeNull();
+    cleanup();
+    // A newer one the node is still checking does not say that the access came.
+    await withRuns(made, (o) => [refused(o), job('j2', o, '2027-01-10T11:00:00Z', [{ node: 'node-b', state: 'leased' }])]);
+    card();
+    expect(screen.getByText('Your access is not approved yet')).toBeTruthy();
+    cleanup();
+    // And one its node did not sign says nothing.
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-b', state: 'refused', refusal: { ...d, signature: d.signature.replace(/^./, (c) => (c === 'A' ? 'B' : 'A')) } }], 'incomplete')]);
+    card();
+    expect(screen.queryByText('Your access is not approved yet')).toBeNull();
   });
 
   it('shows in the box that the node took its approval back after the run, and keeps the run in the panel', async () => {
@@ -498,11 +508,78 @@ describe('the runs', () => {
         ];
       },
     });
-    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'partial_delivered' }, { node: 'node-b', state: 'partial_delivered' }], 'complete')]);
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'partial_delivered' }, { node: 'node-b', state: 'failed', reason: 'system_error' }], 'incomplete')]);
     show(made);
     expect(box('node-b').getAttribute('aria-label')).toMatch(/node-b: Approval taken back$/);
     fireEvent.click(box('node-b'));
-    expect(within(screen.getByRole('region', { name: 'The run' })).getByText('Results ready')).toBeTruthy();
+    const panel = screen.getByRole('region', { name: 'The run' });
+    expect(within(panel).getByText('Failed')).toBeTruthy();
+    // Nothing new runs there, so it is not told to run again.
+    expect(within(panel).getByText('node-b had a problem and stopped the run.')).toBeTruthy();
+    expect(within(panel).queryByRole('link', { name: /Run again/ })).toBeNull();
+    fireEvent.click(box('node-a'));
+    expect(screen.getByRole('link', { name: 'Run again in node-a' })).toBeTruthy();
+  });
+
+  it('runs it again in a node that stopped while another still runs it, until the study ends', async () => {
+    const made = await make(approving);
+    const jobs = (o: string) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'failed', reason: 'system_error', step: { number: 1, of: 1, since: '2027-01-10T10:05:00Z' } }, { node: 'node-b', state: 'running' }])];
+    await withRuns(made, jobs);
+    show(made);
+    fireEvent.click(box('node-a'));
+    expect(screen.getByRole('link', { name: 'Run again in node-a' })).toBeTruthy();
+    fireEvent.click(box('node-b'));
+    expect(screen.queryByRole('link', { name: /Run again/ })).toBeNull();
+    cleanup();
+    made.study.facts = { ...made.study.facts, endsAt: '2027-01-10T11:00:00Z' };
+    show(made);
+    fireEvent.click(box('node-a'));
+    expect(screen.getByText('node-a had a problem and stopped the run.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Run again/ })).toBeNull();
+  });
+
+  it('says of each step only what is known, and of the log only when the node has one', async () => {
+    const made = await make({ ...approving, change: () => ({ about: { name: 'Allele frequency', canvas: V.canvas_file }, workflow: V.canvas_workflow as never }) });
+    const steps = async (task: Partial<Task>, state = 'running') => {
+      cleanup();
+      await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'running', ...task }], state)]);
+      show(made);
+      fireEvent.click(box('node-a'));
+      const panel = screen.getByRole('region', { name: 'The run' });
+      return { steps: within(panel).getAllByRole('listitem').map((li) => li.textContent), log: within(panel).queryByText(/^Its log stays/) !== null };
+    };
+    const step = { number: 2, of: 2, since: '2027-01-10T11:58:00Z' };
+    expect(await steps({ state: 'canceled', step }, 'canceled')).toEqual({ steps: ['View (BCFtools)Done', 'Query (BCFtools)Canceled'], log: true });
+    // Cancelled without a step: whether it had started is not known.
+    expect(await steps({ state: 'canceled' }, 'canceled')).toEqual({ steps: ['View (BCFtools)', 'Query (BCFtools)'], log: false });
+    // A node that does not say its step.
+    expect(await steps({ state: 'running' })).toEqual({ steps: ['View (BCFtools)', 'Query (BCFtools)'], log: true });
+    expect(await steps({ state: 'queued' })).toEqual({ steps: ['View (BCFtools)Not started', 'Query (BCFtools)Not started'], log: false });
+    expect(await steps({ state: 'withheld' }, 'incomplete')).toEqual({ steps: ['View (BCFtools)Done', 'Query (BCFtools)Done'], log: true });
+  });
+
+  it('does not run again what a node kept back, which it would keep back again', async () => {
+    const made = await make(approving);
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'withheld' }, { node: 'node-b', state: 'canceled' }], 'canceled')]);
+    show(made);
+    fireEvent.click(box('node-a'));
+    expect(screen.getByRole('button', { name: 'Copy what happened' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Run again/ })).toBeNull();
+    // The reason is with the results.
+    expect(screen.getByRole('link', { name: 'See why' }).getAttribute('href')).toMatch(/^\/studies\/.+\/results$/);
+    fireEvent.click(box('node-b'));
+    expect(screen.getByRole('link', { name: 'Run again in node-b' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /^See/ })).toBeNull();
+  });
+
+  it('leads from a run that sent its results to them, before running it again', async () => {
+    const made = await make(approving);
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'partial_delivered' }], 'complete')]);
+    show(made);
+    fireEvent.click(box('node-a'));
+    const links = within(screen.getByRole('region', { name: 'The run' })).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual(['See the results', 'Run again in node-a']);
+    expect(links[0].getAttribute('href')).toBe(`/studies/${encodeURIComponent(made.study.summary.study_id)}/results`);
   });
 
   it('leaves out a refusal for the data when a newer run went through in that node, with another workflow', async () => {

@@ -88,13 +88,14 @@ function references(datasets: RunFacts['datasets']): Check[] {
   const nodes = [...new Set(chosen.map((d) => d.node))];
   if (nodes.length < 2) return [];
   const told = nodes.map((node) => ({ node, refs: refsOf(chosen, node) })).filter((n) => n.refs.length);
-  if (told.length < nodes.length) {
-    const silent = nodes.filter((node) => !told.some((n) => n.node === node));
-    return [{ mark: 'wait', text: `${names(silent)} ${silent.length === 1 ? 'does' : 'do'} not say which references ${silent.length === 1 ? 'its' : 'their'} data uses, so what joins may not line up.` }];
-  }
+  const silent = nodes.filter((node) => !told.some((n) => n.node === node));
+  const unsaid: Check[] = silent.length
+    ? [{ mark: 'wait', text: `${names(silent)} ${silent.length === 1 ? 'does' : 'do'} not say which references ${silent.length === 1 ? 'its' : 'their'} data uses, so what joins may not line up.` }]
+    : [];
   const groups = new Map<string, string[]>();
   for (const { node, refs } of told) groups.set(refs.join(', '), [...(groups.get(refs.join(', ')) ?? []), node]);
-  if (groups.size === 1) return [{ mark: 'ok', text: `The data of every node uses ${[...groups.keys()][0]}.` }];
+  if (groups.size < 2) return silent.length ? unsaid : [{ mark: 'ok', text: `The data of every node uses ${[...groups.keys()][0]}.` }];
+  // One that does not say hides nothing about the others.
   const [most] = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
   return [...groups.entries()]
     .filter(([refs]) => refs !== most[0])
@@ -104,7 +105,8 @@ function references(datasets: RunFacts['datasets']): Check[] {
         text: `${node} uses ${refs} and ${most[1].length === 1 ? most[1][0] : 'the others'} ${most[0]}, so the same rows sit at different places and what joins would mix them.`,
         fix: { kind: 'leave out', node },
       })),
-    );
+    )
+    .concat(unsaid);
 }
 
 // The list, in the order the page shows it.
@@ -128,6 +130,7 @@ export function nodeReason(version: Known, workflow: Known | undefined): string 
   if (version === 'approved' && workflow === 'approved') return null;
   const either = [version, workflow ?? 'not sent'];
   if (either.includes('refused')) return 'Refused';
+  if (either.includes('withdrawn')) return 'Approval taken back';
   if (either.some((s) => s === 'not verified' || s === 'not checked' || s === 'gone')) return 'Not verified';
   return 'Needs approval';
 }

@@ -8,6 +8,7 @@ import type { Unsent, SentRun } from './sendStore';
 const kept = vi.hoisted(() => ({ unsent: new Map<string, Unsent>(), sent: new Map<string, SentRun>() }));
 vi.mock('./sendStore', () => ({
   KEEP_MS: 30 * 24 * 3600_000,
+  SENDING: 'biochef.sending',
   keyOf: (person: string, id: string) => `${person}\n${id}`,
   unsentRuns: {
     put: async (u: Unsent) => void kept.unsent.set(u.key, structuredClone(u)),
@@ -27,7 +28,6 @@ const login = vi.hoisted(() => ({
   returns: new Map<string, unknown>(),
   started: [] as { scope?: string; silent?: boolean; then?: unknown }[],
   revoked: [] as string[],
-  signedOut: [] as (() => void)[],
   tokenNull: false,
 }));
 vi.mock('./login/login', () => ({
@@ -42,10 +42,6 @@ vi.mock('./login/login', () => ({
     return value;
   },
   revokeToken: async (token: string) => void login.revoked.push(token),
-  whenSignedOut: (tell: () => void) => {
-    login.signedOut.push(tell);
-    return () => undefined;
-  },
 }));
 
 const world = vi.hoisted(() => ({
@@ -54,6 +50,7 @@ const world = vi.hoisted(() => ({
   workflow: null as unknown,
   approved: new Set<string>(),
   jobs: [] as unknown[],
+  end: null as null | { ends_at: string },
   cached: null as null | { node: string; encryption_key: string; member_token: string; member_token_scope?: string }[],
 }));
 vi.mock('./siteList', () => ({
@@ -61,7 +58,7 @@ vi.mock('./siteList', () => ({
   // What the page read when it opened stays, unless the list is read again.
   readSiteList: async ({ fresh = false } = {}) => ({ list: { nodes: fresh ? world.nodes : (world.cached ?? world.nodes) }, expired: false }),
 }));
-vi.mock('./studies', () => ({ studies: { view: async () => ({ versions: [world.version], workflows: [world.workflow] }) } }));
+vi.mock('./studies', () => ({ studies: { view: async () => ({ versions: [world.version], workflows: [world.workflow], end: world.end }) } }));
 vi.mock('../core/approvals', () => ({
   versionCells: async () => world.nodes.map((n) => ({ node: n.node, state: 'approved' })),
   workflowCells: async () => ({ cells: world.nodes.map((n) => ({ node: n.node, state: world.approved.has(n.node) ? 'approved' : 'withdrawn' })) }),
@@ -71,6 +68,7 @@ vi.mock('./coordinator', () => ({ coordinator: () => ({ GET: async () => ({ data
 vi.mock('./studiesConfig', () => ({ studiesSettings: () => ({ coordinatorUrl: 'https://coordinator.test' }) }));
 
 const { NotSent, SEND, comeBack, sendAgain, startSend, unsentOf } = await import('./submitJob');
+const { onReadAgain } = await import('./studiesFeed');
 
 type Task = { job_request: Record<string, string>; signature: unknown; payload: { enc: string; ciphertext: string }; sealed_token?: { enc: string; ciphertext: string } };
 type Body = { request_id: string; tasks: Task[] };
@@ -125,6 +123,7 @@ beforeEach(() => {
   login.revoked = [];
   login.tokenNull = false;
   world.jobs = [];
+  world.end = null;
   world.cached = null;
   posted.length = 0;
   sessionStorage.clear();
@@ -160,7 +159,7 @@ describe('sending a run', () => {
     expect(everywhere()).not.toContain('token-b');
 
     back('openid own', true, { accessToken: 'token-c', refreshToken: 'refresh-c', accessEnds: tokenEnds });
-    expect(await comeBack()).toEqual({ jobId: 'job-1', nodes: ['node-a', 'node-b', 'node-c'] });
+    expect(await comeBack()).toEqual({ jobId: 'job-1', studyId: 'study-1', nodes: ['node-a', 'node-b', 'node-c'] });
     expect(login.started).toHaveLength(2);
     for (const secret of ['token-b', 'token-c', 'refresh-c']) expect(everywhere()).not.toContain(secret);
 
@@ -239,8 +238,16 @@ describe('sending a run', () => {
     const [unsent] = await unsentOf('study-1');
     expect(unsent.body).toBe(posted[0]);
 
+    // The bar shows it running once the coordinator has it, and not before.
+    const told = vi.fn();
+    const stop = onReadAgain(told);
+    await sendAgain(unsent).catch(() => undefined);
+    expect(told).not.toHaveBeenCalled();
     answer = async () => new Response(JSON.stringify({ job_id: 'job-1' }), { status: 201 });
-    expect(await sendAgain(unsent)).toEqual({ jobId: 'job-1', nodes: ['node-a'] });
+    expect(await sendAgain(unsent)).toEqual({ jobId: 'job-1', studyId: 'study-1', nodes: ['node-a'] });
+    expect(told).toHaveBeenCalledTimes(1);
+    stop();
+    posted.splice(1, 1);
     expect(posted[1]).toBe(posted[0]);
     expect(await unsentOf('study-1')).toEqual([]);
 
@@ -301,16 +308,18 @@ describe('sending a run', () => {
     expect(posted).toEqual([]);
     login.tokenNull = false;
     login.returns.set('send-run-signed-in', { then: { kind: 'send-run-signed-in' } });
-    expect(await comeBack()).toEqual({ jobId: 'job-1', nodes: ['node-a'] });
+    expect(await comeBack()).toEqual({ jobId: 'job-1', studyId: 'study-1', nodes: ['node-a'] });
   });
 
-  it('forgets what is not sent at Sign out', async () => {
+  it('lets no request wait past the end the study was given after its version', async () => {
     const a = await nodeOf('node-a', 'none');
     await study([a]);
-    answer = async () => new Response('', { status: 502 });
-    await startSend(plan(['node-a'])).catch(() => undefined);
-    expect(kept.unsent.size).toBe(1);
-    login.signedOut.forEach((tell) => tell());
-    await vi.waitFor(() => expect(kept.unsent.size).toBe(0));
+    world.end = { ends_at: '2027-01-11T09:00:00Z' };
+    await startSend(plan(['node-a']));
+    expect((JSON.parse(posted[0]) as Body).tasks[0].job_request.not_after).toBe('2027-01-11T09:00:00Z');
+    // Ended while the page was open: the nodes would refuse it.
+    world.end = { ends_at: '2027-01-10T11:59:00Z' };
+    await expect(startSend(plan(['node-a']))).rejects.toThrow('The study ended, so nothing was sent.');
+    expect(posted).toHaveLength(1);
   });
 });

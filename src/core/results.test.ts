@@ -38,7 +38,8 @@ describe('which run the result of each node is from', () => {
     const first = job('1', '2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'partial_delivered'), task('Node C', 'failed', { step: { number: 1, of: 2, since: '' } })]);
     const again = job('2', '2026-12-03T10:00:00Z', [task('Node C', 'partial_delivered')]);
     const other = job('3', '2026-12-04T10:00:00Z', [task('Node A', 'partial_delivered')], 'sha256:other');
-    const by = resultRuns([again, other, first], 'sha256:w');
+    const { sent: by, held } = resultRuns([again, other, first], 'sha256:w');
+    expect(held.size).toBe(0);
     expect([...by.entries()].map(([node, f]) => [node, f.job.request_id])).toEqual([
       ['Node A', 'request-1'],
       ['Node B', 'request-1'],
@@ -50,7 +51,17 @@ describe('which run the result of each node is from', () => {
 
   it('counts a result held back as an answer, and a refusal or a failure as none', () => {
     const one = job('1', '2026-12-01T10:00:00Z', [task('Node A', 'withheld'), task('Node B', 'refused'), task('Node C', 'failed')]);
-    expect([...resultRuns([one], 'sha256:w').keys()]).toEqual(['Node A']);
+    const { sent, held } = resultRuns([one], 'sha256:w');
+    expect([...sent.keys()]).toEqual([]);
+    expect([...held.keys()]).toEqual(['Node A']);
+  });
+
+  it('keeps what a node sent when it holds a newer one back, and forgets what it held back once it sends', () => {
+    const sentFirst = job('1', '2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'withheld')]);
+    const after = job('2', '2026-12-02T10:00:00Z', [task('Node A', 'withheld'), task('Node B', 'partial_delivered')]);
+    const { sent, held } = resultRuns([after, sentFirst], 'sha256:w');
+    expect([...sent].map(([node, f]) => [node, f.job.job_id])).toEqual([['Node A', '1'], ['Node B', '2']]);
+    expect([...held].map(([node, f]) => [node, f.job.job_id])).toEqual([['Node A', '2']]);
   });
 });
 

@@ -21,6 +21,10 @@ const VARIANTS: Record<ButtonVariant, string> = {
   link: 'px-1 border-transparent bg-transparent text-action-dark underline underline-offset-3 hover:text-deep',
 };
 
+// For a link that goes where a button would, beside buttons.
+export const linkAsButton = (variant: 'primary' | 'secondary' = 'secondary') =>
+  `box-border inline-flex min-h-11 items-center justify-center rounded-lg border border-solid font-sans text-[15px] leading-5 font-medium no-underline ${VARIANTS[variant]} ${focusRing}`;
+
 // It forwards its ref, so a Dialog, a Popover or a Tooltip can open from it.
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   { children, variant = 'secondary', busy = false, disabled = false, type = 'button', ...rest },

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { HashRouter, useLocation } from 'react-router-dom';
 import { PHRASES, takeNotice } from '../services/login/login';
+import { dropUnsentAtSignOut } from '../services/sendStore';
 import { Toasts, toast } from '../ui/Toasts';
 import { signIn } from './Account';
 import { Bar, PAGE_ID } from './Bar';
@@ -34,6 +35,7 @@ function LoginNotice() {
 }
 
 export default function App() {
+  useEffect(dropUnsentAtSignOut, []);
   return (
     <HashRouter>
       <Bar />

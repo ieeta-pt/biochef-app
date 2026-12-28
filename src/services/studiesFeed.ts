@@ -7,8 +7,12 @@
 export type Reader = 'bar' | 'page';
 type Entry = { at: number; by: Reader; done: boolean; read: Promise<unknown> };
 
-// An answer the other reader had this recently is given again. One still on its way is shared.
-export const FRESH_MS = 10_000;
+// An answer the other reader had this recently is given again. One still on its way is shared. It only
+// covers two that start together, so what one shows is never much older than its own turn.
+export const FRESH_MS = 5_000;
+// Something the person does can be several requests, one after the other. Whoever is told waits this
+// long, and reads once for all of them.
+export const SETTLE_MS = 400;
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -27,8 +31,8 @@ export function shared<T>(key: string, load: () => Promise<T>, by: Reader = 'pag
   return read;
 }
 
-// After something the person did, what was read is old: the next read asks again, and whoever
-// shows the studies is told, the bar too.
+// After something the person did, what was read is old: the next read asks again, and whoever shows
+// the studies is told. The services say it after each thing they change, so no page has to remember to.
 export function readAgain(): void {
   entries.clear();
   listeners.forEach((tell) => tell());

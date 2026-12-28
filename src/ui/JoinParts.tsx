@@ -1,17 +1,14 @@
 import { useMemo } from 'react';
 import type { Column, ColumnUse, Combined, CombineKind } from '../core/combine';
 import { readTables } from '../core/table';
-import { Button } from './Button';
 import { controlStyle } from './controlStyle';
 import { ResultTables } from './ResultTable';
-import { TextView } from './ResultView';
+import { SaveButton, TextView } from './ResultView';
 
 const ADDS: Record<CombineKind, string> = { sum: 'Adds up', mean: 'Takes the mean', side: 'Goes side by side' };
 const USE_NAMES: Record<ColumnUse, string> = { add: '', name: 'Names the row', out: 'Left out' };
 const note = 'm-0 text-[13px] leading-[18px] text-muted';
 const said = 'm-0 text-sm leading-5 text-ink';
-// On a phone, saving stays at the bottom of the screen.
-export const SAVE_AT_BOTTOM = 'fixed inset-x-0 bottom-0 z-50 border-0 border-t border-solid border-line-soft bg-white p-3 [&>button]:min-h-12 [&>button]:w-full';
 
 // The columns of what the nodes sent, and what joining does with each. The builder shows it under
 // Parameters, and the results of a study under How it joins.
@@ -45,7 +42,7 @@ export function JoinColumns({ id, kind, columns, onUse, empty }: { id: string; k
 }
 
 // What joining gave: its notes, its tables or the text of each node, and a way to save it.
-export function JoinedResult({ name, combined, onSave, marks, choose }: { name: string; combined: Extract<Combined, { file: string }>; onSave: () => void; marks?: Record<string, number>; choose?: boolean }) {
+export function JoinedResult({ name, combined, onSave, marks, choose, atBottom }: { name: string; combined: Extract<Combined, { file: string }>; onSave: () => void; marks?: Record<string, number>; choose?: boolean; atBottom?: boolean }) {
   return (
     <>
       {combined.notes.map((text) => (
@@ -55,8 +52,8 @@ export function JoinedResult({ name, combined, onSave, marks, choose }: { name: 
       ))}
       {combined.tables && <ResultTables name={`What ${name} gave`} tables={combined.tables} marks={marks} choose={choose} />}
       {combined.sections?.map((section) => <Section key={section.name} name={section.name} text={section.text} />)}
-      <div className={choose ? SAVE_AT_BOTTOM : ''}>
-        <Button onClick={onSave}>Save as a file</Button>
+      <div>
+        <SaveButton atBottom={atBottom} onSave={onSave} />
       </div>
     </>
   );

@@ -17,6 +17,7 @@ vi.mock('../../services/runs', () => ({
     }),
 }));
 const { useFollow, useLiveStudy, LIVE_AT_ONCE, withFollowed } = await import('./useFollow');
+const { onReadAgain } = await import('../../services/studiesFeed');
 
 const job = (id: string, state = 'running', task = 'running'): Job => ({ job_id: id, request_id: id, state, study_id: 's', study_version: 1, submitted_at: '2027-01-10T11:00:00Z', submitted_by: 'a', workflow_digest: 'w', tasks: [{ node: 'n', state: task }] });
 const open = () => calls.list.filter((c) => !c.signal.aborted);
@@ -38,6 +39,20 @@ describe('following runs live', () => {
     await act(async () => undefined);
     expect(open().map((c) => c.id)).toEqual(['a', 'b', 'c', 'd']);
     expect(LIVE_AT_ONCE).toBe(4);
+  });
+
+  it('tells the bar when a run it follows is over, and not when a connection drops or the page closes', async () => {
+    const told = vi.fn();
+    const stop = onReadAgain(told);
+    const { unmount } = renderHook(() => useFollow([job('a'), job('b')].slice(0)));
+    await act(async () => undefined);
+    await act(async () => calls.list[0].settle.fail(new Error('gone')));
+    expect(told).not.toHaveBeenCalled();
+    await act(async () => calls.list[1].settle.ok());
+    expect(told).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(told).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it('shows what comes, and after a drop says since when and connects again, waiting longer each time up to a minute', async () => {

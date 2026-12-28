@@ -1,3 +1,5 @@
+import { whenSignedOut } from './login/login';
+
 // What this browser keeps of the runs a person sends, by person: the exact bytes of a run until the
 // coordinator answers, and which dataset went to each input, which the coordinator does not say.
 
@@ -6,6 +8,8 @@ export type Unsent = { key: string; person: string; studyId: string; digest: str
 // The datasets of each input in each node, for running it again with the same.
 export type SentRun = { key: string; person: string; studyId: string; digest: string; requestId: string; inputs: Record<string, Record<string, string>>; at: string };
 
+// A send that is going on, in this tab, across the logins it needs.
+export const SENDING = 'biochef.sending';
 const DB = 'biochef-runs';
 const UNSENT = 'unsent';
 const SENT = 'sent';
@@ -47,9 +51,16 @@ export const unsentRuns = {
   put: (item: Unsent) => run(UNSENT, 'readwrite', (s) => s.put(item)).then(() => undefined),
   remove: (key: string) => run(UNSENT, 'readwrite', (s) => s.delete(key)).then(() => undefined),
   of: async (person: string, studyId: string) => (await all<Unsent>(UNSENT)).filter((u) => u.person === person && u.studyId === studyId),
-  // At Sign out, nothing of anyone stays.
   clear: () => run(UNSENT, 'readwrite', (s) => s.clear()).then(() => undefined),
 };
+
+// At Sign out, no run signed and not sent stays, of anyone. The app itself listens, because the pages
+// that send are loaded only when they open, and a person can sign out from any other.
+export const dropUnsentAtSignOut = (): (() => void) =>
+  whenSignedOut(() => {
+    sessionStorage.removeItem(SENDING);
+    unsentRuns.clear().catch((error: unknown) => console.warn('The runs not sent were not cleared', error));
+  });
 
 export const sentRuns = {
   put: (item: SentRun) => run(SENT, 'readwrite', (s) => s.put(item)).then(() => undefined),

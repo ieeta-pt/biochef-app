@@ -4,16 +4,29 @@ import { coordinator } from './coordinator';
 import { ApiError, NeedsLogin } from './http';
 import { idToken } from './login/login';
 import { studiesSettings } from './studiesConfig';
+import { readAgain } from './studiesFeed';
 
-// The person's own runs in a study, newest first.
+// The most the coordinator gives at a time, and the most pages read, for a study nobody would have.
+const PAGE = 100;
+const PAGES = 10;
+
+// The person's own runs in a study, newest first: all the coordinator still keeps, 30 days after each
+// ends, so no result it has is missing from the page.
 export async function readRuns(studyId: string): Promise<Job[]> {
-  const { data } = await coordinator().GET('/api/v1/studies/{study_id}/jobs', { params: { path: { study_id: studyId } } });
-  return (data ?? []) as Job[];
+  const all: Job[] = [];
+  for (let page = 0; page < PAGES; page++) {
+    const { data } = await coordinator().GET('/api/v1/studies/{study_id}/jobs', { params: { path: { study_id: studyId }, query: { limit: PAGE, before: all[all.length - 1]?.submitted_at } } });
+    const jobs = (data ?? []) as Job[];
+    all.push(...jobs);
+    if (jobs.length < PAGE) break;
+  }
+  return all;
 }
 
 // Only whoever sent it. Each node stops the next time it checks in.
 export async function cancelRun(jobId: string): Promise<Job> {
   const { data } = await coordinator().POST('/api/v1/jobs/{job_id}/cancel', { params: { path: { job_id: jobId } } });
+  readAgain();
   return data as Job;
 }
 

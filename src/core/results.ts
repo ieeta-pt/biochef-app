@@ -2,19 +2,25 @@ import { whatManagersSee, type ApprovedWorkflow } from './approvals';
 import type { ColumnUse, CombineKind } from './combine';
 import type { Job, Task } from './runs';
 
-// A task whose node answered with a result, released or held back.
-export const DELIVERED = new Set(['partial_delivered', 'withheld']);
 export type FromNode = { node: string; job: Job; task: Task };
 
 const order = (a: Job, b: Job) => Date.parse(a.submitted_at) - Date.parse(b.submitted_at);
 
-// For each node, the newest run of this workflow in which it sent a result. A node that failed can
-// have run again on its own, and then its result is from that run.
-export function resultRuns(jobs: Job[], digest: string): Map<string, FromNode> {
-  const out = new Map<string, FromNode>();
+// For each node, the newest run of this workflow in which it sent a result, and one it held back
+// since, if any. A node that failed can have run again on its own, and then its result is from that
+// run. One it sent before is still there when it holds back a newer one.
+export function resultRuns(jobs: Job[], digest: string): { sent: Map<string, FromNode>; held: Map<string, FromNode> } {
+  const sent = new Map<string, FromNode>();
+  const held = new Map<string, FromNode>();
   for (const job of [...jobs].filter((j) => j.workflow_digest === digest).sort(order))
-    for (const task of job.tasks) if (DELIVERED.has(task.state)) out.set(task.node, { node: task.node, job, task });
-  return out;
+    for (const task of job.tasks) {
+      const from = { node: task.node, job, task };
+      if (task.state === 'withheld') held.set(task.node, from);
+      if (task.state !== 'partial_delivered') continue;
+      sent.set(task.node, from);
+      held.delete(task.node);
+    }
+  return { sent, held };
 }
 
 // Why a node has no result, from the newest task it had for this workflow.

@@ -32,7 +32,7 @@ import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, st
 import type { Study } from './study';
 import { useLive } from './useLive';
 import { useLiveStudy } from './useFollow';
-import { useSites } from './RunInStudy';
+import { useSites } from './useSites';
 import { SIGN_IN_AGAIN } from './again';
 
 const TABS = { status: 'Status', members: 'Versions and members', results: 'Results' } as const;
@@ -136,7 +136,7 @@ function StartOver({ study }: { study: Study }) {
 }
 
 // On a phone what a box says opens over the page, and lives in the history entry, so that the back
-// button closes it.
+// button closes it. A notice of the bar opens the page on a box the same way.
 const chosenOf = (state: unknown): Chosen | null => {
   const cell = (state as { cell?: Partial<Chosen> } | null)?.cell;
   return typeof cell?.digest === 'string' && typeof cell.node === 'string' ? { digest: cell.digest, node: cell.node } : null;
@@ -187,23 +187,23 @@ function NodeDecisions({ study, version, nodes }: { study: Study; version: Store
 function Signed({ study: read, version, nodes, reload, narrow }: { study: Study; version: StoredVersion; nodes: ReadList; reload: () => void; narrow: boolean }) {
   const { study, followed } = useLiveStudy(read, nodes);
   // Who is online is read again with the study, every 30 seconds.
-  const [readings, setReadings] = useState(0);
-  useEffect(() => setReadings((n) => n + 1), [read]);
-  const sites = useSites(readings);
+  const sites = useSites(read);
   const offline = new Set(sites ? [...sites].filter(([, status]) => status === 'offline').map(([node]) => node) : []);
   const location = useLocation();
   const navigate = useNavigate();
   const [chosenHere, setChosenHere] = useState<Chosen | null>(null);
   const actions = useWorkflowActions(study, version, reload);
-  const chosen = narrow ? chosenOf(location.state) : chosenHere;
+  const chosenThere = chosenOf(location.state);
+  const chosen = narrow ? chosenThere : (chosenHere ?? chosenThere);
   const choose = (next: Chosen) => (narrow ? navigate(location.pathname, { state: { cell: next } }) : setChosenHere(next));
   const close = () => {
     if (narrow) {
       navigate(-1);
       return;
     }
-    const back = chosenHere;
+    const back = chosen;
     setChosenHere(null);
+    if (chosenThere) navigate(location.pathname, { replace: true, state: null });
     // Focus goes back to the box that opened it.
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(`${back?.digest}/${back?.node}`)}"]`)?.focus());
   };
@@ -239,12 +239,13 @@ function Members({ study, nodes, reload }: { study: Study; nodes: ReadList; relo
     ? version.study_version.members.map((m) => {
         const proposer = m.member === version.study_version.proposer;
         const signed = accepted(version, m.member);
+        const left = 'ls_aai_id' in m ? study.left?.get(m.ls_aai_id) : undefined;
         return {
           key: m.member,
           name: 'binding_token' in m ? personName(m) : m.member,
           role: proposer ? 'Created it, runs workflows' : 'Runs workflows',
-          signed: signed ? `Signed version ${version.version}` : `Has not signed version ${version.version} yet`,
-          late: !signed,
+          signed: left ? `Left on ${longDay(left)}` : signed ? `Signed version ${version.version}` : `Has not signed version ${version.version} yet`,
+          late: !signed && !left,
         };
       })
     : [{ key: 'proposer', name: personName(study.draft.proposer), role: 'Created it, runs workflows', signed: 'Not signed yet', late: true }];
@@ -308,7 +309,7 @@ function Members({ study, nodes, reload }: { study: Study; nodes: ReadList; relo
         </ul>
       </Section>
       {version && study.summary.role === 'proposer' && <EndStudy study={study} onEnded={reload} />}
-      {version && study.summary.role === 'member' && <LeaveStudy study={study} />}
+      {study.summary.role === 'member' && <LeaveStudy study={study} />}
       </div>
     </div>
   );

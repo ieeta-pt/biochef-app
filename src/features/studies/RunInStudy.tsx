@@ -16,7 +16,6 @@ import { heldBack, heldText } from '../../core/workflow/results';
 import { drawingOf, versionsByName } from '../../core/workflow/studyForm';
 import type { StudyWorkflow } from '../../core/workflow/studyForm';
 import type { CanvasNode } from '../../core/workflow/types';
-import { coordinator } from '../../services/coordinator';
 import { currentKeys } from '../../services/keys';
 import { comeBack, forgetUnsent, lastInputs, sendAgain, startSend, unsentOf } from '../../services/submitJob';
 import type { Plan, Sent } from '../../services/submitJob';
@@ -50,6 +49,7 @@ import type { RunChoices } from './runKept';
 import { isRead, latest, loadStudies, studyName } from './study';
 import type { Study } from './study';
 import { useLive } from './useLive';
+import { useSites } from './useSites';
 import { useWorkflowActions } from './workflowActions';
 
 // What runs: from the builder, the workflow on the canvas; from the study, one it already has.
@@ -60,29 +60,6 @@ export type Source =
 export type Catalogue = { state: 'loading' | 'ready' | 'unreachable' | 'refused'; retry: () => void };
 
 type Props = { id: string; source: Source; catalogue: Catalogue; narrow: boolean; back: { label: string; go: () => void }; places?: ReactNode; above?: ReactNode; below?: ReactNode; whatRunsNote: string };
-
-type Status = 'online' | 'degraded' | 'offline';
-// Who is online, from the coordinator. Null while it reads, and false when it did not answer.
-export function useSites(again: number | undefined): Map<string, Status> | null | false {
-  const [sites, setSites] = useState<Map<string, Status> | null | false>(null);
-  useEffect(() => {
-    let live = true;
-    Promise.resolve()
-      .then(() => coordinator().GET('/api/v1/sites'))
-      .then(({ data }) => {
-        if (!data) throw new Error('The coordinator did not say who is online.');
-        if (live) setSites(new Map(data.map((site) => [site.node, site.status])));
-      })
-      .catch((error: unknown) => {
-        console.warn('The status of the nodes was not read', error);
-        if (live) setSites(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [again]);
-  return sites;
-}
 
 // Whether the keys of this browser are the ones the version has for this person.
 function useKeys(version: StoredVersion | undefined): Keys {
@@ -172,7 +149,7 @@ function useSend(id: string, digest: string | null) {
         const sent = await work();
         if (sent) {
           toast({ title: sentText(sent.nodes), body: 'Its runs show in the study.' });
-          navigate(`/studies/${encodeURIComponent(id)}`);
+          navigate(`/studies/${encodeURIComponent(sent.studyId)}`);
         }
       } catch (error) {
         setWrong(wrongOf(error));
@@ -182,7 +159,7 @@ function useSend(id: string, digest: string | null) {
         refresh();
       }
     },
-    [id, navigate, refresh],
+    [navigate, refresh],
   );
   useEffect(() => {
     refresh();
@@ -191,7 +168,7 @@ function useSend(id: string, digest: string | null) {
   return { busy, wrong, unsent, send: (plan: Plan) => run(() => startSend(plan)), again: (u: Unsent) => run(() => sendAgain(u)), forget: (u: Unsent) => forgetUnsent(u).then(refresh) };
 }
 
-const TONE: Record<string, BadgeTone> = { Approved: 'ok', 'Needs approval': 'warn', Refused: 'bad', 'Not verified': 'neutral' };
+const TONE: Record<string, BadgeTone> = { Approved: 'ok', 'Needs approval': 'warn', Refused: 'bad', 'Approval taken back': 'neutral', 'Not verified': 'neutral' };
 const THREE_DAYS = 3 * 24 * 3600_000;
 
 export function RunInStudy(props: Props) {
@@ -308,7 +285,9 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
     action = ask && <Button variant="primary" onClick={ask}>Ask the nodes to approve it</Button>;
     note = ask ? 'It is in the study, and no node was asked to approve it yet.' : 'It is in the study, and no node was asked to approve it yet. Only a member can ask.';
   } else if (runnable.length === 0) {
-    note = 'Each node decides first. You can leave this page, and run it from the study once they approve it.';
+    note = waiting.length
+      ? 'Each node decides first. You can leave this page, and run it from the study once they approve it.'
+      : 'No node of the study runs it now. The page of the study says what each one decided.';
   } else {
     // A node is asked only for data the study names, so one with nothing chosen gets nothing.
     const without = ticked.filter((r) => !datasets.some((d) => d.node === r.node && !('missing' in d))).map((r) => r.node);

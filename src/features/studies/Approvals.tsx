@@ -5,9 +5,9 @@ import { Link } from 'react-router-dom';
 import { accessRows, byName, cellText, NOT_CHECKED, toneOf, UNNAMED } from '../../core/approvals';
 import type { Cell, Tone } from '../../core/approvals';
 import { ended, shortDay } from '../../core/studyNews';
-import { runTone } from '../../core/runs';
-import { Bar, joinsIn, RUN_TONES, RunDetail, runWords, stepsOf } from './RunBox';
-import { accessRefusals, checkKey } from './study';
+import { runTone, runWords } from '../../core/runs';
+import { Bar, joinsIn, RUN_TONES, RunDetail, stepsOf } from './RunBox';
+import { accessRefusals, checkKey, takesRuns } from './study';
 import { session } from '../../services/login/login';
 import type { ReadList } from '../../services/siteList';
 import type { StoredVersion } from '../../services/studies';
@@ -320,13 +320,13 @@ export function CellPanel({ study, list, pick, onClose, phone, actions, offline 
       {run && (
         <RunDetail
           run={run}
-          over={ended(study.facts, new Date())}
           check={study.runs?.checks.get(checkKey(run.job.job_id, cell.node))}
           offline={offline.has(cell.node)}
           workflow={found.stored.workflow}
           canvas={found.stored.about?.canvas}
           studyId={study.summary.study_id}
           digest={found.stored.digest}
+          open={takesRuns(study, found, cell.node)}
           onChanged={onChanged}
           titled={!titledByRun}
         />

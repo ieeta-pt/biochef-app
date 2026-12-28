@@ -8,6 +8,8 @@ vi.mock('../features/explore/ExplorePage', () => ({ default: () => <p>The tools<
 vi.mock('../pages/ToolsPage', () => ({ default: ({ toolId }: { toolId: string }) => <p>Trying {toolId}</p> }));
 vi.mock('./BuildPage', () => ({ default: () => <p>The builder</p> }));
 vi.mock('../features/studies/StudiesPage', () => ({ default: () => <p>The list of studies</p> }));
+// What the bar asks of the studies has its own tests, in needs.test.tsx. Here nothing asks the network.
+vi.mock('../features/studies/useNeeds', () => ({ useNeeds: () => null }));
 vi.mock('../pages/AboutPage', async () => {
   throw new Error('The file did not come');
 });
@@ -255,6 +257,31 @@ describe('the account in the bar', () => {
     expect(sessionStorage.getItem('biochef.login.session')).toBeNull();
     expect(localStorage.getItem('biochef.signed-in-before')).toBeNull();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+  });
+
+  it('drops the runs signed and not sent at Sign out, from a page that does not send', async () => {
+    await useSettings(STUDIES);
+    sessionStorage.setItem('biochef.login.session', JSON.stringify(ana));
+    sessionStorage.setItem('biochef.sending', '{}');
+    // Enough of IndexedDB to see which store is emptied.
+    const cleared: string[] = [];
+    vi.stubGlobal('indexedDB', {
+      open: (db: string) => {
+        const objectStore = (name: string) => ({ clear: () => (cleared.push(`${db}/${name}`), {}) });
+        const request: { result: unknown; onsuccess?: () => void } = { result: { transaction: () => ({ objectStore }), close: () => undefined } };
+        setTimeout(() => request.onsuccess?.());
+        return request;
+      },
+    });
+    await open('#/explore/tools');
+    fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    await vi.waitFor(() => expect(cleared).toEqual(['biochef-runs/unsent']));
+    expect(sessionStorage.getItem('biochef.sending')).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it('shows what a page of studies asks of someone who has not signed in', async () => {
