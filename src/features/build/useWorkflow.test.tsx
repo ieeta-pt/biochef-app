@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WorkflowFile } from '../../core/workflow/file';
 import type { ReadFile } from '../../services/files';
 import type { Tool } from '../../services/registry/types';
 import { StepPicker } from './StepPicker';
@@ -69,13 +70,23 @@ beforeEach(async () => {
   await act(async () => {
     await workflow.openDraft();
   });
+  expect(workflow.nodes).toEqual([]);
+  // The empty data block most of these start from, which the builder used to put on a new canvas.
+  act(() => void workflow.addData());
 });
 
 afterEach(cleanup);
 
 describe('adding a step', () => {
-  it('starts with a data block called input-1', () => {
+  it('starts from an empty canvas, with one empty data block to type in however often it is asked for', () => {
     expect(workflow.nodes.map((node) => node.id)).toEqual(['input-1']);
+    act(() => void workflow.addData());
+    expect(workflow.nodes.map((node) => node.id)).toEqual(['input-1']);
+    act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>a' } } }));
+    let added = '';
+    act(() => void (added = workflow.addData()));
+    expect(added).toBe('input-2');
+    expect(workflow.nodes.map((node) => node.id)).toEqual(['input-1', 'input-2']);
   });
 
   it('adds it once when it is clicked again while it loads', async () => {
@@ -166,6 +177,18 @@ describe('files chosen from a data block', () => {
   });
 });
 
+describe('a file in the place of an example', () => {
+  it('takes the name of the example off the block, and leaves another name as it is', () => {
+    const file = { name: 'a.fa', size: 4, value: { kind: 'text', data: 'ACGT' } } as ReadFile;
+    act(() => workflow.update('input-1', { label: 'Example FASTA', outputs: { out: { kind: 'text', data: '>x' } } }));
+    act(() => workflow.addFiles([file], 'input-1'));
+    expect(workflow.nodes[0].data).toMatchObject({ label: 'Input', fileName: 'a.fa' });
+    act(() => workflow.update('input-1', { label: 'Tumour reads' }));
+    act(() => workflow.addFiles([file], 'input-1'));
+    expect(workflow.nodes[0].data.label).toBe('Tumour reads');
+  });
+});
+
 describe('the steps that take what a dot gives', () => {
   it('close with Escape and add nothing', () => {
     const close = vi.fn();
@@ -219,5 +242,68 @@ describe('trying a tool', () => {
     expect(tried).toBeNull();
     expect(workflow.nodes.length).toBe(before);
     expect(toasts.at(-1)?.title).toBe('Align (minimap2) has no example data for each of its inputs, so it cannot be tried here.');
+  });
+});
+
+describe('a workflow from a file or a template', () => {
+  const template: WorkflowFile = {
+    nodes: [
+      { id: 'in', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', outputs: { out: { kind: 'text', data: '>a\nACGT' } } } },
+      { id: '2pass', type: 'workflowNode', position: { x: 0, y: 80 }, data: { label: 'Align (minimap2)' } },
+    ],
+    edges: [{ id: 'e', source: 'in', sourceHandle: 'out', target: '2pass', targetHandle: 'reads' }],
+  };
+
+  it('takes the place of the empty starting block, with new ids and its name', () => {
+    act(() => void workflow.bring(template, 'Alignment'));
+    expect(workflow.nodes.map((node) => node.id)).toEqual(['input-1', 'minimap2.align-1']);
+    expect(workflow.edges.map((edge) => `${edge.source}>${edge.target}`)).toEqual(['input-1>minimap2.align-1']);
+    expect(Object.values(workflow.names)).toEqual(['Alignment']);
+  });
+
+  it('comes in twice beside what is on the canvas, and deletes nothing', () => {
+    act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>b\nTTTT' } } }));
+    const before = workflow.nodes[0].position;
+    let first: string[] = [];
+    let second: string[] = [];
+    act(() => void (first = workflow.bring(template, 'Alignment')));
+    act(() => void (second = workflow.bring(template, 'Alignment')));
+    expect(workflow.nodes.map((node) => node.id)).toEqual(['input-1', 'input-2', 'minimap2.align-1', 'input-3', 'minimap2.align-2']);
+    expect(new Set([...first, ...second]).size).toBe(4);
+    expect(workflow.edges).toHaveLength(2);
+    const at = (id: string) => workflow.nodes.find((node) => node.id === id)!.position;
+    expect(at('input-3').x).toBeGreaterThan(at('input-2').x);
+    expect(at('input-1')).toEqual(before);
+    expect(Object.values(workflow.names)).toEqual(expect.arrayContaining(['Alignment', 'Alignment 2']));
+  });
+});
+
+describe('data at the start', () => {
+  it('puts an example in the empty starting block, and in a new block after that', () => {
+    act(() => workflow.addExample('FASTA'));
+    expect(workflow.nodes.map((node) => [node.id, node.data.label, node.data.readAs])).toEqual([['input-1', 'Example FASTA', 'FASTA']]);
+    act(() => workflow.addExample('VCF'));
+    expect(workflow.nodes.map((node) => node.data.label)).toEqual(['Example FASTA', 'Example VCF']);
+  });
+
+  it('puts the first file in the empty starting block and each other one in a new block', () => {
+    const file = (name: string) => ({ name, size: 4, value: { kind: 'text', data: 'ACGT' } }) as ReadFile;
+    act(() => workflow.takeFiles([file('a.fa'), file('b.fa')]));
+    expect(workflow.nodes.map((node) => [node.id, node.data.fileName])).toEqual([
+      ['input-1', 'a.fa'],
+      ['input-2', 'b.fa'],
+    ]);
+  });
+
+  it('puts each file in a block of its own on an empty canvas, and chooses the first', () => {
+    const file = (name: string) => ({ name, size: 4, value: { kind: 'text', data: 'ACGT' } }) as ReadFile;
+    act(() => workflow.clear());
+    let ids: string[] = [];
+    act(() => void (ids = workflow.takeFiles([file('a.fa'), file('b.fa')])));
+    expect(ids).toEqual(['input-1', 'input-2']);
+    expect(workflow.nodes.map((node) => [node.id, node.data.fileName, node.selected])).toEqual([
+      ['input-1', 'a.fa', true],
+      ['input-2', 'b.fa', false],
+    ]);
   });
 });

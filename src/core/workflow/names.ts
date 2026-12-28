@@ -33,6 +33,12 @@ function freshName(used: Set<string>, alone: boolean): string {
   for (let n = 2; ; n += 1) if (!used.has(`Workflow ${n}`)) return `Workflow ${n}`;
 }
 
+// The name asked for, or "Phylogenetics 2" when another workflow is called that already.
+export function freeName(name: string, taken: string[]): string {
+  if (!taken.includes(name)) return name;
+  for (let n = 2; ; n += 1) if (!taken.includes(`${name} ${n}`)) return `${name} ${n}`;
+}
+
 // Each workflow ends with one name, on its topmost named block. When two join, the topmost
 // name stays. When one splits, the part with the named block keeps it and the other gets a
 // new one. When the named block goes, its name passes to the topmost block left of its workflow.
@@ -80,4 +86,10 @@ export function rename(canvas: Canvas, ids: string[], names: Names, name: string
   const holder = holderOf(canvas, ids, names) ?? topmost(membersOf(canvas, ids))?.id;
   if (!trimmed || !holder) return names;
   return { ...names, [holder]: trimmed };
+}
+
+// The name of the file a workflow is exported to: "Allele frequency" gives "allele-frequency.json".
+export function fileNameOf(name: string): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return `${slug || 'workflow'}.json`;
 }

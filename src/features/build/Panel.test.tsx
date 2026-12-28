@@ -197,6 +197,18 @@ describe('a failed step', () => {
   });
 });
 
+describe('a data block with an example', () => {
+  it('says where its data comes from, until the person writes over it', () => {
+    open('i');
+    act(() => workflow.update('i', { label: 'Example TEXT' }));
+    expect(screen.getByText('From BioChef')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('What it holds'), { target: { value: 'my own words' } });
+    expect(workflow.nodes.find((node) => node.id === 'i')!.data).toMatchObject({ label: 'Input', outputs: { out: { kind: 'text', data: 'my own words' } } });
+    expect(screen.queryByText('From BioChef')).toBeNull();
+    expect((screen.getByLabelText('Typed here') as HTMLTextAreaElement).value).toBe('my own words');
+  });
+});
+
 describe('on a phone', () => {
   const feed = [{ source: 'i', sourceHandle: 'out', target: 's', targetHandle: 'in' }];
 

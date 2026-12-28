@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { blockWidth } from '../../core/workflow/blockWidth';
 import { lacksOf, needsFile } from '../../core/workflow/parameters';
 import type { StepRun } from '../../core/workflow/run';
+import { isExample } from '../../core/workflow/tryTool';
 import type { CanvasNode, InputNode, ToolNode } from '../../core/workflow/types';
 import { workflowRules } from '../../services/workflowRules';
 import { WorkflowEdge } from './Edge';
@@ -78,7 +79,7 @@ function Box({ width, selected, state, name, sub, children }: { width: number; s
 
 export function DataBlock({ data, selected }: NodeProps) {
   const node = { type: 'inputWorkflowNode', data } as unknown as InputNode;
-  const sub = node.data.fileName ?? (needsFile(node) ? '' : 'Typed here');
+  const sub = node.data.fileName ?? (needsFile(node) ? '' : isExample(node.data.label) ? 'From BioChef' : 'Typed here');
   return (
     <Box width={blockWidth([], [])} selected={selected} state={stateOf(node)} name={node.data.label} sub={sub}>
       <Ports type="source" names={['out']} />

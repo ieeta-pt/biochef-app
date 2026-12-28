@@ -8,6 +8,7 @@ import { nameOf, type Names } from '../../core/workflow/names';
 import { hasValue, lacksOf, setParameter, shownParameters, workflowLacks, type Values } from '../../core/workflow/parameters';
 import { resultsOf } from '../../core/workflow/results';
 import { firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
+import { isExample, ownName } from '../../core/workflow/tryTool';
 import type { CanvasNode, InputNode, ToolNode, ToolParameter } from '../../core/workflow/types';
 import { chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
 import { getTool } from '../../services/registry/catalog';
@@ -402,6 +403,7 @@ function DataPanel(props: DataProps) {
   const text = textOf(value);
   const size = bytesOf(value);
   const empty = size === 0;
+  const example = isExample(node.data.label);
   const types = empty ? [] : workflowRules.detectTypes(value);
   const meta = [node.data.fileName, empty ? '' : sizeOf(size)].filter(Boolean).join(', ');
   const current = ['about', 'preview'].includes(tab) ? tab : 'about';
@@ -417,7 +419,7 @@ function DataPanel(props: DataProps) {
   const about = (
     <div className="flex flex-col gap-4">
       <div>
-        <Row name="Name">{node.data.fileName ?? (empty ? 'No file yet' : 'Typed here')}</Row>
+        <Row name="Name">{node.data.fileName ?? (empty ? 'No file yet' : example ? 'From BioChef' : 'Typed here')}</Row>
         <Row name="Size">{empty ? 'Empty' : sizeOf(size)}</Row>
         <Row name="Type">
           <Types types={node.data.readAs && types.includes(node.data.readAs) ? [node.data.readAs] : types.slice(0, 1)} />
@@ -445,8 +447,8 @@ function DataPanel(props: DataProps) {
       )}
       <Button onClick={choose}>{empty ? 'Choose a file' : 'Replace the file'}</Button>
       {!node.data.fileName && (text !== null || empty) && (text ?? '').length <= TYPING_LIMIT && (
-        <Field label={empty ? 'Or type it here' : 'Typed here'}>
-          <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined })} />
+        <Field label={empty ? 'Or type it here' : example ? 'What it holds' : 'Typed here'}>
+          <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { label: ownName(node.data.label), outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined })} />
         </Field>
       )}
     </div>

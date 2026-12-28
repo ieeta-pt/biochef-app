@@ -12,7 +12,7 @@ import {
   type CatalogueTool,
   type WorkflowFile,
 } from './file';
-import type { ToolNode } from './types';
+import type { InputNode, ToolNode } from './types';
 
 const NO_TOOLS = { toolOf: () => undefined };
 
@@ -53,7 +53,7 @@ const opened = (text: string) => {
 };
 
 const EXAMPLES = ['annotation-analysis', 'fasta-roundtrip', 'mas-tree', 'phylogenetics', 'secondary-analysis'];
-const example = (name: string) => readFileSync(new URL(`./testdata/${name}.json`, import.meta.url), 'utf8');
+const example = (name: string) => readFileSync(new URL(`../../../examples/workflows/${name}.json`, import.meta.url), 'utf8');
 
 describe('a workflow file', () => {
   it('gives back the same canvas when it is exported and imported, with its results as Output blocks', () => {
@@ -84,6 +84,9 @@ describe('a workflow file', () => {
     expect(toFile(words, { withData: false, rules: NO_TOOLS })).not.toContain('maria_silva');
     expect(opened(toFile(words, { withData: false, rules: NO_TOOLS })).nodes[0].data).toMatchObject({ readAs: 'VCF' });
     expect(opened(toFile(words, { withData: true, rules: NO_TOOLS })).nodes[0].data).toMatchObject({ fileName: 'maria_silva.vcf' });
+    // A block with nothing in it is no example either.
+    const sample = { ...words, nodes: [{ ...words.nodes[0], data: { ...words.nodes[0].data, label: 'Example VCF' } } as InputNode] };
+    expect([false, true].map((withData) => opened(toFile(sample, { withData, rules: NO_TOOLS })).nodes[0].data.label)).toEqual(['Input', 'Example VCF']);
     // Only text goes in a file, so a BAM stays out even when the data was asked for.
     expect(toFile(named({ kind: 'binary', data: new Uint8Array([1]) }), { withData: true, rules: NO_TOOLS })).not.toContain('maria_silva');
   });

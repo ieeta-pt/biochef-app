@@ -58,13 +58,19 @@ interface CanvasProps {
   // A block tapped, clicked, or chosen with Enter, which opens its panel where it is not in view.
   onNodeOpen?: (id: string) => void;
   run: (members: string[]) => void;
+  // Files let go of over the canvas.
+  onDropFiles?: (files: File[]) => void;
+  // What opens over the canvas, such as the start or the templates.
+  overlay?: ReactNode;
 }
 
 const nodeOf = (node: Node | undefined) => node as unknown as CanvasNode | undefined;
 const REASON_WIDTH = 288;
+// Three or four templates side by side still fit.
+const LEAST_ZOOM = 0.2;
 
-export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run }: CanvasProps) {
-  const { getNode, screenToFlowPosition, zoomIn, zoomOut, setCenter, getViewport, setViewport } = useReactFlow();
+export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run, onDropFiles, overlay }: CanvasProps) {
+  const { getNode, screenToFlowPosition, zoomIn, zoomOut, fitView, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
   const phone = useNarrow();
 
@@ -124,17 +130,19 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
   };
 
   const onDrop = (event: DragEvent) => {
+    if (event.dataTransfer.files.length > 0 && onDropFiles) {
+      event.preventDefault();
+      onDropFiles([...event.dataTransfer.files]);
+      return;
+    }
     const name = event.dataTransfer.getData(TOOL_DRAG_TYPE);
     if (!name) return;
     event.preventDefault();
     workflow.addTool(name, { position: screenToFlowPosition({ x: event.clientX, y: event.clientY }) });
   };
 
-  const centre = () => {
-    if (empty) return;
-    const { x, y, width, height } = boundsOf(canvas.nodes);
-    setCenter(x + width / 2, y + height / 2, { zoom: getViewport().zoom, duration: 300 });
-  };
+  // Every workflow in view, however many there are.
+  const centre = () => void fitView({ maxZoom: 1, padding: 0.1, duration: 300 });
 
   // Each type that the blocks give or the edges carry, in the colours of the edges.
   const types = [
@@ -159,7 +167,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         const target = event.target as HTMLElement;
         if ((event.key === 'Enter' || event.key === ' ') && target.classList.contains('react-flow__node') && target.dataset.id) onNodeOpen?.(target.dataset.id);
       }}
-      onDragOver={(event) => event.dataTransfer.types.includes(TOOL_DRAG_TYPE) && event.preventDefault()} onDrop={onDrop}>
+      onDragOver={(event) => (event.dataTransfer.types.includes(TOOL_DRAG_TYPE) || (onDropFiles && event.dataTransfer.types.includes('Files'))) && event.preventDefault()} onDrop={onDrop}>
       <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
         {choice ? (
           <Asking label={`Which input of ${choice.tool} takes it?`}>
@@ -226,6 +234,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         defaultViewport={startViewport}
         fitView={!startViewport && !phone}
         fitViewOptions={{ maxZoom: 1 }}
+        minZoom={LEAST_ZOOM}
       >
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
         <Frames canvas={canvas} names={names} setNames={setNames} run={run} />
@@ -274,6 +283,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
           }}
         />
       )}
+      {overlay}
     </div>
   );
 }

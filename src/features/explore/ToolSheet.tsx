@@ -2,10 +2,12 @@ import { ArrowLeft, ArrowRight, ChevronDown, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { toolsThatFit } from '../../core/tools';
+import type { Template } from '../../core/workflow/templates';
 import { examplesFor } from '../../core/workflow/tryTool';
 import { getTool, loadTool } from '../../services/registry/catalog';
 import { workflowRules } from '../../services/workflowRules';
 import type { Tool } from '../../services/registry/types';
+import { templatesUsing } from '../../services/templates';
 import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
 import { Spinner } from '../../ui/Spinner';
@@ -132,6 +134,55 @@ function ComesAfter({ tool, tools }: { tool: Tool; tools: Tool[] }) {
   );
 }
 
+// The templates with a step that uses it.
+function InTemplates({ tool }: { tool: Tool }) {
+  const [open, setOpen] = useState(false);
+  const [found, setFound] = useState<Template[] | string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setFound(null);
+    templatesUsing(tool.name).then(
+      (templates) => live && setFound(templates),
+      (error: unknown) => live && setFound(error instanceof Error ? error.message : String(error)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [tool.name]);
+  return (
+    <section className="border-0 border-b border-solid border-line">
+      <h3 className="m-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={`flex min-h-11 w-full cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left font-sans text-sm font-semibold text-ink ${focusRing}`}
+        >
+          In templates {Array.isArray(found) && <span className="font-normal text-muted">{found.length}</span>}
+          <ChevronDown aria-hidden="true" size={18} className={`ml-auto text-faint ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </h3>
+      {open &&
+        (found === null ? (
+          <p className="m-0 pb-3 text-sm text-soft">Looking in the templates…</p>
+        ) : typeof found === 'string' ? (
+          <p role="alert" className="m-0 pb-3 text-sm text-soft">The templates could not be loaded. {found}</p>
+        ) : found.length === 0 ? (
+          <p className="m-0 pb-3 text-sm text-soft">No template uses it yet.</p>
+        ) : (
+          <ul className="m-0 list-none p-0 pb-2">
+            {found.map((template) => (
+              <li key={template.file} className="flex items-baseline gap-2 border-0 border-t border-solid border-line-soft py-1.5 text-sm leading-5">
+                <span className="font-medium">{template.name}</span>
+                <span className="ml-auto text-muted">takes {template.takes.join(' and ')}</span>
+              </li>
+            ))}
+          </ul>
+        ))}
+    </section>
+  );
+}
+
 interface ToolSheetProps {
   // The address asked for an id the catalogue does not have.
   id: string;
@@ -213,6 +264,7 @@ function ToolFacts({ tool, tools }: { tool: Tool; tools: Tool[] }) {
       </div>
       <Parameters bundle={bundle} retry={retry} />
       <ComesAfter tool={tool} tools={tools} />
+      <InTemplates tool={tool} />
     </>
   );
 }

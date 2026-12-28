@@ -65,7 +65,7 @@ describe('the results of a canvas', () => {
 });
 
 const EXAMPLES = ['annotation-analysis', 'fasta-roundtrip', 'mas-tree', 'phylogenetics', 'secondary-analysis'];
-const example = (name: string) => readFileSync(new URL(`./testdata/${name}.json`, import.meta.url), 'utf8');
+const example = (name: string) => readFileSync(new URL(`../../../examples/workflows/${name}.json`, import.meta.url), 'utf8');
 
 type Raw = { nodes: { id: string; type: string; data: { label?: string } }[]; edges: { source: string; sourceHandle?: string; target: string }[] };
 

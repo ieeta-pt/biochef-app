@@ -88,6 +88,8 @@ module.exports = {
             ignore: ['**/index.html'],
           },
         },
+        // The templates the builder offers, with their index.
+        { from: 'examples/workflows', to: 'examples/workflows' },
       ],
     }),
     new webpack.DefinePlugin({

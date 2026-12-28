@@ -1,5 +1,6 @@
 import type { Names } from './names';
 import { withResultNodes } from './results';
+import { ownName } from './tryTool';
 import type { Canvas, CanvasEdge, CanvasNode, ParameterValue, Position, Rules } from './types';
 
 export interface Viewport {
@@ -60,7 +61,10 @@ export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, no
     // What a run said stays on the canvas: a log can be long, and it is not part of the workflow.
     const { run: _run, ...kept } = node.data as Plain;
     const data: Plain = { ...kept, ...EMPTY_RUN, outputs };
-    if (Object.keys(outputs).length === 0) delete data.fileName;
+    if (node.type === 'inputWorkflowNode' && Object.keys(outputs).length === 0) {
+      delete data.fileName;
+      data.label = ownName(node.data.label);
+    }
     return { ...node, data } as CanvasNode;
   });
 }
@@ -75,10 +79,13 @@ export function toFile(canvas: WorkflowFile, { withData, rules }: { withData: bo
   return JSON.stringify({ nodes, edges: written.edges, viewport: canvas.viewport, names: canvas.names }, null, 2);
 }
 
+// How many data blocks hold text that a file could take.
+export function inputsWithData(canvas: Canvas): number {
+  return canvas.nodes.filter((node) => node.type === 'inputWorkflowNode' && Object.values(node.data.outputs ?? {}).some(isText)).length;
+}
+
 export function hasInputData(canvas: Canvas): boolean {
-  return canvas.nodes.some(
-    (node) => node.type === 'inputWorkflowNode' && Object.values(node.data.outputs ?? {}).some(isText),
-  );
+  return inputsWithData(canvas) > 0;
 }
 
 function readPosition(value: unknown): Position {

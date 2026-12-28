@@ -91,3 +91,12 @@ export function besideWorkflows(canvas: Canvas, block: Bounds, margin: number): 
   }
   return { x: placed.x, y: placed.y };
 }
+
+// A workflow that joins the canvas, moved as a whole to start at `start`, or to the right of each
+// workflow it would fall in. `room` is the size of a block that has not been drawn yet.
+export function placeBeside(canvas: Canvas, incoming: CanvasNode[], start: { x: number; y: number }, room: { width: number; height: number }, margin: number): CanvasNode[] {
+  if (incoming.length === 0) return incoming;
+  const box = boundsOf(incoming);
+  const at = besideWorkflows(canvas, { ...start, width: box.width + room.width, height: box.height + room.height }, margin);
+  return incoming.map((node) => ({ ...node, position: { x: node.position.x - box.x + at.x, y: node.position.y - box.y + at.y } }));
+}
