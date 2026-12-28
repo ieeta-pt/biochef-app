@@ -39,7 +39,7 @@ module.exports = {
         use: {
           loader: 'babel-loader',
           options: {
-            presets: ['@babel/preset-env', '@babel/preset-react', '@babel/preset-typescript'],
+            presets: ['@babel/preset-env', ['@babel/preset-react', { runtime: 'automatic' }], '@babel/preset-typescript'],
           },
         },
       },
@@ -74,11 +74,6 @@ module.exports = {
         }
       }
     }),
-    new webpack.ProvidePlugin({
-      Buffer: ['buffer', 'Buffer'],
-      process: 'process/browser',
-      React: 'react',
-    }),
     new CopyWebpackPlugin({
       patterns: [
         {
@@ -100,17 +95,6 @@ module.exports = {
     }),
   ],
   resolve: {
-    fallback: {
-      crypto: false,
-      stream: require.resolve('stream-browserify'),
-      buffer: require.resolve('buffer/'),
-      path: require.resolve('path-browserify'),
-      fs: false,
-      vm: require.resolve('vm-browserify'),
-    },
-    alias: {
-      wasm: path.resolve(__dirname, 'public/wasm'),
-    },
     extensions: ['.js', '.jsx', '.ts', '.tsx', '.wasm'], // Ensure .wasm files are resolved
   },
   experiments: {
