@@ -25,6 +25,8 @@ import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
 import { ExpiredList, RunsMissing, studyPath } from './StudiesPage';
 import { useWorkflowActions } from './workflowActions';
+import { EndStudy, LeaveStudy } from './EndOrLeave';
+import { endsSoon, endsSoonWords } from '../../core/studyEnd';
 import { Results } from './Results';
 import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
 import type { Study } from './study';
@@ -44,7 +46,7 @@ const versionText = (study: Study) => {
 function Header({ study, narrow }: { study: Study; narrow: boolean }) {
   const { summary } = study;
   const name = studyName(summary);
-  const ends = summary.ends_at && shortDay(summary.ends_at);
+  const ends = study.facts.endsAt && shortDay(study.facts.endsAt);
   if (narrow) {
     const version = latest(study.view);
     const state = version ? capital(acceptedText(study.nodes)) : 'Not signed yet';
@@ -229,7 +231,7 @@ function Signed({ study: read, version, nodes, reload, narrow }: { study: Study;
   );
 }
 
-function Members({ study, nodes }: { study: Study; nodes: ReadList }) {
+function Members({ study, nodes, reload }: { study: Study; nodes: ReadList; reload: () => void }) {
   const version = latest(study.view);
   const titles = new Map(nodes.list.nodes.flatMap((n) => n.datasets.map((d) => [`${n.node}/${d.id}`, d.title] as const)));
   const studyNodes = version?.study_version.nodes ?? study.draft.nodes;
@@ -280,7 +282,11 @@ function Members({ study, nodes }: { study: Study; nodes: ReadList }) {
                 </div>
                 <div>
                   <dt className="text-[13px] text-muted">Ends</dt>
-                  <dd className="m-0">{longDay(version.study_version.ends_at)}</dd>
+                  <dd className="m-0">
+                    {study.view?.end
+                      ? `${longDay(study.view.end.ends_at)}, sooner than the ${longDay(version.study_version.ends_at)} of the version`
+                      : longDay(version.study_version.ends_at)}
+                  </dd>
                 </div>
               </>
             )}
@@ -288,6 +294,7 @@ function Members({ study, nodes }: { study: Study; nodes: ReadList }) {
         </Section>
         {version && <NodeDecisions study={study} version={version} nodes={nodes} />}
       </div>
+      <div className="flex min-w-0 flex-col gap-4">
       <Section title="Members">
         {me && <p className="m-0 mb-2 text-sm text-warn">You have not signed this version yet.</p>}
         <ul className="m-0 list-none p-0">
@@ -300,8 +307,24 @@ function Members({ study, nodes }: { study: Study; nodes: ReadList }) {
           ))}
         </ul>
       </Section>
+      {version && study.summary.role === 'proposer' && <EndStudy study={study} onEnded={reload} />}
+      {version && study.summary.role === 'member' && <LeaveStudy study={study} />}
+      </div>
     </div>
   );
+}
+
+// A study that ends while its page is open shows as ended then, without waiting for a read.
+function useEndsHere(endsAt: string | null | undefined) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!endsAt) return;
+    const left = Date.parse(endsAt) - Date.now();
+    // A timer holds at most about 24 days. A page open that long reads the study again before then.
+    if (left <= 0 || left > 2 ** 31 - 1) return;
+    const timer = setTimeout(() => setTick((n) => n + 1), left + 1000);
+    return () => clearTimeout(timer);
+  }, [endsAt]);
 }
 
 export default function StudyPage() {
@@ -311,6 +334,7 @@ export default function StudyPage() {
   const load = useCallback(() => loadStudies(id), [id]);
   const { data, problem, updatedAt, again, reload } = useLive(load);
   const tab = (rest || 'status') as Tab;
+  useEndsHere(data?.studies.find(isRead)?.facts.endsAt);
   if (!Object.hasOwn(TABS, tab) || rest === 'status') return <Navigate replace to={studyPath(id)} />;
 
   if (!data) {
@@ -331,7 +355,7 @@ export default function StudyPage() {
   }
   const panels: Record<Tab, ReactNode> = {
     status: <Status study={study} nodes={data.nodes} reload={reload} narrow={narrow} />,
-    members: <Members study={study} nodes={data.nodes} />,
+    members: <Members study={study} nodes={data.nodes} reload={reload} />,
     results: <Results study={study} list={data.nodes} narrow={narrow} />,
   };
   return (
@@ -341,6 +365,9 @@ export default function StudyPage() {
         <div className="mt-5 flex flex-col gap-4">
           {problem && updatedAt && <NotUpdated since={updatedAt} problem={problem} again={again} />}
           <ExpiredList nodes={data.nodes} />
+          {study.summary.role === 'proposer' && endsSoon(study.facts.endsAt, new Date()) && (
+            <p className="m-0 rounded-[10px] bg-warn-bg px-4 py-3 text-[15px] leading-[22px] text-warn">{endsSoonWords(study.facts.endsAt!)}</p>
+          )}
           <Tabs
             label="The study"
             value={tab}

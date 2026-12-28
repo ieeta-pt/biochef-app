@@ -320,6 +320,7 @@ export function CellPanel({ study, list, pick, onClose, phone, actions, offline 
       {run && (
         <RunDetail
           run={run}
+          over={ended(study.facts, new Date())}
           check={study.runs?.checks.get(checkKey(run.job.job_id, cell.node))}
           offline={offline.has(cell.node)}
           workflow={found.stored.workflow}

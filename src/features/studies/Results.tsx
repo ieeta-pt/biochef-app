@@ -7,6 +7,7 @@ import { checkPartial, withheldWords, type Checked, type Partial } from '../../c
 import { fileNameOf, kindOf } from '../../core/result';
 import { dayOf, fromWords, keptWords, listed, missingWords, notLeft, outputsOf, resultRuns, type FromNode, type Output } from '../../core/results';
 import { whatHappened, type Task } from '../../core/runs';
+import { ended } from '../../core/studyNews';
 import { download } from '../../services/files';
 import { sendToBuilder } from '../../services/forBuilder';
 import { openResult } from '../../services/keys';
@@ -252,7 +253,7 @@ function Held({ row, checked, study }: { row: Row; checked: Map<string, Checked>
               </Button>
             )}
             {words.action === 'write' && <Button onClick={() => void copy(from, words.text)}>Copy what happened</Button>}
-            {words.action === 'again' && (
+            {words.action === 'again' && !ended(study.facts, new Date()) && (
               <Link
                 to={`/studies/${encodeURIComponent(study.summary.study_id)}/run/${encodeURIComponent(row.stored.digest)}`}
                 state={{ only: from.node }}

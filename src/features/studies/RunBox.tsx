@@ -60,8 +60,10 @@ const ago = (since: string, now: number) => {
 
 // The chosen run, beside the grid: its steps, how long it has been on the one it is on, why it stopped,
 // and what the person can do.
-export function RunDetail({ run, check, offline, workflow, canvas, studyId, digest, onChanged, titled = true }: {
+export function RunDetail({ run, check, offline, workflow, canvas, studyId, digest, onChanged, titled = true, over = false }: {
   run: Latest;
+  // Once the study ended nothing new runs, so it is not offered again.
+  over?: boolean;
   // Without its own title when the panel is titled by the run.
   titled?: boolean;
   check: RefusalCheck | undefined;
@@ -138,7 +140,7 @@ export function RunDetail({ run, check, offline, workflow, canvas, studyId, dige
       {!words.reason?.includes('Its log stays') && <p className="m-0 text-sm leading-5 text-muted">Its log stays in {task.node}, where its manager can read it.</p>}
       {/* On a phone the buttons stay at the bottom of the screen. */}
       <div className="flex flex-wrap gap-2 empty:hidden narrow:fixed narrow:inset-x-0 narrow:bottom-0 narrow:z-50 narrow:flex-nowrap narrow:border-0 narrow:border-t narrow:border-solid narrow:border-line-soft narrow:bg-white narrow:px-3 narrow:py-3 narrow:[&>*]:min-h-12 narrow:[&>*]:flex-1">
-        {finished && words.again && (
+        {finished && words.again && !over && (
           <Link
             to={`/studies/${encodeURIComponent(studyId)}/run/${encodeURIComponent(digest)}`}
             state={{ only: task.node }}
