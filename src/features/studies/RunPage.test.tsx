@@ -24,6 +24,26 @@ const svc = vi.hoisted(() => ({
   added: [] as { ask?: boolean; about?: { name: string } }[],
   draft: null as WorkflowFile | null,
   gives: ['TEXT'],
+  plans: [] as unknown[],
+  unsent: [] as { key: string; nodes: string[]; digest: string }[],
+  agained: [] as string[],
+  release: null as null | (() => void),
+}));
+vi.mock('../../services/submitJob', () => ({
+  comeBack: async () => null,
+  unsentOf: async () => svc.unsent,
+  forgetUnsent: async (u: { key: string }) => void (svc.unsent = svc.unsent.filter((x) => x.key !== u.key)),
+  sendAgain: async (u: { key: string; nodes: string[] }) => {
+    svc.agained.push(u.key);
+    svc.unsent = [];
+    return { jobId: 'job-1', nodes: u.nodes };
+  },
+  startSend: (plan: { nodes: { node: string }[] }) => {
+    svc.plans.push(plan);
+    return new Promise((resolve) => {
+      svc.release = () => resolve({ jobId: 'job-1', nodes: plan.nodes.map((n) => n.node) });
+    });
+  },
 }));
 vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
@@ -154,7 +174,7 @@ const said = (element: HTMLElement) => {
 };
 const lines = () => within(screen.getByRole('region', { name: 'Before it runs' })).getAllByRole('listitem').map(said);
 
-beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'] }));
+beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'], plans: [], unsent: [], agained: [], release: null }));
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
@@ -362,5 +382,40 @@ describe('when the session ends', () => {
     svc.viewFails = null;
     await open(own);
     expect((screen.getByRole('checkbox', { name: 'Run in node-c' }) as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe('sending it', () => {
+  it('sends what was chosen once for two presses, and opens the study with the nodes it went to', async () => {
+    const { own } = await make();
+    await open(own);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Run in node-b' }));
+    const send = screen.getByRole('button', { name: 'Send to 2 nodes' });
+    await act(async () => {
+      fireEvent.click(send);
+      fireEvent.click(send);
+    });
+    expect(svc.plans).toEqual([{ studyId: V.study_id, digest: own, nodes: [{ node: 'node-a', inputs: { 'input-1766432000000': 'node-a-variants' } }, { node: 'node-c', inputs: { 'input-1766432000000': 'node-c-variants' } }] }]);
+    await act(async () => svc.release!());
+    await settle();
+    expect(screen.getByText('The study')).toBeTruthy();
+  });
+
+  it('shows a run that was not sent, to send again or forget', async () => {
+    const { own } = await make();
+    svc.unsent = [{ key: 'k-1', nodes: ['node-a', 'node-b'], digest: own }];
+    await open(own);
+    expect(screen.getByText('A run to node-a and node-b was not sent, or its answer did not come back. Send it again to send the same request.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Forget it' }));
+    await settle();
+    expect(screen.queryByText(/was not sent, or its answer/)).toBeNull();
+
+    svc.unsent = [{ key: 'k-2', nodes: ['node-a'], digest: own }];
+    cleanup();
+    await open(own);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send again' })));
+    await settle();
+    expect(svc.agained).toEqual(['k-2']);
+    expect(screen.getByText('The study')).toBeTruthy();
   });
 });

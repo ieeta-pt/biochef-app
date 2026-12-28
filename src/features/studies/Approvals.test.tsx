@@ -128,6 +128,7 @@ const show = (made: Made, narrow = false) =>
       <Routes>
         <Route path="/studies/x" element={<Page made={made} narrow={narrow} />} />
         <Route path="/build" element={<p>The builder</p>} />
+        <Route path="/studies/:id/run/:digest" element={<p>The run page</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -317,6 +318,30 @@ describe('what a person does with a workflow', () => {
     show(made);
     expect(screen.getByText(NOT_SENT)).toBeTruthy();
     expect(screen.queryByRole('button', { name: ASK })).toBeNull();
+  });
+
+  it('runs one that a node approved from its page, in the table and on a phone, and not after the study ends', async () => {
+    const approving = (who: string[]) => ({
+      decide: async (sign: Made['keys']['sign'], own: string, studyDigest: string) => {
+        const base = { ...V.decisions[1].decision, subject_hash: own, study_digest: studyDigest };
+        return Promise.all(who.map(async (node) => at(node, 'approved', [await sign(node, { ...base, node })])));
+      },
+    });
+    show(await make(approving([])));
+    expect(screen.queryByRole('link', { name: /^Run / })).toBeNull();
+    cleanup();
+    const made = await make(approving(['node-b']));
+    show(made, true);
+    const link = screen.getByRole('link', { name: 'Run Workflow 1, version 1' });
+    expect(link.getAttribute('href')).toBe(`/studies/${encodeURIComponent(made.study.summary.study_id)}/run/${encodeURIComponent(made.study.approvals![0].stored.digest)}`);
+    cleanup();
+    show(made);
+    fireEvent.click(screen.getByRole('link', { name: 'Run Workflow 1, version 1' }));
+    expect(screen.getByText('The run page')).toBeTruthy();
+    cleanup();
+    made.study.facts = { ...made.study.facts, endsAt: '2026-12-02T00:00:00Z' };
+    show(made);
+    expect(screen.queryByRole('link', { name: /^Run / })).toBeNull();
   });
 
   it('opens it in the builder with its drawing and the workflow the nodes see', async () => {

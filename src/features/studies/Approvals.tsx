@@ -4,7 +4,7 @@ import type { KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { accessRows, byName, cellText, NOT_CHECKED, toneOf, UNNAMED } from '../../core/approvals';
 import type { Cell, Tone } from '../../core/approvals';
-import { shortDay } from '../../core/studyNews';
+import { ended, shortDay } from '../../core/studyNews';
 import { session } from '../../services/login/login';
 import type { ReadList } from '../../services/siteList';
 import type { StoredVersion } from '../../services/studies';
@@ -61,6 +61,21 @@ function RowMenu({ row, actions }: { row: Row; actions: Actions }) {
   );
 }
 
+// A workflow that at least one node approved runs from its page, until the study ends.
+function RunIt({ study, row }: { study: Study; row: Row }) {
+  const runs = !row.a.stored.withdrawn && row.a.stored.asked_at !== null && row.a.cells.some((c) => c.state === 'approved') && !ended(study.facts, new Date());
+  if (!runs) return null;
+  return (
+    <Link
+      to={`/studies/${encodeURIComponent(study.summary.study_id)}/run/${encodeURIComponent(row.a.stored.digest)}`}
+      aria-label={`Run ${row.name}, version ${row.version}`}
+      className={`inline-flex min-h-11 shrink-0 items-center rounded-lg px-1 text-sm leading-5 font-medium text-action-dark underline underline-offset-3 ${focusRing}`}
+    >
+      Run it
+    </Link>
+  );
+}
+
 // What there is in place of the boxes of a row the nodes have nothing of.
 function NotThere({ row, actions }: { row: Row; actions: Actions }) {
   const ask = actions.ask(row.a.stored);
@@ -112,6 +127,7 @@ export function StudyWorkflows({ study, version, list, picked, onPick, narrow, a
                     <h3 className="m-0 text-base leading-6 font-semibold break-words">{name}</h3>
                     <p className="m-0 text-[13px] leading-[18px] break-words text-muted">{shared(row)}</p>
                   </div>
+                  <RunIt study={study} row={row} />
                   <RowMenu row={row} actions={actions} />
                 </div>
                 {there(row) ? (
@@ -174,6 +190,7 @@ export function StudyWorkflows({ study, version, list, picked, onPick, narrow, a
                         {row.first && <b className="text-sm leading-5 font-semibold break-words">{name}</b>}
                         <span className="text-xs leading-4 break-words text-muted">{shared(row)}</span>
                       </div>
+                      <RunIt study={study} row={row} />
                       <RowMenu row={row} actions={actions} />
                     </div>
                     {there(row) ? (

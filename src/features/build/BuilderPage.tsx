@@ -24,9 +24,11 @@ import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
 import { ExportDialog } from './ExportDialog';
 import { SHARE, sharedCanvas } from '../../services/share';
+import { runInLabel } from './runIn';
 import { ShareDialog } from './ShareDialog';
 import { takeForBuilder, waitsForBuilder } from '../../services/forBuilder';
-import { takeReturn } from '../../services/login/login';
+import { session, startLogin, takeReturn } from '../../services/login/login';
+import { settings } from '../../services/settings';
 import { Start, type StartView } from './Start';
 import { Templates } from './Templates';
 import { focusRing } from '../../ui/focus';
@@ -466,6 +468,15 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const startWorkflow = { ...workflow, addData: openStart, clear: clearCanvas };
 
   const title = titleOf(asCanvas(nodes, edges), names);
+  // Running in a study needs an account, and studies in the settings.
+  const runLabel = runInLabel({ studies: Boolean(settings().studies), signedIn: session() !== null });
+  const runIn = runLabel && {
+    label: runLabel,
+    go: () =>
+      session()
+        ? navigate('/build/run', { state: { block: chosen } })
+        : void startLogin({ returnTo: '/build/run' }).catch((error: unknown) => toast({ title: error instanceof Error ? error.message : String(error), kind: 'error' })),
+  };
   const time = workflow.savedAt?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const subtitle = nodes.length === 0 ? 'Nothing on the canvas yet.' : workflow.saveFailed ? 'Not saved in this browser.' : time ? `Saved only in this browser at ${time}.` : '';
   const showRight = (withRight && !phone) || panelOpen;
@@ -511,6 +522,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
               { label: 'Import', onClick: importWorkflow },
               { label: 'Export', onClick: askOrExport, disabled: nodes.length === 0 },
               { label: 'Share', onClick: openShare },
+              ...(runIn ? [{ label: runIn.label, onClick: runIn.go }] : []),
               { label: 'Clear the canvas', onClick: () => setClearing(true), disabled: nodes.length === 0, apart: true },
             ]}
           />
@@ -529,6 +541,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
           <Button onClick={importWorkflow}>Import</Button>
           <Button disabled={nodes.length === 0} onClick={askOrExport}>Export</Button>
           <Button aria-haspopup="dialog" aria-expanded={sharing} onClick={openShare}>Share</Button>
+          {runIn && <Button variant="primary" onClick={runIn.go}>{runIn.label}</Button>}
         </div>
         )}
       </header>
