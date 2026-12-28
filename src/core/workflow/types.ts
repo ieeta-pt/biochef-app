@@ -56,6 +56,9 @@ export interface ToolNode extends NodeBase {
   type: 'workflowNode';
   data: {
     label: string;
+    // The package, with the digest of its build when the catalogue is signed.
+    repo?: string;
+    version?: string;
     paramValues?: Record<string, ParameterValue>;
     canRun?: boolean;
   };
@@ -64,6 +67,8 @@ export interface ToolNode extends NodeBase {
 export type CanvasNode = InputNode | OutputNode | ToolNode;
 
 export interface CanvasEdge {
+  id?: string;
+  type?: string;
   source: string;
   sourceHandle?: string | null;
   target: string;

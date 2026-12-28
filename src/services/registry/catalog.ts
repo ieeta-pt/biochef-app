@@ -16,6 +16,7 @@ import {
   type Registry,
 } from "./client";
 import type { Tool, ToolBundle, ToolInput, ToolOutput, ToolParameter } from "./types";
+import { toolReference, type CatalogueTool } from "../../core/workflow/file";
 
 const toolMap = new Map<string, Tool>();
 // Read when it is used, because the settings come from the server after the code loads.
@@ -52,6 +53,20 @@ export function getToolParameters(toolName: string): Record<string, ToolParamete
 
 export function getAllTools(): Tool[] {
   return [...toolMap.values()];
+}
+
+// The digest of the build, which only a signed catalogue has.
+function digestOf(tool: Tool): string | undefined {
+  return tool.digest_reference ? digestFromReference(tool.digest_reference) : undefined;
+}
+
+// What a workflow step keeps of its tool, so a node runs that same build.
+export function toolReferenceOf(tool: Tool): string {
+  return toolReference(tool.repo, digestOf(tool));
+}
+
+export function catalogueTools(): CatalogueTool[] {
+  return getAllTools().map((tool) => ({ name: tool.name, repo: tool.repo, version: tool.version, digest: digestOf(tool) }));
 }
 
 export function getToolsByCategory(): Record<string, Tool[]> {

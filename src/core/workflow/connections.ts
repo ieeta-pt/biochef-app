@@ -39,6 +39,37 @@ export function connectionFits(
   return typesFit(sourceTypes, targetTypes, rules);
 }
 
+export interface CutEdge {
+  from: string;
+  to: string;
+  tool: string;
+  side: 'input' | 'output';
+}
+
+// A file can name an input or an output its tool does not have now. The canvas would not draw
+// that edge, and it would stay in the workflow with nobody seeing it.
+export function cutLooseEdges(canvas: Canvas, rules: Pick<Rules, 'toolOf'>): { edges: CanvasEdge[]; cut: CutEdge[] } {
+  const nodeOf = new Map(canvas.nodes.map((node) => [node.id, node]));
+  const cut: CutEdge[] = [];
+  const edges = canvas.edges.flatMap((edge): CanvasEdge[] => {
+    const source = nodeOf.get(edge.source);
+    const target = nodeOf.get(edge.target);
+    if (!source || !target) return [];
+    const ends = { from: source.data.label, to: target.data.label };
+    if (!handlesOf(source, rules)[1].includes(edge.sourceHandle ?? '')) {
+      cut.push({ ...ends, tool: source.data.label, side: 'output' });
+      return [];
+    }
+    if (target.type === 'outputWorkflowNode') return [{ ...edge, targetHandle: null }];
+    if (!handlesOf(target, rules)[0].includes(edge.targetHandle ?? '')) {
+      cut.push({ ...ends, tool: target.data.label, side: 'input' });
+      return [];
+    }
+    return [edge];
+  });
+  return { edges, cut };
+}
+
 // Every edge between two nodes of the workflow fits.
 export function workflowFits(canvas: Canvas, members: string[], rules: Rules): boolean {
   const nodeOf = (id: string) => canvas.nodes.find((node) => node.id === id);
