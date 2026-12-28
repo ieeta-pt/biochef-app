@@ -10,6 +10,7 @@ const catalogue = vi.hoisted(() => ({
   load: (): Promise<boolean> => Promise.resolve(true),
   bundle: (): Promise<boolean> => Promise.resolve(true),
 }));
+vi.mock('../../services/settings', () => ({ settings: () => ({ registryUrl: 'https://registry.example.org' }) }));
 vi.mock('../../services/registry/catalog', () => ({
   loadToolIndex: () => catalogue.load(),
   getAllTools: () => catalogue.tools,

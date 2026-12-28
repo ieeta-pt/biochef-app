@@ -84,6 +84,27 @@ describe('the site list', () => {
     await expect(readSiteList()).rejects.toThrow('is not signed with the key of this BioChef');
   });
 
+  it('says it could not be read when the registry has no list', async () => {
+    const fetchMock = await serve(V.site_list.raw, V.site_list.signature);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input) => (String(input).includes('/manifests/') ? new Response('', { status: 404 }) : answer(input)));
+    const { readSiteList, SiteListError } = await load();
+    const error = await readSiteList().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SiteListError);
+    expect((error as Error).message).toBe('The list of nodes could not be read. Try again in a moment.');
+  });
+
+  it('says it could not be read when the registry does not answer', async () => {
+    const fetchMock = await serve(V.site_list.raw, V.site_list.signature);
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const { readSiteList, SiteListError } = await load();
+    const error = await readSiteList().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SiteListError);
+    expect((error as Error).message).toBe('The list of nodes could not be read. Try again in a moment.');
+  });
+
   it('refuses a list older than the last one this browser saw', async () => {
     localStorage.setItem('biochef.site-list.seen', '1766448001');
     await serve(V.site_list.raw, V.site_list.signature);
@@ -108,6 +129,7 @@ describe('the site list', () => {
     const { readSiteList, currentSiteList, SiteListExpired } = await load();
     expect((await readSiteList()).expired).toBe(true);
     await expect(currentSiteList()).rejects.toBeInstanceOf(SiteListExpired);
+    await expect(currentSiteList()).rejects.toThrow('The list of nodes ended on 31 December 2036.');
   });
 
   it('refuses a layer whose bytes are not its digest', async () => {

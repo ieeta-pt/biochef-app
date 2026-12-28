@@ -1,17 +1,11 @@
+import { dayText } from '../core/siteData';
+import type { DatasetDescription } from '../core/siteData';
 import { verifyNode } from '../core/signed';
 import { verifySha256Digest } from './registry/artifactIntegrity';
 import { fetchBlobBytes, fetchManifest, findLayer } from './registry/client';
 import { settings } from './settings';
 
-export type SiteDataset = {
-  id: string;
-  title: string;
-  description?: string;
-  data_type?: string;
-  references?: string[];
-  use_conditions?: { label: string; code?: string }[];
-  size?: { unit: string; from: number; to: number };
-};
+export type SiteDataset = DatasetDescription;
 
 export type SiteNode = {
   node: string;
@@ -31,7 +25,7 @@ export class SiteListError extends Error {}
 // A list past its date is still shown, with the date it ended, but never used to seal or to trust a decision.
 export class SiteListExpired extends SiteListError {
   constructor(readonly list: SiteList) {
-    super(`The list of nodes ended on ${list.expires_at}. Ask whoever runs BioChef to publish a new one.`);
+    super(`The list of nodes ended on ${dayText(list.expires_at)}. Ask whoever runs BioChef to publish a new one.`);
   }
 }
 

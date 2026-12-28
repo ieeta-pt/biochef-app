@@ -1,15 +1,20 @@
 import { ArrowRight, ChevronRight, Search, X } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { firstType, groupTools, orderTools, searchTools, toolsWithType, typesInCatalogue } from '../../core/tools';
+import type { ReactNode } from 'react';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { firstType, groupTools, orderTools, searchTools, toolsThatTake, toolsWithType, typesInCatalogue } from '../../core/tools';
 import type { Tool } from '../../services/registry/types';
+import { settings } from '../../services/settings';
 import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
 import { Page } from '../../ui/Page';
 import { Tabs } from '../../ui/Tabs';
 import { TypeTag } from '../../ui/TypeTag';
+import { DatasetView } from './DatasetView';
+import { NodesTab } from './NodesTab';
 import { ToolSheet } from './ToolSheet';
 import { useCatalogue, useWideEnough } from './useCatalogue';
+import { useNodeStatus, useSiteList } from './useSiteList';
 
 const SHOWN = 10;
 const MAIN_TYPES = 8;
@@ -78,7 +83,9 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   const location = useLocation();
   const id = useParams()['*'] || null;
   const [params, setParams] = useSearchParams();
-  const chosen = params.get('type');
+  // From a dataset the list has only the tools that take its type. The filter has the ones that give it too.
+  const takes = params.get('takes');
+  const chosen = takes ?? params.get('type');
   const [query, setQuery] = useState('');
   const [filterOpen, setFilterOpen] = useState(chosen !== null);
   const [view, setView] = useState<'common' | 'groups' | string>('common');
@@ -87,7 +94,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   const canBuild = useWideEnough(900);
 
   const types = useMemo(() => typesInCatalogue(tools), [tools]);
-  const ofType = useMemo(() => orderTools(toolsWithType(tools, chosen)), [tools, chosen]);
+  const ofType = useMemo(() => orderTools(takes ? toolsThatTake(tools, takes) : toolsWithType(tools, chosen)), [tools, takes, chosen]);
   const found = searchTools(ofType, query);
   const groups = useMemo(() => groupTools(ofType), [ofType]);
   const searching = query.trim() !== '';
@@ -98,6 +105,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
 
   const choose = (type: string | null) => {
     const next = new URLSearchParams(params);
+    next.delete('takes');
     if (type) next.set('type', type);
     else next.delete('type');
     setParams(next);
@@ -110,9 +118,10 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   };
 
   const one = ofType.length === 1;
+  const verb = `${takes ? 'take' : 'use'}${one || ofType.length === 0 ? 's' : ''}`;
   const count = chosen && ofType.length === 0
-    ? `No tool in the catalogue uses ${chosen}.`
-    : `${searching ? `${found.length} of ` : ''}${ofType.length} ${one ? 'tool' : 'tools'}${chosen ? ` ${one ? 'uses' : 'use'} ${chosen}` : ''}`;
+    ? `No tool in the catalogue ${verb} ${chosen}.`
+    : `${searching ? `${found.length} of ` : ''}${ofType.length} ${one ? 'tool' : 'tools'}${chosen ? ` ${verb} ${chosen}` : ''}`;
 
   return (
     <>
@@ -234,17 +243,49 @@ function Loading() {
   );
 }
 
+function NodesAndData() {
+  const { list, retry } = useSiteList();
+  const statuses = useNodeStatus();
+  // From the address as it is, since a name could hold an encoded slash.
+  const [node, id] = useLocation().pathname.replace(/^\/explore\/data\/?/, '').split('/').map(decoded);
+  if (list.state === 'loading') {
+    return <p aria-busy="true" className="m-0 py-6 text-sm leading-5 text-soft">Loading the list of nodes…</p>;
+  }
+  if (list.state === 'failed') return <Problem title="No node is shown." detail={list.reason} retry={retry} />;
+  if (node && id) return <DatasetView list={list.list} expired={list.expired} node={node} id={id} />;
+  return <NodesTab list={list.list} expired={list.expired} statuses={statuses} />;
+}
+
+function decoded(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
+type Tab = 'tools' | 'data';
+
 export default function ExplorePage() {
   const { catalogue, retry } = useCatalogue();
+  const navigate = useNavigate();
+  const tab: Tab = useLocation().pathname.startsWith('/explore/data') ? 'data' : 'tools';
+  // Without the key of the list, no list can be trusted, so the tab is not there.
+  const withData = Boolean(settings().siteListPublicKey);
+  if (tab === 'data' && !withData) return <Navigate to="/explore/tools" replace />;
+
   let panel;
   if (catalogue.state === 'loading') panel = <Loading />;
   else if (catalogue.state === 'unreachable') panel = <Problem title="The list of tools could not be loaded." retry={retry} />;
   else if (catalogue.state === 'refused') panel = <Problem title="The list of tools did not pass its check, so none is shown." detail={catalogue.reason} retry={retry} />;
   else panel = <ToolsTab tools={catalogue.tools} />;
 
+  const tabs: { value: Tab; label: string; panel: ReactNode }[] = [{ value: 'tools', label: 'Tools', panel: tab === 'tools' ? panel : null }];
+  if (withData) tabs.push({ value: 'data', label: 'Nodes and data', panel: tab === 'data' ? <NodesAndData /> : null });
+
   return (
     <Page title="Explore" lead="Find the tools and data you can use. Looking around needs no account.">
-      <Tabs label="Explore" value="tools" onValueChange={() => undefined} tabs={[{ value: 'tools', label: 'Tools', panel }]} />
+      <Tabs label="Explore" value={tab} onValueChange={(next) => navigate(next === 'data' ? '/explore/data' : '/explore/tools')} tabs={tabs} />
     </Page>
   );
 }
