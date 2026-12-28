@@ -211,6 +211,8 @@ describe('a study without version 1, for whoever created it', () => {
     const left = screen.getByRole('heading', { name: 'What is left' }).parentElement!;
     expect(left.textContent).toContain('You invite c@lab.example.');
     expect(left.textContent).toContain('It ends at the end of 30 June 2027, in UTC.');
+    // Before version 1 there is no end yet, only the start the draft says.
+    expect(screen.getByText('From 1 Dec 2026')).toBeTruthy();
   });
 
   it('starts a new draft with the same values, and the signed one stays as it is', async () => {

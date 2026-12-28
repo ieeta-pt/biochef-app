@@ -54,7 +54,7 @@ function Header({ study, narrow }: { study: Study; narrow: boolean }) {
   const starts = summary.starts_at && shortDay(summary.starts_at);
   const facts: [string, string][] = [
     ['Created by', summary.role === 'proposer' ? 'You' : (summary.proposer_name ?? 'Someone without a name')],
-    ['Runs', starts && ends ? `${starts} to ${ends}` : ends ? `Until ${ends}` : 'No dates yet'],
+    ['Runs', starts && ends ? `${starts} to ${ends}` : ends ? `Until ${ends}` : starts ? `From ${starts}` : 'No dates yet'],
     ['Study version', versionText(study)],
   ];
   return (
