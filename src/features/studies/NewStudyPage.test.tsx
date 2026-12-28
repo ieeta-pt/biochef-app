@@ -1,16 +1,17 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { base64url, canonical, studyId, unsigned, verifyMember } from '../../core/signed';
 import type { MemberKey } from '../../core/signed';
 import { emptyForm } from '../../core/studyDraft';
 import type { StudyForm } from '../../core/studyDraft';
-import { ApiError } from '../../services/http';
+import { ApiError, NeedsLogin } from '../../services/http';
 import type { ReadList, SiteList } from '../../services/siteList';
 import { realList, V } from './fixtures';
 import { NOT_THE_DIGEST } from './newStudy';
 import NewStudyPage from './NewStudyPage';
+import { settle } from './settle';
 
 const svc = vi.hoisted(() => ({
   read: null as unknown,
@@ -19,12 +20,26 @@ const svc = vi.hoisted(() => ({
   back: null as null | { problem: string | null; note: string },
   bound: [] as string[],
   sent: [] as string[],
+  oldToken: false,
+  session: 'usable' as 'usable' | 'renewable' | 'ended',
+  renewed: null as null | { then: { kind: string }; error?: string },
+  logins: 0,
   create: null as null | ((draft: unknown) => Promise<{ study_id: string }>),
 }));
 
 vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
   session: () => ({ person: { issuer: 'https://login.test/', sub: 'a@example.org' }, idToken: 'x', expiresAt: Date.now() + 3600_000 }),
+  tokenForAction: async () => {
+    if (svc.session === 'ended') throw new NeedsLogin();
+    return svc.session === 'usable' ? 'x' : null;
+  },
+  takeReturn: () => {
+    const back = svc.renewed;
+    svc.renewed = null;
+    return back;
+  },
+  startLogin: async () => void svc.logins++,
 }));
 vi.mock('../../services/siteList', async (original) => {
   const real = await original<typeof import('../../services/siteList')>();
@@ -47,6 +62,7 @@ vi.mock('../../services/keys', () => ({
     return { copy: null };
   },
   bindKeys: async (note: string) => void svc.bound.push(note),
+  tieAgain: async (_error: unknown, note: string) => svc.oldToken && svc.bound.push(note) > 0,
   finishBinding: async () => {
     const back = svc.back;
     svc.back = null;
@@ -103,9 +119,6 @@ async function open(path = '/studies/new') {
   );
   await settle();
 }
-const settle = () => act(async () => {
-  for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-});
 const click = async (name: string | RegExp) => {
   fireEvent.click(screen.getByRole('button', { name }));
   await settle();
@@ -123,6 +136,10 @@ beforeEach(async () => {
   svc.back = null;
   svc.bound = [];
   svc.sent = [];
+  svc.oldToken = false;
+  svc.session = 'usable';
+  svc.renewed = null;
+  svc.logins = 0;
   svc.create = async (draft) => ({ study_id: await studyId(draft as { signature: { alg: 'ES256'; sig: string } }) });
 });
 afterEach(cleanup);
@@ -166,7 +183,7 @@ describe('a new study', () => {
     await open();
     const aside = screen.getByRole('complementary', { name: 'What you are signing' });
     expect(aside.textContent).toContain('The draft of Read counts.');
-    expect(aside.textContent).toContain('You ask node-a and node-b to take part, with 2 datasets');
+    expect(aside.textContent).toContain('The study asks node-a and node-b to take part, with 2 datasets');
     expect(aside.textContent).toContain('Signed by Researcher A (a@example.org)');
     expect(aside.textContent).toContain('It ends at the end of 30 June 2099, in UTC.');
   });
@@ -199,6 +216,31 @@ describe('a new study', () => {
     await open();
     expect(svc.sent).toHaveLength(1);
     expect(screen.getByTestId('where').textContent).toMatch(/^\/studies\/sha256/);
+  });
+
+  it('renews a session that ended while the person was writing, and signs by itself after', async () => {
+    svc.session = 'renewable';
+    keep(ready());
+    await open();
+    await signNow();
+    expect(svc.sent).toHaveLength(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+    cleanup();
+
+    svc.session = 'usable';
+    svc.renewed = { then: { kind: 'new-study-session' } };
+    await open();
+    expect(svc.sent).toHaveLength(1);
+  });
+
+  it('has the button that signs in when the session could not be renewed', async () => {
+    svc.session = 'ended';
+    keep(ready());
+    await open();
+    await signNow();
+    expect(screen.getByRole('alert').textContent).toBe('Your session ended. Sign in again to go on.');
+    await click('Sign in again');
+    expect(svc.logins).toBe(1);
   });
 
   it('makes the keys first when there are none', async () => {
@@ -241,9 +283,78 @@ describe('a new study', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Other name' } });
     await click('Next, data');
     await click(/Sign and send/);
+    // What was read is not what would be signed now.
+    expect((screen.getByRole('checkbox', { name: /I read what I am signing/ }) as HTMLInputElement).checked).toBe(false);
     await click('Sign and send');
+    expect(svc.sent).toHaveLength(1);
+    await signNow();
     expect(svc.sent).toHaveLength(2);
     expect(JSON.parse(svc.sent[1]).name).toBe('Other name');
+  });
+
+  it('keeps the box ticked while nothing in what is signed changes', async () => {
+    keep(ready());
+    await open();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I read what I am signing/ }));
+    await click('Back');
+    await click('Next, sign and send');
+    expect((screen.getByRole('checkbox', { name: /I read what I am signing/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('after a refusal signs a new draft, because the registry would refuse the same bytes again', async () => {
+    keep(ready());
+    svc.create = async () => {
+      throw new ApiError('Name: too long.', 422, { detail: 'name: too long' });
+    };
+    await open();
+    await signNow();
+    expect(screen.getByRole('alert').textContent).toBe('The studies registry did not take the draft. Name: too long.');
+    expect(screen.getByText('Draft, kept in this browser')).toBeTruthy();
+    expect(svc.bound).toEqual([]);
+    await click('Sign and send');
+    expect(svc.sent).toHaveLength(2);
+    expect(svc.sent[1]).not.toBe(svc.sent[0]);
+  });
+
+  it.each([429, 503])('keeps the signed draft when the registry answers %s', async (status) => {
+    keep(ready());
+    svc.create = async () => {
+      throw new ApiError('Try again in a moment.', status);
+    };
+    await open();
+    await signNow();
+    await click('Sign and send');
+    expect(svc.sent[1]).toBe(svc.sent[0]);
+  });
+
+  it('ties the keys again when LS Login changed its own since', async () => {
+    keep(ready());
+    svc.oldToken = true;
+    svc.create = async () => {
+      throw new ApiError('Binding_token: not signed by its issuer.', 422, { detail: 'binding_token: not signed by its issuer' });
+    };
+    await open();
+    await signNow();
+    expect(svc.bound).toEqual(['new-study']);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says what is not chosen yet, and shows the data picked while the list of nodes does not load', async () => {
+    svc.read = new Promise(() => undefined);
+    keep(ready({ minCount: null as unknown as number }), 2);
+    await open();
+    const aside = screen.getByRole('complementary', { name: 'What you are signing' });
+    expect(aside.textContent).toContain('The study asks node-a and node-b to take part, with 2 datasets: node-a-reads from node-a; node-b-variants from node-b.');
+    expect(aside.textContent).toContain('What may leave is not chosen yet.');
+    expect(aside.textContent).not.toMatch(/null|NaN/);
+    expect((screen.getByLabelText('Fewest people behind each count') as HTMLInputElement).value).toBe('');
+  });
+
+  it('opens with what an earlier page kept, which had fewer fields', async () => {
+    localStorage.setItem(KEY, JSON.stringify({ form: { name: 'Old one' }, step: 0 }));
+    await open();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Old one');
+    expect(screen.getByRole('complementary').textContent).toContain('Only you so far.');
   });
 
   it('stops when the registry gives another ID than the digest of the draft', async () => {
@@ -262,7 +373,7 @@ describe('a new study', () => {
     await signNow();
     expect(svc.sent).toHaveLength(0);
     expect(screen.getByRole('heading', { name: 'Data' })).toBeTruthy();
-    expect(screen.getByText('node-b is no longer in the list of nodes. Take them out of the study, or pick other data.', { selector: 'p[role=status]' })).toBeTruthy();
+    expect(screen.getByText('Take out the data that is gone, or pick other data.', { selector: 'p[role=status]' })).toBeTruthy();
   });
 
   it('says why a dataset is gone, and takes it out', async () => {
@@ -279,7 +390,7 @@ describe('a new study', () => {
     await open();
     expect(screen.getByText(/The list of nodes ended on .* Until then, a study cannot be signed\./)).toBeTruthy();
     await click('Next, what may leave');
-    expect(screen.getByText(/The list of nodes ended on/, { selector: '[role=status].font-semibold' })).toBeTruthy();
+    expect(screen.getByText('The list of nodes is past its date.', { selector: '[role=status]' })).toBeTruthy();
     await click(/Sign and send/);
     await signNow();
     expect(svc.sent).toHaveLength(0);

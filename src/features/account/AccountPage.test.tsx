@@ -16,7 +16,8 @@ const svc = vi.hoisted(() => ({
   downloads: [] as string[],
 }));
 
-vi.mock('../../services/keys', () => ({
+vi.mock('../../services/keys', async (original) => ({
+  SUPPORT_PHRASES: (await original<typeof import('../../services/keys')>()).SUPPORT_PHRASES,
   keysSupport: async () => svc.support,
   // Where the browser cannot keep keys, reading them fails as well.
   currentKeys: async () => {

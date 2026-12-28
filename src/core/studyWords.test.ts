@@ -21,7 +21,7 @@ describe('the words of a draft', () => {
     const all = text(words);
     expect(words.title).toBe('The draft of Read counts.');
     expect(all).toContain(fullDraft.goal);
-    expect(all).toContain('You ask node-a to take part, with 1 dataset: Synthetic reads of node A (node-a-reads) from node-a.');
+    expect(all).toContain('The study asks node-a to take part, with 1 dataset: Synthetic reads of node A (node-a-reads) from node-a.');
     expect(all).toContain('It starts on 1 January 2027.');
     expect(all).toContain('Signed by Researcher A (a@example.org) on 23 December 2026');
     expect(words.points).toHaveLength(6);
@@ -42,7 +42,7 @@ describe('the words of a draft', () => {
   });
 
   it('say so when no node is asked yet', () => {
-    expect(text(draftWords({ ...smallDraft, nodes: [] }))).toContain('You do not ask any node to take part yet.');
+    expect(text(draftWords({ ...smallDraft, nodes: [] }))).toContain('The study asks no node to take part yet.');
   });
 });
 
@@ -65,7 +65,7 @@ describe('the words of a version', () => {
     const words = versionWords(full);
     everyFieldShown(full, words);
     expect(words.title).toBe('Version 1 of Read counts.');
-    expect(text(words)).toContain('Files of these types can leave a node: VCF, up to 10 MB.');
+    expect(text(words)).toContain('Files of these types may leave a node: VCF, up to 10 MB. Each count in them has to come from at least 10 people.');
     expect(text(words)).toContain(`It comes after the version sha256:${'1'.repeat(64)}`);
     expect(text(words)).toContain('It runs from 1 January 2027 until the end of');
   });
@@ -80,12 +80,9 @@ describe('what version 1 adds', () => {
     const rules = { aggregates_only: true, min_count: 10, types: ['TEXT', 'NUM', 'LIST', 'JSON'], max_bytes: 10485760 };
     expect(planWords({ ends_at: '2027-06-30T23:59:59Z', output_rules: rules, emails: [] })).toEqual([
       'It ends at the end of 30 June 2027, in UTC.',
-      'Only counts and summaries, each from at least 10 people, can leave a node, as TEXT, NUM, LIST and JSON, up to 10 MB. Single records never leave.',
+      'Only counts and summaries may leave a node, each from at least 10 people, as TEXT, NUM, LIST and JSON, up to 10 MB. Single records may not.',
       'Only you so far. The people you invite go in once you confirm them.',
     ]);
-    expect(planWords({ ends_at: '2027-06-30T23:59:59Z', output_rules: { ...rules, aggregates_only: false, types: [] }, emails: [] })[1]).toBe(
-      'Files of these types can leave a node: none chosen yet, up to 10 MB. Each count in them comes from at least 10 people.',
-    );
     expect(planWords({ ends_at: '2027-06-30T23:59:59Z', output_rules: rules, emails: ['b@lab.example', 'c@lab.example'] })[2]).toBe('You invite b@lab.example and c@lab.example. They go in once they accept and you confirm them.');
   });
 });

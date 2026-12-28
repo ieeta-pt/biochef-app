@@ -1,15 +1,18 @@
 import { studyId } from '../../core/signed';
 import { draftBody, stepProblems, studyPlan } from '../../core/studyDraft';
 import { draftWords } from '../../core/studyWords';
-import { bindKeys, currentKeys, sign } from '../../services/keys';
-import { PHRASES, session } from '../../services/login/login';
+import { ApiError, refused } from '../../services/http';
+import { bindKeys, currentKeys, sign, tieAgain } from '../../services/keys';
+import { PHRASES, session, tokenForAction } from '../../services/login/login';
 import { currentSiteList } from '../../services/siteList';
 import { studies } from '../../services/studies';
 import type { StudyDraft } from '../../services/studies';
 import { keptPlan, keptStudy } from '../../services/studies/kept';
 import type { KeptStudy } from '../../services/studies/kept';
 
-// What LS Login gives back to this page, so that signing goes on by itself after the keys are tied.
+// What LS Login gives back to this page, so that signing goes on by itself after the session is renewed
+// or the keys are tied.
+export const RENEWED = 'new-study-session';
 export const BIND_NOTE = 'new-study';
 
 export const NOT_THE_DIGEST =
@@ -21,15 +24,17 @@ export class StepProblem extends Error {
   }
 }
 
-export type Signed = { kind: 'needs-keys' } | { kind: 'left-to-bind' } | { kind: 'created'; id: string };
+export type Signed = { kind: 'needs-keys' } | { kind: 'left' } | { kind: 'created'; id: string };
 
 // Signs the draft once and keeps it, then sends it. Sending again after a failure sends the same
-// bytes, which the registry answers with the same study.
+// bytes, which the registry answers with the same study. After a refusal, the next try signs a new one.
 export async function signAndSend(kept: KeptStudy, now = new Date()): Promise<Signed> {
   const list = await currentSiteList();
   const problems = stepProblems(kept.form, list.nodes, now);
   const step = problems.findIndex((problem) => problem !== null);
   if (step >= 0) throw new StepProblem(step, problems[step]!);
+  // The session may have ended while the person was writing.
+  if ((await tokenForAction({ kind: RENEWED })) === null) return { kind: 'left' };
 
   let signed = kept.signed;
   if (!signed) {
@@ -37,7 +42,7 @@ export async function signAndSend(kept: KeptStudy, now = new Date()): Promise<Si
     if (!keys) return { kind: 'needs-keys' };
     if (!keys.bindingToken) {
       await bindKeys(BIND_NOTE);
-      return { kind: 'left-to-bind' };
+      return { kind: 'left' };
     }
     const person = session()?.person;
     if (!person) throw new Error(PHRASES.ended);
@@ -49,7 +54,15 @@ export async function signAndSend(kept: KeptStudy, now = new Date()): Promise<Si
     keptStudy.write({ ...kept, signed });
   }
 
-  const { study_id } = await studies.create(signed);
+  let study_id: string;
+  try {
+    ({ study_id } = await studies.create(signed));
+  } catch (error) {
+    if (!refused(error)) throw error;
+    keptStudy.write({ ...kept, signed: null });
+    if (await tieAgain(error, BIND_NOTE)) return { kind: 'left' };
+    throw new ApiError(`The studies registry did not take the draft. ${error.message}`, error.status, error.detail);
+  }
   if (study_id !== (await studyId(signed))) throw new Error(NOT_THE_DIGEST);
   keptPlan.write(study_id, studyPlan(kept.form));
   keptStudy.clear();

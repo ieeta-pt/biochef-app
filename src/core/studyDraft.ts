@@ -94,10 +94,9 @@ export function gone(form: Pick<StudyForm, 'data'>, nodes: ListedNode[]): { node
 }
 
 export function goneText(lost: { node: string; datasets: string[] }[], nodes: ListedNode[]): string {
-  const parts = lost.map(({ node, datasets }) =>
-    nodes.some((n) => n.node === node) ? `${node} no longer publishes ${datasets.join(', ')}` : `${node} is no longer in the list of nodes`,
-  );
-  return `${parts.join('. ')}. Take ${lost.length === 1 && parts[0].includes('publishes') ? 'it' : 'them'} out of the study, or pick other data.`;
+  return lost
+    .map(({ node, datasets }) => (nodes.some((n) => n.node === node) ? `${node} no longer publishes ${datasets.join(', ')}.` : `${node} is no longer in the list of nodes.`))
+    .join(' ');
 }
 
 export function outputRules(form: Pick<StudyForm, 'leaves' | 'minCount' | 'types'>): OutputRules {
@@ -110,7 +109,7 @@ export function stepProblems(form: StudyForm, nodes: ListedNode[] | null, now: D
   const lost = nodes ? gone(form, nodes) : [];
   return [
     nameProblem(form.name) ?? goalProblem(form.goal) ?? datesProblem(form, now),
-    picked(form) === 0 ? 'Pick at least one dataset.' : lost.length && nodes ? goneText(lost, nodes) : null,
+    picked(form) === 0 ? 'Pick at least one dataset.' : lost.length ? 'Take out the data that is gone, or pick other data.' : null,
     !Number.isInteger(form.minCount) || form.minCount < MIN_COUNT
       ? `Each count comes from at least ${MIN_COUNT} people. The number can go up, never below ${MIN_COUNT}.`
       : form.leaves === 'files' && form.types.length === 0
@@ -122,13 +121,15 @@ export function stepProblems(form: StudyForm, nodes: ListedNode[] | null, now: D
 }
 
 // The draft as it will be signed, in the order of the list of nodes. Without a proposer it is what
-// the person reads before the keys exist.
-export function draftBody(form: StudyForm, nodes: ListedNode[], proposer: Proposer | undefined, createdAt: Date): DraftBody {
-  const chosen = nodes.flatMap((n) => {
-    const ids = form.data[n.node] ?? [];
-    const datasets = n.datasets.map((d) => d.id).filter((id) => ids.includes(id));
-    return datasets.length ? [{ node: n.node, datasets }] : [];
-  });
+// the person reads before the keys exist, and without the list it has the data as it was picked.
+export function draftBody(form: StudyForm, nodes: ListedNode[] | null, proposer: Proposer | undefined, createdAt: Date): DraftBody {
+  const chosen = nodes
+    ? nodes.flatMap((n) => {
+        const ids = form.data[n.node] ?? [];
+        const datasets = n.datasets.map((d) => d.id).filter((id) => ids.includes(id));
+        return datasets.length ? [{ node: n.node, datasets }] : [];
+      })
+    : Object.entries(form.data).flatMap(([node, datasets]) => (datasets.length ? [{ node, datasets }] : []));
   const name = cleanName(form.name).trim();
   return {
     schema: 'biochef.study-draft.v1',

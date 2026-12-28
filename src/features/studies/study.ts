@@ -1,9 +1,9 @@
 import { standing } from '../../core/decisions';
 import type { Decision } from '../../core/decisions';
-import { tokenClaims } from '../../core/signed';
+import { tokenClaims, versionDigest } from '../../core/signed';
 import { studyNews } from '../../core/studyNews';
 import type { News, NodeStanding, StudyFacts } from '../../core/studyNews';
-import { ApiError, NeedsLogin } from '../../services/http';
+import { ApiError, NeedsLogin, NotFound } from '../../services/http';
 import { PHRASES, session } from '../../services/login/login';
 import { readSiteList, SiteListError } from '../../services/siteList';
 import type { ReadList } from '../../services/siteList';
@@ -12,11 +12,16 @@ import type { StoredVersion, StudyDraft, StudySummary, StudyView } from '../../s
 
 export type NodeRow = NodeStanding & { at: string | null; comment: string | null };
 export type Study = { summary: StudySummary; view: StudyView | null; draft: StudyDraft; nodes: NodeRow[]; facts: StudyFacts };
+// One that could not be read. It has its row all the same, and the others are not lost with it.
+export type Unread = { summary: StudySummary; unread: true };
 
 export const latest = (view: StudyView | null): StoredVersion | undefined =>
   view?.versions.reduce<StoredVersion | undefined>((last, v) => (!last || v.version > last.version ? v : last), undefined);
 
-export const studyName = (summary: Pick<StudySummary, 'name' | 'goal'>) => summary.name?.trim() || summary.goal;
+// A study made without a name is called by the start of what it is for, which can be a whole page.
+const GOAL_AS_NAME = 120;
+export const studyName = ({ name, goal }: Pick<StudySummary, 'name' | 'goal'>) =>
+  name?.trim() || (goal.length > GOAL_AS_NAME ? `${goal.slice(0, GOAL_AS_NAME).trimEnd()}…` : goal);
 
 // The name in the binding token, which LS Login signed. Without one, the LS Login ID.
 export const personName = (person: { binding_token: string; ls_aai_id: string }) => {
@@ -29,16 +34,19 @@ function lastDecision(decisions: Decision[]): Decision['decision'] | undefined {
   return decisions.length ? decisions.reduce((last, d) => (time(d) >= time(last) ? d : last)).decision : undefined;
 }
 
-// A list past its date is never used to trust a decision, so then every decision shows as not verified.
+// What each node decided about the version the page shows, so its digest is of that version, and not
+// the one the registry says. A list past its date is never used to trust a decision. The day and the
+// comment of one that does not check are not shown either, because anyone could have written them.
 async function nodeRows(version: StoredVersion, { list, expired }: ReadList): Promise<NodeRow[]> {
   const trusted = expired ? [] : list.nodes;
-  const states = await standing({ kind: 'version', digest: version.digest, nodes: version.nodes }, { nodes: trusted });
+  const states = await standing({ kind: 'version', digest: await versionDigest(version.study_version), nodes: version.nodes }, { nodes: trusted });
   return version.nodes.map((at, index) => {
-    const last = lastDecision(at.decisions);
+    const { state, signed } = states[index];
+    const last = signed ? lastDecision(at.decisions) : undefined;
     const listed = list.nodes.some((node) => node.node === at.node);
     return {
       node: at.node,
-      state: listed ? states[index].state : 'gone',
+      state: !listed ? 'gone' : expired && state === 'not verified' ? 'not checked' : state,
       at: last ? String(last.at) : null,
       comment: typeof last?.comment === 'string' && last.comment.trim() ? last.comment : null,
     };
@@ -96,12 +104,28 @@ async function inTurns<T, R>(items: T[], work: (item: T) => Promise<R>, at = 6):
   return out;
 }
 
-export type Loaded = { studies: Study[]; nodes: ReadList };
+export type Loaded = { studies: (Study | Unread)[]; nodes: ReadList };
+export const isRead = (study: Study | Unread): study is Study => !('unread' in study);
 
 export async function loadStudies(only?: string): Promise<Loaded> {
   const [summaries, nodes] = await Promise.all([studies.list(), readSiteList()]);
-  const wanted = only === undefined ? summaries : summaries.filter((s) => s.study_id === only);
-  return { studies: await inTurns(wanted, (s) => loadStudy(s, nodes)), nodes };
+  if (only !== undefined) return { studies: await Promise.all(summaries.filter((s) => s.study_id === only).map((s) => loadStudy(s, nodes))), nodes };
+  let problem: unknown;
+  const read = await inTurns(summaries, async (summary): Promise<Study | Unread | null> => {
+    try {
+      return await loadStudy(summary, nodes);
+    } catch (error) {
+      if (error instanceof NeedsLogin) throw error;
+      // The person left it, or was taken out, after the list came.
+      if (error instanceof NotFound) return null;
+      problem = error;
+      return { summary, unread: true };
+    }
+  });
+  const found = read.filter((study) => study !== null);
+  // When none could be read it is the registry, and not the studies.
+  if (problem && !found.some(isRead)) throw problem;
+  return { studies: found, nodes };
 }
 
 export const news = (study: Study, now = new Date()): News => studyNews(study.facts, now);

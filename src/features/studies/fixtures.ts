@@ -1,9 +1,14 @@
 // Studies for the tests, made from the signed documents in core/signed/vectors.json.
+import { beforeEach, vi } from 'vitest';
 import type { AtNode, Decision } from '../../core/decisions';
 import { base64url, canonical } from '../../core/signed';
 import V from '../../core/signed/vectors.json';
 import type { ReadList, SiteList } from '../../services/siteList';
 import type { StoredVersion, StudySummary, StudyView } from '../../services/studies';
+
+// The signed documents end on 30 June 2027, so the tests of the studies live in the January before it,
+// whatever the day is.
+beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-10T12:00:00Z') }));
 
 export { V };
 export const realList = (): ReadList => ({ list: JSON.parse(V.site_list.raw) as SiteList, expired: false });
