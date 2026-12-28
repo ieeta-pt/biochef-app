@@ -1,5 +1,7 @@
 # BioChef Performance Tests
 
+These tests were made for the paper, with the old workflow page of the app, and they only run on a version of the app that still has it.
+
 This directory contains performance tests for comparing the BioChef performance against local execution and Galaxy platform execution.
 
 ## Quick Start

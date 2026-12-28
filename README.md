@@ -1,104 +1,49 @@
-
 ![BioChef](img/BioChef.svg)
 
 [![Downloads](https://img.shields.io/github/downloads/ieeta-pt/biochef-app/total)](https://github.com/ieeta-pt/biochef-app/releases)
 [![License](https://img.shields.io/github/license/ieeta-pt/biochef-app)](LICENSE)
 [![Version](https://img.shields.io/github/v/tag/ieeta-pt/biochef-app)](https://github.com/ieeta-pt/biochef-app/releases)
 
-BioChef is a powerful web-based application for genomic sequence analysis and manipulation. It provides a user-friendly interface to execute various genomic tools from the GTO (Genomics-Proteomics Toolkit) suite directly in your browser using WebAssembly technology.
+BioChef is a web application for building bioinformatics workflows and running them, in the browser on your own data, or in the nodes of a study on data that never leaves them. Its tools are compiled to WebAssembly and loaded from an OCI registry when they are used. This repository is the editor, built with React, TypeScript, Tailwind and Webpack.
 
-## Table of Contents
+The editor has three parts:
 
-- [Table of Contents](#table-of-contents)
-- [Features](#features)
-- [Tools Available](#tools-available)
-- [Getting Started](#getting-started)
-  - [Prerequisites](#prerequisites)
-  - [Installation](#installation)
-- [Usage](#usage)
-  - [Tools Page (Individual Tool Testing)](#tools-page-individual-tool-testing)
-  - [Workflow Page (Multi-step Analysis)](#workflow-page-multi-step-analysis)
-- [Development](#development)
-  - [Key Files](#key-files)
-- [Contributing](#contributing)
-- [License](#license)
-- [Acknowledgments](#acknowledgments)
+- **Explore** (`#/explore`): the tools, and the nodes with the datasets each one publishes. It needs no account.
+- **Build** (`#/build`): the workflow, as steps on a canvas. Each workflow can be tested in the browser, on example data or on one file per node, and exported and imported as JSON.
+- **Studies** (`#/studies`): sign in with LS Login, make a study with other researchers and the nodes, sign it, share a workflow with it, run it in the nodes and open the results. It is there only when the settings name the studies registry, the coordinator and LS Login.
 
-## Features
+## Related repositories
 
-- **Dual Interface**: Individual tool testing page and advanced workflow builder for different use cases.
-- **Real-time Workflow Execution**: Tools execute automatically as you build workflows, with live output streaming.
-- **Smart Tool Filtering**: Available tools update dynamically based on current data type and workflow compatibility.
-- **Interactive Workflow Builder**: Drag-and-drop interface to create custom genomic analysis workflows.
-- **Wide Range of Tools**: Access to numerous GTO tools for sequence manipulation, format conversion, and analysis.
-- **Live Data Type Detection**: Automatic detection and validation with real-time updates throughout workflows.
-- **Multi-Input Support**: Work with single sequences or multiple files simultaneously.
-- **Input/Output Management**: Easy-to-use panels for managing input data and viewing live results.
-- **Recipe Persistence**: Save and load your custom workflows with automatic state management.
-- **WebAssembly Performance**: Run complex genomic tools directly in the browser without server dependencies.
+| Repository | Role |
+| --- | --- |
+| biochef-app (this repository) | The editor. |
+| [biochef-hub](https://github.com/ieeta-pt/biochef-hub) | Validates, builds, tests, signs and publishes recipes to the registry, and keeps the registry of studies and the list of nodes. |
+| [biochef-recipes](https://github.com/ieeta-pt/biochef-recipes) | The recipes, one `biochef.yaml` per tool. |
+| [biochef-agent](https://github.com/ieeta-pt/biochef-agent) | Runs the workflows of a study in a node, on its data, and decides with its manager what may leave. |
+| [biochef-coordinator](https://github.com/ieeta-pt/biochef-coordinator) | Takes the runs of a study to the nodes and brings back the results. |
+| [biochef-infra](https://github.com/ieeta-pt/biochef-infra) | Puts them all together, on one computer with `make up`. |
 
-## Tools Available
+## How a tool is loaded
 
-BioChef includes a wide array of genomic tools, categorized for easy access:
+1. The editor reads the catalogue package the settings name, with the tag `latest`, from the registry.
+2. It checks the catalogue's ES256 signature against the key in `src/services/registry/catalogTrust.ts`, and each entry.
+3. When a tool is used, it downloads the tool's `bundle.json` and its files by digest, and checks the SHA-256 of each one (`src/services/registry/artifactIntegrity.ts`).
+4. It runs the WebAssembly module in the browser with [Aioli](https://github.com/WildBunnie/aioli).
 
-1. Sequence Manipulation (e.g., FASTA extraction, reverse, complement)
-2. Format Conversion (e.g., FASTA to SEQ, FASTQ to FASTA)
-3. Genomic Operations (e.g., genomic complement, random DNA generation)
-4. Amino Acid Operations
-5. Information and Analysis
-6. Mathematical Operations
-7. Text Processing
+## Getting started
 
+It needs Node.js 22.15 or later. The CI uses Node.js 24.
 
+```bash
+git clone https://github.com/ieeta-pt/biochef-app.git
+cd biochef-app
+npm ci
+npm start
+```
 
-## Getting Started
+`npm start` serves the editor at `http://localhost:8082` and opens it in the browser, with the tools of the public registry. `npm run build` makes the bundle in `dist/`.
 
-### Prerequisites
-
-- Node.js (v22.15 or later)
-- Emscripten SDK (preferably v3.1.65) - only needed for rebuilding WASM modules
-- C compiler toolchain - only needed for rebuilding WASM modules
-- Python 3.x - only needed for regenerating JavaScript wrappers for WASM modules
-- Modern web browser with WebAssembly support (Chrome, Firefox, Safari, Edge) to run the application
-
-### Installation
-
-1. Clone the repository:
-   ```
-   git clone https://github.com/ieeta-pt/biochef-app.git
-   cd biochef-app
-   ```
-
-2. Install dependencies:
-   ```
-   npm install
-   ```
-
-3. Install Emscripten SDK:
-   Download and install the Emscripten SDK from the [official repository](https://github.com/emscripten-core/emsdk). (Preferably the 3.1.65 version)
-
-4. Setup Emscripten Environment Variable:
-   ```
-   nano ~/.bashrc
-   export EMSDK_PATH="/path/to/your/emsdk"
-   source ~/.bashrc
-   ```
-
-5. Compile GTO tools to WebAssembly:
-   ```
-   npm run build-wasm
-   ```
-
-6. Start the development server:
-   ```
-   npm start
-   ```
-
-7. Open your browser and navigate to `http://localhost:8082`.
-
-For more detailed installation instructions, including troubleshooting tips, please see our [Installation Guide](docs/INSTALLATION.md).
-
-### Settings
+## Settings
 
 The editor asks the server for `settings.json` when it opens, before it draws anything, so the same build serves every place. If the file is missing, or does not name a registry, the page says so and offers `Try again`.
 
@@ -118,46 +63,60 @@ An empty value counts as missing. Where the file comes from:
 
 The registry is read without credentials. `BIOCHEF_ALLOW_UNSIGNED_LOCAL_CATALOG=true` opens a catalogue nobody signed, only in `npm start` and only from a registry on this computer.
 
-## Usage
+## Tests
 
-BioChef offers two main interfaces for working with genomic tools:
+The CI runs these four, in this order, and all of them have to pass.
 
-### Tools Page (Individual Tool Testing)
-Access via the main route (`/`) for testing individual tools:
+```bash
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
 
-1. **Select Tool**: Browse and click any tool from the categorized Operations Panel
-2. **View Documentation**: The tool's help documentation will automatically load
-3. **Input Data**: Enter your genomic sequence data in the Input Panel
-4. **Configure Parameters**: Adjust tool-specific parameters in the Testing Panel
-5. **Execute**: Run the tool and view results in the Output Panel
-6. **Download Results**: Save output data as needed
+`npm test` runs the tests with Vitest. Those of the pages run in happy-dom, and those of the studies use the signed and encrypted documents in `src/core/signed`.
 
-### Workflow Page (Multi-step Analysis)
-Access via `/workflow` for building complex analysis pipelines:
+## The folders of `src`
 
-1. **Input Data**: Paste your genomic sequence or upload files in the Input Panel
-2. **Build Workflow**: Add tools from the Operations Panel - available tools update dynamically based on your current data type
-3. **Real-time Execution**: Tools execute automatically as you add them, with outputs flowing to the next step
-4. **Smart Tool Filtering**: Only compatible tools are shown based on your workflow's current state
-5. **Configure Parameters**: Adjust tool settings in the Recipe Panel - changes trigger automatic re-execution
-6. **View Live Results**: Outputs update in real-time and can be viewed/saved at any step
+| Folder | What is in it |
+| --- | --- |
+| `features/explore`, `features/build`, `features/studies`, `features/account` | One part of the editor each, with its pages |
+| `app` | The bar, the routes and what is always on screen |
+| `core` | The rules, without screens: workflows, studies, runs, results and data types |
+| `services` | Everything that talks to the outside: the registries, LS Login, the studies registry, the coordinator, the browser's storage and WebAssembly |
+| `ui` | The shared components and the theme |
 
+A feature imports from `core`, `services` and `ui`, and never from another feature. `core` imports only from `core`, and nothing of React. `ui` and `services` import only from themselves and `core`. `app` imports from all four. `src/architecture.test.ts` checks every file.
 
-## Development
+## Try a recipe with a local registry
 
-- The project uses React for the frontend, with Material-UI for styling.
-- WebAssembly modules are generated from C source code using Emscripten.
-- Webpack is used for bundling and serving the application.
+`infra/docker/compose.yaml` runs the editor with live reload and a local registry, so a recipe can be tried before it is published. It needs Docker.
 
-### Key Files
+The editor is at `http://localhost:8082`, and the registry at `localhost:5000`:
 
-- `src/App.js`: Main application component
-- `src/components/`: React components for various UI elements
-- `src/utils/`: Utility functions including data type detection
-- `src/gtoWasm.js`: WebAssembly module loading logic
-- `compile-all-gto.sh`: Script for compiling GTO tools to WebAssembly
-- `generate_wrapper.py`: Python script for generating JavaScript wrappers for WebAssembly modules
+```bash
+docker compose -f infra/docker/compose.yaml up
+```
 
+In another terminal, build a recipe from a checkout of biochef-recipes and publish it to the local registry:
+
+```bash
+./scripts/publish-local-recipe.sh --recipe ../biochef-recipes/recipes/edlib/biochef.yaml
+```
+
+The script runs the hub in an image built from `infra/docker/dockerfile/hub-dev.Dockerfile`, the first time it is used, and publishes a catalogue nobody signed, `biochef-dev-plugins-index`, which only this stack opens. Reload the page to see the tool.
+
+| Option | What it does |
+| --- | --- |
+| `--recipe PATH [PATH ...]` | One or more `biochef.yaml` files. |
+| `--hub DIR` | A local clone of biochef-hub, in place of the one in the image. |
+| `--rebuild` | Builds the image again. |
+
+The registry is published on `127.0.0.1` only. On macOS, AirPlay Receiver also listens on port 5000 and can answer `localhost:5000` over IPv6, and then the editor cannot read the catalogue and shows no tools.
+
+## Try it with a study
+
+The studies need the studies registry, the coordinator, the nodes and LS Login. `make up` in [biochef-infra](https://github.com/ieeta-pt/biochef-infra) runs them all on one computer, with this editor built from `infra/docker/dockerfile/editor.Dockerfile`, two nodes and their managers, people to sign in as, and a mailbox for the invitations. `make test` there runs a study from beginning to end.
 
 ## Contributing
 
