@@ -24,6 +24,7 @@ const bundle = {
 
 let pair: CryptoKeyPair;
 let routes: Map<string, Bytes>;
+let served: Record<string, string>;
 
 beforeAll(async () => {
   pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
@@ -42,8 +43,10 @@ beforeEach(async () => {
   });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.stubEnv('REGISTRY_URL', REGISTRY);
-  vi.stubEnv('BIOCHEF_CATALOG_PUBLIC_JWK', JSON.stringify({ ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), alg: 'ES256', kid: 'test' }));
+  served = {
+    registryUrl: REGISTRY,
+    catalogPublicJwk: JSON.stringify({ ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), alg: 'ES256', kid: 'test' }),
+  };
 });
 
 afterEach(() => {
@@ -53,8 +56,12 @@ afterEach(() => {
   vi.resetModules();
 });
 
-// The module reads its settings when it loads, so it is loaded after vi.stubEnv.
-const loadCatalog = () => import('./catalog');
+// The page reads settings.json before it draws anything, so the catalogue comes after it.
+async function loadCatalog() {
+  routes.set('settings.json', encode(served));
+  await (await import('../settings')).loadSettings();
+  return import('./catalog');
+}
 
 const layer = (mediaType: string, title: string, digest: string) => ({
   mediaType,
@@ -208,9 +215,9 @@ describe('the unsigned development catalogue', () => {
 
   function settings(nodeEnv: string, registry: string, pkg: string) {
     vi.stubEnv('NODE_ENV', nodeEnv);
-    vi.stubEnv('REGISTRY_URL', registry);
-    vi.stubEnv('BIOCHEF_CATALOG_PACKAGE', pkg);
     vi.stubEnv('BIOCHEF_ALLOW_UNSIGNED_LOCAL_CATALOG', 'true');
+    // settings.json cannot ask for it: only the build decides.
+    served = { registryUrl: registry, catalogPackage: pkg, BIOCHEF_ALLOW_UNSIGNED_LOCAL_CATALOG: 'true' };
   }
 
   it('opens in development, from a local registry, with the development package', async () => {
@@ -223,7 +230,7 @@ describe('the unsigned development catalogue', () => {
     expect(catalog.getTool('Reverse')?.id).toBe(REPO.replace('biochef-plugins-', ''));
   });
 
-  it('is not even asked for outside development', async () => {
+  it('is not even asked for in production, whatever settings.json says', async () => {
     settings('production', LOCAL, DEV_INDEX);
     await serveUnsigned(LOCAL, DEV_INDEX);
     const catalog = await loadCatalog();

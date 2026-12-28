@@ -2,11 +2,7 @@ import logger from "../../utils/logger";
 import { verifySha256Digest } from "./artifactIntegrity";
 
 export type Registry = {
-  url: string | undefined;
-  // Only used with ghcr.io, where packages live under an owner.
-  owner?: string;
-  username?: string;
-  password?: string;
+  url: string;
 };
 
 export type Layer = {
@@ -29,61 +25,13 @@ export type RegistryAccess = {
   base_url: string;
 };
 
-function isGhcr(registry: Registry): boolean {
-  return registry.url?.includes("ghcr.io") || false;
-}
-
 export function authorizationHeaders(authorization: string | null | undefined): Record<string, string> {
   return authorization ? { Authorization: authorization } : {};
 }
 
-export async function getGHCRToken(registry: Registry, repo: string): Promise<string | false> {
-  try {
-    const res = await fetch(
-      `${registry.url}/token?scope=repository:${registry.owner}/${repo}:pull`,
-      {
-        headers: {
-          Authorization: "Basic " + btoa(`${registry.username}:${registry.password}`)
-        }
-      }
-    );
-
-    if (!res.ok) {
-      const text = await res.text();
-      logger.error(`GHCR error ${res.status}: ${text}`);
-      return false
-    }
-
-    const data: { token?: string } = await res.json();
-
-    if (!data.token) {
-      logger.error("getGHCRToken got no token in response");
-      return false
-    }
-
-    return data.token;
-
-  } catch (err) {
-    logger.error(`getGHCRToken failed: ${(err as Error).message}`);
-    return false
-  }
-}
-
-export async function getAuthorizationAndBaseUrl(registry: Registry, repo: string): Promise<RegistryAccess> {
-  if (isGhcr(registry)) {
-    const token = await getGHCRToken(registry, repo);
-    return {
-      authorization: `Bearer ${token}`,
-      base_url: `${registry.url}/v2/${registry.owner}`,
-    };
-  } else {
-    return {
-      authorization: registry.username && registry.password
-        ? "Basic " + btoa(`${registry.username}:${registry.password}`)
-        : null,
-      base_url: `${registry.url}/v2`,
-    };
-  }
+// The registry is read without credentials.
+export async function getAuthorizationAndBaseUrl(registry: Registry, _repo?: string): Promise<RegistryAccess> {
+  return { authorization: null, base_url: `${registry.url}/v2` };
 }
 
 export async function fetchManifest(
