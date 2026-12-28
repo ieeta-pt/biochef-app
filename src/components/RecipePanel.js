@@ -7,7 +7,7 @@ import { OutputWorkflowNode } from './nodes/OutputWorkflowNode';
 import { InputWorkflowNode } from './nodes/InputWorkflowNode';
 import { WorkflowEdge } from './nodes/WorkflowEdge';
 import { toolHasNoInputs, toolReferenceOf } from '../services/registry/catalog';
-import { runTools } from '../utils/toolUtils';
+import { runTools } from '../services/runTools';
 import { NotificationContext } from '../contexts/NotificationContext';
 import { fromFile, hasInputData, toFile } from '../core/workflow/file';
 import { listed } from '../core/workflow/notices';
@@ -19,7 +19,7 @@ import { connectionFits, edgeWhenAdded } from '../core/workflow/connections';
 import { invocationsOf } from '../core/workflow/invocations';
 import { workflowRules } from '../services/workflowRules';
 import logger from '../utils/logger';
-import { resolveCollisions } from '../utils/resolveNodeCollisions';
+import { resolveCollisions } from '../core/workflow/collisions';
 
 const RecipePanel = forwardRef(({ selectedNode, setSelectedNode, indexLoaded }, ref) => {
   const [nodes, setNodes] = useNodesState([]);

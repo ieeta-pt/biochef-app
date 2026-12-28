@@ -172,6 +172,23 @@ describe('the sheet of a tool', () => {
     expect(screen.queryByText('secret')).toBeNull();
   });
 
+  it('says what can come after it, closed and with how many, by the rule of the builder', async () => {
+    await open('/explore/tools/bcftools.view');
+    const toggle = await screen.findByRole('button', { name: /What can come after/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    // What takes VCF, and what takes any text, since a VCF is text.
+    expect(toggle.textContent).toBe('What can come after 15');
+    fireEvent.click(toggle);
+    const list = toggle.closest('section')!;
+    expect(within(list).getByRole('link', { name: 'Complement (bedtools)' })).toBeTruthy();
+    expect(within(list).queryByRole('link', { name: 'Align (minimap2)' })).toBeNull();
+  });
+
+  it('counts what takes the BED it gives, and not what takes what it takes', async () => {
+    await open('/explore/tools/bedtools.complement');
+    expect((await screen.findByRole('button', { name: /What can come after/ })).textContent).toBe('What can come after 14');
+  });
+
   it('says what the tool takes and gives, also when it takes nothing', async () => {
     await open('/explore/tools/coreutils.seq');
     expect(screen.getByRole('complementary').textContent).toContain('TakesnothingGivesNUM');

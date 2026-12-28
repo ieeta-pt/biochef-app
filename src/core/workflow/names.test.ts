@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { fromFile, toFile } from './file';
+import { FIRST_NAME, rename, settleNames, titleOf, type Names } from './names';
+import type { Canvas, CanvasEdge, CanvasNode } from './types';
+
+const block = (id: string, y: number, x = 0): CanvasNode => ({ id, type: 'workflowNode', position: { x, y }, data: { label: id } });
+const edge = (source: string, target: string): CanvasEdge => ({ id: `${source}-${target}`, source, sourceHandle: 'out', target, targetHandle: 'in' });
+
+// What the page reads after a reload: the canvas and its names through a file.
+function reloaded(canvas: Canvas, names: Names): Names {
+  const read = fromFile(toFile({ ...canvas, names }, { withData: false }));
+  if ('error' in read) throw new Error(read.error);
+  return read.canvas.names ?? {};
+}
+
+describe('the names of the workflows', () => {
+  it('start as New workflow, and the next one is Workflow 2', () => {
+    const one: Canvas = { nodes: [block('a', 0)], edges: [] };
+    const first = settleNames(null, one, {});
+    expect(first).toEqual({ a: FIRST_NAME });
+    const two: Canvas = { nodes: [block('a', 0), block('b', 0, 300)], edges: [] };
+    expect(settleNames(one, two, first)).toEqual({ a: FIRST_NAME, b: 'Workflow 2' });
+    expect(titleOf(two, settleNames(one, two, first))).toBe('2 workflows');
+    expect(titleOf({ nodes: [], edges: [] }, {})).toBe(FIRST_NAME);
+  });
+
+  it('keep the name of the topmost one when two join, also after a reload', () => {
+    const apart: Canvas = { nodes: [block('a', 0), block('b', 100), block('c', 300, 400), block('d', 400, 400)], edges: [edge('a', 'b'), edge('c', 'd')] };
+    const names = { b: 'Allele frequency', d: 'Counts' };
+    const joined: Canvas = { ...apart, edges: [...apart.edges, edge('b', 'c')] };
+    const settled = settleNames(apart, joined, names);
+    expect(settled).toEqual({ b: 'Allele frequency' });
+    expect(titleOf(joined, reloaded(joined, settled))).toBe('Allele frequency');
+  });
+
+  it('give a new name to the part without the named block when one splits', () => {
+    const whole: Canvas = { nodes: [block('a', 0), block('b', 100), block('c', 200)], edges: [edge('a', 'b'), edge('b', 'c')] };
+    const names = { a: 'Allele frequency' };
+    const split: Canvas = { ...whole, edges: [edge('a', 'b')] };
+    const settled = settleNames(whole, split, names);
+    expect(settled).toEqual({ a: 'Allele frequency', c: 'Workflow 2' });
+    expect(reloaded(split, settled)).toEqual(settled);
+  });
+
+  it('pass the name to the topmost block left when its block is deleted', () => {
+    const whole: Canvas = { nodes: [block('a', 0), block('b', 100), block('c', 200)], edges: [edge('a', 'b'), edge('b', 'c')] };
+    const names = { a: 'Allele frequency' };
+    const without: Canvas = { nodes: whole.nodes.slice(1), edges: [edge('b', 'c')] };
+    const settled = settleNames(whole, without, names);
+    expect(settled).toEqual({ b: 'Allele frequency' });
+    expect(titleOf(without, reloaded(without, settled))).toBe('Allele frequency');
+  });
+
+  it('keep the name with the topmost part when the deleted block was in the middle', () => {
+    const whole: Canvas = { nodes: [block('a', 0), block('b', 100), block('c', 200)], edges: [edge('a', 'b'), edge('b', 'c')] };
+    const without: Canvas = { nodes: [block('a', 0), block('c', 200)], edges: [] };
+    expect(settleNames(whole, without, { b: 'Counts' })).toEqual({ a: 'Counts', c: 'Workflow 2' });
+  });
+
+  it('change on the frame, on the block that carries it', () => {
+    const canvas: Canvas = { nodes: [block('a', 0), block('b', 100)], edges: [edge('a', 'b')] };
+    expect(rename(canvas, ['a', 'b'], { a: FIRST_NAME }, '  Variant statistics ')).toEqual({ a: 'Variant statistics' });
+    expect(rename(canvas, ['a', 'b'], { a: FIRST_NAME }, '   ')).toEqual({ a: FIRST_NAME });
+  });
+
+  it('are read from a file only for blocks it has, and only as text', () => {
+    const read = fromFile(JSON.stringify({ nodes: [block('a', 0)], edges: [], names: { a: 'Mine', ghost: 'Gone', __proto__: 'x' } }));
+    expect('canvas' in read && read.canvas.names).toEqual({ a: 'Mine' });
+    const odd = fromFile(JSON.stringify({ nodes: [block('a', 0)], edges: [], names: { a: 3 } }));
+    expect('canvas' in odd && odd.canvas.names).toEqual({});
+  });
+});

@@ -6,6 +6,7 @@ import { Handle, Position, useNodeConnections, useNodesData, useReactFlow } from
 import { OneConnectionHandle } from './OneConnectionHandle';
 
 import { getTool } from '../../services/registry/catalog';
+import { blockWidth } from '../../core/workflow/blockWidth';
 import { detectDataType } from '../../utils/detectDataType';
 
 import ToolMessageIcons from '../ToolMessageIcons';
@@ -100,7 +101,7 @@ export const WorkflowNode = memo(({ id, data }) => {
 
   return (
 
-    <div className="react-flow__node-default" style={{ position: 'relative' }}>
+    <div className="react-flow__node-default" style={{ position: 'relative', width: blockWidth(toolInputs, toolOutputs) }}>
       <Box display="flex" alignItems="center" justifyContent="center">
         <label>{label}</label>
       </Box>

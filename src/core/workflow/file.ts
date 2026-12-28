@@ -1,3 +1,4 @@
+import type { Names } from './names';
 import type { Canvas, CanvasEdge, CanvasNode, ParameterValue, Position } from './types';
 
 export interface Viewport {
@@ -8,6 +9,7 @@ export interface Viewport {
 
 export interface WorkflowFile extends Canvas {
   viewport?: Viewport;
+  names?: Names;
 }
 
 export type Read = { canvas: WorkflowFile } | { error: string };
@@ -61,7 +63,7 @@ const isText = (value: unknown) => isPlain(value) && value.kind === 'text' && ty
 // The data of the input nodes stays out unless asked for: the file is meant to be shared.
 export function toFile(canvas: WorkflowFile, { withData }: { withData: boolean }): string {
   const nodes = writtenNodes(canvas.nodes, (value) => (withData && isText(value) ? value : undefined));
-  return JSON.stringify({ nodes, edges: canvas.edges, viewport: canvas.viewport }, null, 2);
+  return JSON.stringify({ nodes, edges: canvas.edges, viewport: canvas.viewport, names: canvas.names }, null, 2);
 }
 
 export function hasInputData(canvas: Canvas): boolean {
@@ -125,6 +127,17 @@ function readNode(value: unknown, references: boolean): CanvasNode | string {
   };
 }
 
+const NAME_LENGTH = 200;
+
+function readNames(value: unknown, ids: Set<string>): Names | undefined {
+  if (!isPlain(value)) return;
+  const names: Names = {};
+  for (const [id, name] of entries(value)) {
+    if (ids.has(id) && typeof name === 'string' && name.trim()) names[id] = name.trim().slice(0, NAME_LENGTH);
+  }
+  return names;
+}
+
 function readEdge(value: unknown, ids: Set<string>): CanvasEdge | undefined {
   if (!isPlain(value) || !ids.has(value.source as string) || !ids.has(value.target as string)) return;
   const source = value.source as string;
@@ -164,6 +177,8 @@ export function fromFile(fileText: string, { references = false }: { references?
   if (isPlain(viewport) && isNumber(viewport.x) && isNumber(viewport.y) && isNumber(viewport.zoom)) {
     canvas.viewport = { x: viewport.x, y: viewport.y, zoom: viewport.zoom };
   }
+  const names = readNames(raw.names, ids);
+  if (names) canvas.names = names;
   return { canvas };
 }
 

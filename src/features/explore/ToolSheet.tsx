@@ -1,7 +1,9 @@
 import { ArrowLeft, ArrowRight, ChevronDown, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { toolsThatFit } from '../../core/tools';
 import { getTool, loadTool } from '../../services/registry/catalog';
+import { workflowRules } from '../../services/workflowRules';
 import type { Tool } from '../../services/registry/types';
 import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
@@ -92,10 +94,48 @@ function Parameters({ bundle, retry }: { bundle: Bundle; retry: () => void }) {
   );
 }
 
+// The steps that take what it gives, by the rule that lets the builder connect them.
+function ComesAfter({ tool, tools }: { tool: Tool; tools: Tool[] }) {
+  const [open, setOpen] = useState(false);
+  const location = useLocation();
+  const after = toolsThatFit(tools, tool.outputTypes ?? [], workflowRules.isBinaryType);
+  return (
+    <section className="border-0 border-b border-solid border-line">
+      <h3 className="m-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={`flex min-h-11 w-full cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left font-sans text-sm font-semibold text-ink ${focusRing}`}
+        >
+          What can come after <span className="font-normal text-muted">{after.length}</span>
+          <ChevronDown aria-hidden="true" size={18} className={`ml-auto text-faint ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </h3>
+      {open &&
+        (after.length === 0 ? (
+          <p className="m-0 pb-3 text-sm text-soft">No step takes what it gives.</p>
+        ) : (
+          <ul className="m-0 list-none p-0 pb-2">
+            {after.map((next) => (
+              <li key={next.name} className="border-0 border-t border-solid border-line-soft py-1.5 text-sm leading-5">
+                <Link to={{ pathname: `/explore/tools/${encodeURIComponent(next.id ?? '')}`, search: location.search }} className={`rounded-sm font-medium text-action-dark underline-offset-3 hover:underline ${focusRing}`}>
+                  {next.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ))}
+    </section>
+  );
+}
+
 interface ToolSheetProps {
   // The address asked for an id the catalogue does not have.
   id: string;
   tool: Tool | undefined;
+  // The catalogue, for what can come after it.
+  tools: Tool[];
   onClose: () => void;
   // The builder opens only from 900 px.
   canBuild: boolean;
@@ -103,7 +143,7 @@ interface ToolSheetProps {
   floating: boolean;
 }
 
-export function ToolSheet({ id, tool, onClose, canBuild, floating }: ToolSheetProps) {
+export function ToolSheet({ id, tool, tools, onClose, canBuild, floating }: ToolSheetProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [id]);
 
@@ -133,13 +173,13 @@ export function ToolSheet({ id, tool, onClose, canBuild, floating }: ToolSheetPr
       {!tool ? (
         <p className="m-0 mt-2 text-[15px] leading-[22px] text-soft">There is no tool called "{id}" in the catalogue.</p>
       ) : (
-        <ToolFacts tool={tool} canBuild={canBuild} />
+        <ToolFacts tool={tool} tools={tools} canBuild={canBuild} />
       )}
     </aside>
   );
 }
 
-function ToolFacts({ tool, canBuild }: { tool: Tool; canBuild: boolean }) {
+function ToolFacts({ tool, tools, canBuild }: { tool: Tool; tools: Tool[]; canBuild: boolean }) {
   const [bundle, retry] = useBundle(tool.name);
   // An older development index has no versions, and the bundle does.
   const { version } = bundle.state === 'ready' ? bundle.tool : tool;
@@ -169,6 +209,7 @@ function ToolFacts({ tool, canBuild }: { tool: Tool; canBuild: boolean }) {
         </Link>
       </div>
       <Parameters bundle={bundle} retry={retry} />
+      <ComesAfter tool={tool} tools={tools} />
     </>
   );
 }

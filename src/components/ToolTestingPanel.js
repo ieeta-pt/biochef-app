@@ -15,7 +15,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { getTool } from '../services/registry/catalog';
 import { parameterArguments } from '../core/workflow/invocations';
 import { NotificationContext } from '../contexts/NotificationContext';
-import { runTools } from '../utils/toolUtils';
+import { runTools } from '../services/runTools';
 import { detectDataType } from '../utils/detectDataType';
 import { processFile } from '../utils/fileProcessor';
 import { validateParameters, getToolHelpMessage } from '../utils/parameterUtils';

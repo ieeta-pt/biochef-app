@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { COMMON_TOOLS } from './commonTools';
-import { firstType, groupTools, orderTools, searchTools, toolsThatTake, toolsWithType, typesInCatalogue } from './tools';
+import { firstType, groupTools, orderTools, searchTools, toolsThatFit, toolsThatTake, toolsWithType, typesInCatalogue } from './tools';
+import { connectionProblem, joinWhenAdded, typeOnEdge, typesGiven } from './workflow/connections';
+import type { CanvasNode, Rules } from './workflow/types';
 
 const tool = (id: string, extra: Partial<{ name: string; description: string; category: string | null; inputTypes: string[]; outputTypes: string[] }> = {}) => ({
   id,
@@ -103,5 +105,69 @@ describe('the type shown in a row', () => {
     expect(firstType(minimap.outputTypes, null, order)).toEqual({ type: 'TEXT', more: 1 });
     expect(firstType(minimap.outputTypes, 'SAM', order)).toEqual({ type: 'SAM', more: 1 });
     expect(firstType(['ONLY_HERE'], null, order)).toEqual({ type: 'ONLY_HERE', more: 0 });
+  });
+});
+
+describe('what can come next', () => {
+  const isBinary = (type: string) => ['BAM', 'VCF_GZ', 'GVCF_GZ'].includes(type);
+  const sam = tool('samtools.sort', { name: 'Sort (SAMtools)', inputTypes: ['SAM', 'BAM'], outputTypes: ['BAM'] });
+  const catalogue = [...all, sam];
+  const ids = (tools: { id: string }[]) => tools.map((t) => t.id);
+
+  it('after a VCF, are the tools that take VCF, and those that take any text', () => {
+    const after = ids(toolsThatFit(catalogue, ['VCF'], isBinary));
+    expect(after[0]).toBe('bcftools.view');
+    expect(after).toEqual(expect.arrayContaining(['bcftools.view', 'bedtools.complement', 'grep']));
+    expect(after).not.toContain('minimap2.align');
+    expect(after).not.toContain('coreutils.seq');
+    expect(after).not.toContain('samtools.sort');
+  });
+
+  it('after TEXT, are only the tools that take TEXT', () => {
+    expect(ids(toolsThatFit(catalogue, ['TEXT'], isBinary)).sort()).toEqual(['grep', 'mystery', 'odd']);
+  });
+
+  it('after a block with two outputs, take what either gives', () => {
+    const rules: Rules = {
+      toolOf: () => ({ io: { inputs: [], outputs: [{ name: 'sam', types: ['SAM'] }, { name: 'stats', types: ['TEXT'] }] } }),
+      detectTypes: () => [],
+      isBinaryType: isBinary,
+    };
+    const block: CanvasNode = { id: 'b', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Two' } };
+    const given = typesGiven(block, rules);
+    expect(given).toEqual(['SAM', 'TEXT']);
+    expect(ids(toolsThatFit(catalogue, given, isBinary))).toEqual(expect.arrayContaining(['samtools.sort', 'grep']));
+    expect(typesGiven(block, rules, 'stats')).toEqual(['TEXT']);
+    expect(toolsThatFit(catalogue, [], isBinary)).toEqual([]);
+  });
+
+  it('a connection that cannot be made says why', () => {
+    const io: Record<string, { inputs: { name: string; types: string[] }[]; outputs: { name: string; types: string[] }[] }> = {
+      'View (BCFtools)': { inputs: [{ name: 'in', types: ['VCF'] }], outputs: [{ name: 'out', types: ['VCF'] }] },
+      Sort: { inputs: [{ name: 'in', types: ['SAM', 'BAM'] }], outputs: [{ name: 'out', types: ['BAM'] }] },
+    };
+    const rules: Rules = { toolOf: (name) => ({ io: io[name] }), detectTypes: () => [], isBinaryType: isBinary };
+    const node = (id: string, label: string): CanvasNode => ({ id, type: 'workflowNode', position: { x: 0, y: 0 }, data: { label } });
+    const input: CanvasNode = { id: 'i', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input' } };
+    expect(connectionProblem(node('v', 'View (BCFtools)'), 'out', node('s', 'Sort'), 'in', rules)).toBe('Sort takes SAM or BAM, and this gives VCF.');
+    expect(connectionProblem(input, 'out', node('s', 'Sort'), 'in', rules)).toBe('Sort takes SAM or BAM, and this has no data yet.');
+    expect(connectionProblem(node('v', 'View (BCFtools)'), 'out', node('w', 'View (BCFtools)'), 'in', rules)).toBeNull();
+    // Two outputs, or two inputs, are no connection to explain.
+    expect(connectionProblem(node('v', 'View (BCFtools)'), 'out', node('s', 'Sort'), 'out', rules)).toBeNull();
+    expect(connectionProblem(node('v', 'View (BCFtools)'), 'in', node('s', 'Sort'), 'in', rules)).toBeNull();
+  });
+
+  it('a step added after a block joins it by itself only when one input fits', () => {
+    const io: Record<string, { inputs: { name: string; types: string[] }[]; outputs: { name: string; types: string[] }[] }> = {
+      'Align (minimap2)': { inputs: [{ name: 'ref', types: ['FASTA', 'MMI'] }, { name: 'reads', types: ['FASTA', 'FASTQ'] }], outputs: [{ name: 'out', types: ['SAM', 'TEXT'] }] },
+      'Sort (samtools)': { inputs: [{ name: 'in', types: ['SAM', 'BAM', 'CRAM'] }, { name: 'fasta_ref', types: ['FASTA'] }], outputs: [{ name: 'out', types: ['SAM', 'BAM', 'CRAM'] }] },
+    };
+    const rules: Rules = { toolOf: (name) => ({ io: io[name] }), detectTypes: () => ['FASTA'], isBinaryType: isBinary };
+    const input: CanvasNode = { id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input' } };
+    const align: CanvasNode = { id: 'minimap2.align-1', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Align (minimap2)' } };
+    const sort: CanvasNode = { id: 'samtools.sort-1', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Sort (samtools)' } };
+    expect(joinWhenAdded(input, align, [], rules)).toEqual({ choose: { sourceHandle: 'out', inputs: ['ref', 'reads'] } });
+    expect(joinWhenAdded(align, sort, [], rules)).toEqual({ edge: { source: 'minimap2.align-1', sourceHandle: 'out', target: 'samtools.sort-1', targetHandle: 'in' } });
+    expect(typeOnEdge(align, 'out', sort, 'in', rules)).toBe('SAM');
   });
 });

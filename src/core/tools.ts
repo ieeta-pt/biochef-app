@@ -1,4 +1,5 @@
 import { COMMON_TOOLS } from './commonTools';
+import { typesFit } from './workflow/connections';
 
 // What these rules need of a tool. A catalogue entry has all of it.
 export interface ToolSummary {
@@ -76,4 +77,11 @@ export function firstType(types: string[] = [], chosen: string | null = null, or
   if (types.length === 0) return null;
   const type = [...(chosen ? [chosen] : []), ...order].find((candidate) => types.includes(candidate)) ?? types[0];
   return { type, more: types.length - 1 };
+}
+
+// The tools that can come after a block that gives these types, by the same rule that lets
+// a connection be made. The catalogue lists every type a tool takes, so no bundle is opened.
+export function toolsThatFit<T extends ToolSummary>(tools: T[], given: string[], isBinaryType: (type: string) => boolean): T[] {
+  if (given.length === 0) return [];
+  return orderTools(tools.filter((tool) => typesFit(given, tool.inputTypes ?? [], { isBinaryType })));
 }

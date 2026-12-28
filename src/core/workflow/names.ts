@@ -1,0 +1,83 @@
+import { workflows } from './graph';
+import type { Canvas, CanvasNode } from './types';
+
+// The name of each workflow, kept on one of its blocks: block id to name.
+export type Names = Record<string, string>;
+
+export const FIRST_NAME = 'New workflow';
+
+const above = (a: CanvasNode, b: CanvasNode) =>
+  a.position.y - b.position.y || a.position.x - b.position.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+function topmost(nodes: CanvasNode[]): CanvasNode | undefined {
+  return [...nodes].sort(above)[0];
+}
+
+function membersOf(canvas: Canvas, ids: string[]): CanvasNode[] {
+  return canvas.nodes.filter((node) => ids.includes(node.id));
+}
+
+// The block whose name a workflow carries: the topmost one that has a name.
+export function holderOf(canvas: Canvas, ids: string[], names: Names): string | undefined {
+  return topmost(membersOf(canvas, ids).filter((node) => names[node.id] !== undefined))?.id;
+}
+
+export function nameOf(canvas: Canvas, ids: string[], names: Names): string {
+  const holder = holderOf(canvas, ids, names);
+  return holder ? names[holder] : FIRST_NAME;
+}
+
+// "New workflow" when it is the only one, or else "Workflow 2", "Workflow 3", the first not in use.
+function freshName(used: Set<string>, alone: boolean): string {
+  if (alone && !used.has(FIRST_NAME)) return FIRST_NAME;
+  for (let n = 2; ; n += 1) if (!used.has(`Workflow ${n}`)) return `Workflow ${n}`;
+}
+
+// Each workflow ends with one name, on its topmost named block. When two join, the topmost
+// name stays. When one splits, the part with the named block keeps it and the other gets a
+// new one. When the named block goes, its name passes to the topmost block left of its workflow.
+export function settleNames(before: Canvas | null, after: Canvas, names: Names): Names {
+  const live = new Set(after.nodes.map((node) => node.id));
+  const groups = workflows(after);
+  const settled: Names = {};
+
+  // The names whose block is gone, each with the block of its old workflow that is now topmost.
+  const heirs = new Map<string, string>();
+  if (before) {
+    for (const ids of workflows(before)) {
+      const holder = holderOf(before, ids, names);
+      if (!holder || live.has(holder)) continue;
+      const heir = topmost(membersOf(after, ids));
+      if (heir) heirs.set(heir.id, names[holder]);
+    }
+  }
+
+  const unnamed: string[][] = [];
+  for (const ids of groups) {
+    const holder = holderOf(after, ids, names);
+    const heir = ids.find((id) => heirs.has(id));
+    if (holder) settled[holder] = names[holder];
+    else if (heir) settled[heir] = heirs.get(heir)!;
+    else unnamed.push(ids);
+  }
+  for (const ids of unnamed) {
+    const name = freshName(new Set(Object.values(settled)), groups.length === 1);
+    settled[topmost(membersOf(after, ids))!.id] = name;
+  }
+  return settled;
+}
+
+// What the page is called: the name of its only workflow, or how many there are.
+export function titleOf(canvas: Canvas, names: Names): string {
+  const groups = workflows(canvas);
+  if (groups.length === 0) return FIRST_NAME;
+  if (groups.length === 1) return nameOf(canvas, groups[0], names);
+  return `${groups.length} workflows`;
+}
+
+export function rename(canvas: Canvas, ids: string[], names: Names, name: string): Names {
+  const trimmed = name.trim();
+  const holder = holderOf(canvas, ids, names) ?? topmost(membersOf(canvas, ids))?.id;
+  if (!trimmed || !holder) return names;
+  return { ...names, [holder]: trimmed };
+}
