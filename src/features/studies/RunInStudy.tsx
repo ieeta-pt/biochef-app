@@ -287,7 +287,9 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
   } else if (runnable.length === 0) {
     note = 'Each node decides first. You can leave this page, and run it from the study once they approve it.';
   } else {
-    const blocked = stops(checks) || ticked.length === 0;
+    // A node is asked only for data the study names, so one with nothing chosen gets nothing.
+    const without = ticked.filter((r) => !datasets.some((d) => d.node === r.node && !('missing' in d))).map((r) => r.node);
+    const blocked = stops(checks) || ticked.length === 0 || without.length > 0;
     action = (
       <>
         <Button variant="primary" disabled={blocked} busy={sending.busy} onClick={() => digest && void sending.send({ studyId: id, digest, nodes: ticked.map((r) => ({ node: r.node, inputs: Object.fromEntries(datasets.filter((d): d is Chosen => d.node === r.node && !('missing' in d)).map((d) => [d.input, d.dataset])) })) })}>
@@ -296,7 +298,16 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
         {!narrow && <Button onClick={back.go}>Cancel</Button>}
       </>
     );
-    note = ticked.length === 0 ? 'Tick at least one node.' : stops(checks) ? 'It does not go while a line above has a cross.' : null;
+    note =
+      ticked.length === 0
+        ? 'Tick at least one node.'
+        : stops(checks)
+          ? 'It does not go while a line above has a cross.'
+          : !canvas
+            ? 'It does not go until the page has read which data each input takes.'
+            : without.length
+              ? `It does not go until ${names(without)} ${without.length === 1 ? 'has' : 'have'} data for this workflow.`
+              : null;
   }
 
   const before = (

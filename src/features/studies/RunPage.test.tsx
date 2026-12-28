@@ -28,6 +28,7 @@ const svc = vi.hoisted(() => ({
   unsent: [] as { key: string; nodes: string[]; digest: string }[],
   agained: [] as string[],
   release: null as null | (() => void),
+  hang: false,
 }));
 vi.mock('../../services/submitJob', () => ({
   comeBack: async () => null,
@@ -95,7 +96,7 @@ vi.mock('../../services/registry/catalog', () => {
       name === 'View (BCFtools)' ? tool(name, () => ['VCF'], VIEW) : name === 'Query (BCFtools)' ? tool(name, () => svc.gives, QUERY) : undefined,
     getToolParameters: () => ({}),
     getAllTools: () => tools,
-    loadTool: async () => true,
+    loadTool: () => (svc.hang ? new Promise<boolean>(() => undefined) : Promise.resolve(true)),
     loadToolIndex: async () => true,
     catalogueTools: () => tools,
   };
@@ -174,7 +175,7 @@ const said = (element: HTMLElement) => {
 };
 const lines = () => within(screen.getByRole('region', { name: 'Before it runs' })).getAllByRole('listitem').map(said);
 
-beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'], plans: [], unsent: [], agained: [], release: null }));
+beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'], plans: [], unsent: [], agained: [], release: null, hang: false }));
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
@@ -386,6 +387,14 @@ describe('when the session ends', () => {
 });
 
 describe('sending it', () => {
+  it('does not send before the page knows which data goes to each input', async () => {
+    svc.hang = true;
+    const { own } = await make();
+    await open(own);
+    expect((screen.getByRole('button', { name: 'Send to 3 nodes' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('It does not go until the page has read which data each input takes.')).toBeTruthy();
+  });
+
   it('sends what was chosen once for two presses, and opens the study with the nodes it went to', async () => {
     const { own } = await make();
     await open(own);
