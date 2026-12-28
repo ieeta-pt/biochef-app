@@ -31,6 +31,8 @@ export type Study = {
   facts: StudyFacts;
   mine?: Mine;
   approvals?: Approvals[];
+  // When each member who left did, by their LS Login ID. The registry says it only to whoever created the study.
+  left?: Map<string, string>;
   // The person's own runs. Null when the coordinator did not answer: what the registry says still shows.
   runs?: Runs | null;
 };
@@ -122,6 +124,17 @@ async function waitingFor(id: string): Promise<StudyFacts['waiting']> {
   };
 }
 
+// Without it the members still show.
+const whoLeft = (id: string): Promise<Study['left']> =>
+  studies.joinRequests(id).then(
+    (requests) => new Map(requests.flatMap((r) => (r.left_at === null ? [] : [[r.join_request.ls_aai_id, r.left_at] as const]))),
+    (error: unknown) => {
+      if (error instanceof NeedsLogin) throw error;
+      console.warn('Who left the study was not read', error);
+      return undefined;
+    },
+  );
+
 // `whole` is for the page of one study. The list of the studies says only what is happening, and for
 // that it is enough to check the newest version of each workflow the nodes were asked about.
 export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = true): Promise<Study> {
@@ -143,8 +156,8 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
   const approvals = version
     ? await Promise.all((whole ? workflows : newest()).map(async (stored) => ({ stored, ...(await workflowCells(stored, version, listed)) })))
     : [];
-  const runs = version
-    ? await readRuns(summary.study_id).then(
+  const reading = version
+    ? readRuns(summary.study_id).then(
         (jobs) => runsFrom(jobs, workflows.map((w) => w.digest), listed),
         (error: unknown) => {
           if (error instanceof NeedsLogin) throw error;
@@ -153,6 +166,7 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
         },
       )
     : undefined;
+  const [runs, left] = await Promise.all([reading, whole && version && summary.role === 'proposer' ? whoLeft(summary.study_id) : undefined]);
   const facts: StudyFacts = {
     ...base,
     runs: runs ? runFacts(runs, session()?.person.sub) : undefined,
@@ -167,7 +181,7 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
       main.stored.withdrawn ? [] : [{ name, nodes: main.cells.flatMap(({ node, state }) => (state === 'not sent' ? [] : [{ node, state }])) }],
     ),
   };
-  return { summary, view, draft: view.draft, nodes: rows, facts, approvals, runs };
+  return { summary, view, draft: view.draft, nodes: rows, facts, approvals, runs, left };
 }
 
 export type Loaded = { studies: (Study | Unread)[]; nodes: ReadList; invitations: MyInvitation[] };

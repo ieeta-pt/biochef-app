@@ -443,6 +443,11 @@ describe('the runs', () => {
     panel = screen.getByRole('region', { name: 'The run' });
     const again = within(panel).getByRole('link', { name: 'Run again in node-b' });
     expect(again.getAttribute('href')).toBe(`/studies/${encodeURIComponent(made.study.summary.study_id)}/run/${encodeURIComponent(own)}`);
+    // Once the study ended nothing new runs, so it is not offered.
+    cleanup();
+    show({ ...made, study: { ...made.study, facts: { ...made.study.facts, endsAt: '2027-01-10T11:00:00Z' } } });
+    fireEvent.click(box('node-b'));
+    expect(within(screen.getByRole('region', { name: 'The run' })).queryByRole('link', { name: /Run again/ })).toBeNull();
   });
 
   it('shows a refusal only when its node signed it, and checks nothing with a list past its date', async () => {

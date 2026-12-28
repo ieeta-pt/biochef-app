@@ -226,6 +226,18 @@ describe('the results of a study', () => {
     expect(svc.builder).toEqual([expect.objectContaining({ name: 'Count reads', digest: 'sha256:w' })]);
   });
 
+  it('offers to run again a node whose file changed, until the study ends', async () => {
+    const run = job('2026-12-01T10:00:00Z', [task('Node B', 'withheld')]);
+    await send(run, 'Node B', [], { withheld: 'unreadable' });
+    show(studyWith([run]));
+    expect(await screen.findByRole('link', { name: 'Run again in Node B' })).toBeTruthy();
+    cleanup();
+    const over = studyWith([run]);
+    show({ ...over, facts: { ...over.facts, endsAt: '2026-12-02T00:00:00Z' } });
+    expect(await screen.findByText('A file changed before it could leave.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Run again/ })).toBeNull();
+  });
+
   it('says when some of the results did not leave a node', async () => {
     const run = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'partial_delivered')]);
     await send(run, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }, { name: step('fastq-info-1', 'stats'), data: 'a\t1\n' }]);
