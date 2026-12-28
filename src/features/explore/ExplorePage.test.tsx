@@ -1,0 +1,252 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Tool } from '../../services/registry/types';
+import ExplorePage from './ExplorePage';
+
+const catalogue = vi.hoisted(() => ({
+  tools: [] as Tool[],
+  load: (): Promise<boolean> => Promise.resolve(true),
+  bundle: (): Promise<boolean> => Promise.resolve(true),
+}));
+vi.mock('../../services/registry/catalog', () => ({
+  loadToolIndex: () => catalogue.load(),
+  getAllTools: () => catalogue.tools,
+  loadTool: () => catalogue.bundle(),
+  getTool: (name: string) => catalogue.tools.find((tool) => tool.name === name),
+}));
+
+const runtime = { modes: ['wasm'], wasm: { wasm_digest: 'a', js_digest: 'b' } };
+const make = (id: string, name: string, inputTypes: string[], outputTypes: string[], category: string | null = 'Text Processing', description = `${name} does a thing`): Tool => ({
+  id, name, inputTypes, outputTypes, category, description, runtime, repo: id, version: '1.0-bc.1',
+  parameters: [
+    { name: 'threads', type: 'integer', flag: '-t' },
+    { name: 'secret', type: 'string', flag: '--x', hidden: true },
+  ],
+});
+const many = Array.from({ length: 12 }, (_, n) => make(`extra.${n}`, `Extra ${String(n).padStart(2, '0')}`, ['TEXT'], ['TEXT']));
+const TOOLS = [
+  make('bcftools.view', 'View (BCFtools)', ['BCF', 'VCF'], ['VCF']),
+  make('minimap2.align', 'Align (minimap2)', ['FASTA', 'FASTQ'], ['SAM', 'TEXT'], 'Genomic Operations'),
+  make('coreutils.seq', 'Seq (coreutils)', [], ['NUM'], 'Mathematical Operations'),
+  make('mystery', 'Mystery', ['TEXT'], ['TEXT'], null),
+  make('bedtools.complement', 'Complement (bedtools)', ['BED', 'CHROM_SIZES', 'FAI', 'GFF', 'GVCF', 'GVCF_GZ', 'VCF', 'VCF_GZ'], ['BED'], 'Genomic Operations'),
+  ...many,
+];
+
+let where = '';
+function Where() {
+  const location = useLocation();
+  where = location.pathname + location.search;
+  return null;
+}
+
+async function open(address: string) {
+  render(
+    <MemoryRouter initialEntries={[address]}>
+      <Routes>
+        <Route path="/explore/tools/*" element={<ExplorePage />} />
+        <Route path="*" element={<p>Somewhere else</p>} />
+      </Routes>
+      <Where />
+    </MemoryRouter>,
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+const rows = () => screen.queryAllByRole('button').filter((b) => b.hasAttribute('data-tool')).map((b) => b.getAttribute('data-tool'));
+const search = (text: string) => fireEvent.change(screen.getByPlaceholderText(/^Search \d+ tools/), { target: { value: text } });
+
+beforeEach(() => {
+  catalogue.tools = TOOLS;
+  catalogue.load = () => Promise.resolve(true);
+  catalogue.bundle = () => Promise.resolve(true);
+  window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+});
+afterEach(cleanup);
+
+describe('the list', () => {
+  it('shows ten, the common ones first, and says how many there are', async () => {
+    await open('/explore/tools');
+    expect(rows()).toHaveLength(10);
+    expect(rows()[0]).toBe('bcftools.view');
+    expect(screen.getByText(`${TOOLS.length} tools`)).toBeTruthy();
+    expect(screen.getByText('Common tools first')).toBeTruthy();
+    expect(screen.getByPlaceholderText(`Search ${TOOLS.length} tools by name or by what they do`)).toBeTruthy();
+  });
+
+  it('shows the first type, how many more, and all of them for a screen reader', async () => {
+    await open('/explore/tools');
+    search('complement');
+    const row = screen.getByRole('button', { name: /Complement/ });
+    const takes = within(row).getByLabelText('Takes: BED, CHROM_SIZES, FAI, GFF, GVCF, GVCF_GZ, VCF, VCF_GZ');
+    expect(takes.textContent).toBe('VCF +7');
+    expect(takes.getAttribute('title')).toBe('BED, CHROM_SIZES, FAI, GFF, GVCF, GVCF_GZ, VCF, VCF_GZ');
+    search('seq');
+    expect(screen.getByRole('button', { name: /Seq .*Takes nothing.*Gives: NUM/ })).toBeTruthy();
+    search('minimap2');
+    expect(within(screen.getByRole('button', { name: /Align/ })).getByLabelText('Gives: SAM, TEXT')).toBeTruthy();
+  });
+
+  it('searches with the filter on, and says when nothing matches', async () => {
+    await open('/explore/tools?type=FASTQ');
+    expect(rows()).toEqual(['minimap2.align']);
+    search('align');
+    expect(rows()).toEqual(['minimap2.align']);
+    expect(screen.getByText('1 of 1 tool uses FASTQ')).toBeTruthy();
+    search('plink');
+    expect(rows()).toEqual([]);
+    expect(screen.getByText('Nothing matches "plink".')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Ask for it/ }).getAttribute('href')).toContain('biochef-recipes/issues/new');
+  });
+
+  it('opens already filtered, and says when no tool uses a type', async () => {
+    await open('/explore/tools?type=VCF');
+    expect(rows()).toEqual(['bcftools.view', 'bedtools.complement']);
+    expect(screen.getByRole('button', { name: 'VCF', pressed: true })).toBeTruthy();
+    cleanup();
+    await open('/explore/tools?type=PLINK');
+    expect(rows()).toEqual([]);
+    expect(screen.getByText('No tool in the catalogue uses PLINK.')).toBeTruthy();
+  });
+
+  it('keeps the chosen type in the address, with the main eight first', async () => {
+    await open('/explore/tools');
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by data type' }));
+    const chips = within(screen.getByRole('group', { name: 'Data type' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual(['All', 'TEXT', 'VCF', 'BCF', 'BED', 'CHROM_SIZES', 'FAI', 'FASTA', 'FASTQ', 'More types']);
+    fireEvent.click(screen.getByRole('button', { name: 'More types' }));
+    fireEvent.click(screen.getByRole('button', { name: 'NUM' }));
+    expect(where).toBe('/explore/tools?type=NUM');
+    expect(rows()).toEqual(['coreutils.seq']);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the filter' }));
+    expect(where).toBe('/explore/tools');
+  });
+
+  it('shows every tool by what it does, with Other for those without a group', async () => {
+    await open('/explore/tools');
+    fireEvent.click(screen.getByRole('button', { name: `See all ${TOOLS.length} by what they do` }));
+    const groups = screen.getAllByRole('button').filter((b) => /\d+ tools?/.test(b.textContent ?? ''));
+    expect(groups.map((g) => g.querySelector('span')?.textContent)).toEqual(['Text Processing', 'Genomic Operations', 'Mathematical Operations', 'Other']);
+    fireEvent.click(screen.getByRole('button', { name: /^Other/ }));
+    expect(rows()).toEqual(['mystery']);
+    // A search made inside a group looks everywhere, and the count is the one of the list.
+    search('extra');
+    expect(rows()).toHaveLength(12);
+    expect(screen.getByText(`12 of ${TOOLS.length} tools`)).toBeTruthy();
+    expect(screen.queryByText('Other, 1 tool')).toBeNull();
+    search(' ');
+    expect(screen.getByText('Other, 1 tool')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'All groups' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to common tools' }));
+    expect(rows()).toHaveLength(10);
+  });
+});
+
+describe('the sheet of a tool', () => {
+  it('opens with its own address, and closing it leaves the search and the filter as they were', async () => {
+    await open('/explore/tools?type=TEXT');
+    search('extra');
+    fireEvent.click(screen.getByRole('button', { name: /Extra 03/ }));
+    expect(where).toBe('/explore/tools/extra.3?type=TEXT');
+    const sheet = screen.getByRole('complementary');
+    expect(within(sheet).getByRole('heading', { name: 'Extra 03' })).toBeTruthy();
+    expect(within(sheet).getByText('1.0-bc.1, signed')).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    expect(where).toBe('/explore/tools?type=TEXT');
+    expect((screen.getByPlaceholderText(/^Search/) as HTMLInputElement).value).toBe('extra');
+    expect(rows()).toHaveLength(12);
+  });
+
+  it('counts and shows only the parameters the recipe does not hide', async () => {
+    await open('/explore/tools/bcftools.view');
+    const toggle = await screen.findByRole('button', { name: /Parameters/ });
+    expect(toggle.textContent).toContain('1');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(screen.getByText('threads')).toBeTruthy();
+    expect(screen.queryByText('secret')).toBeNull();
+  });
+
+  it('says what the tool takes and gives, also when it takes nothing', async () => {
+    await open('/explore/tools/coreutils.seq');
+    expect(screen.getByRole('complementary').textContent).toContain('TakesnothingGivesNUM');
+  });
+
+  it('says that a tool of the development catalogue is not signed, with the version of its bundle', async () => {
+    const { version, ...older } = make('local.tool', 'Local tool', ['TEXT'], ['TEXT']);
+    catalogue.tools = [{ ...older, localDevelopment: true }];
+    catalogue.bundle = () => {
+      catalogue.tools = [{ ...older, version, localDevelopment: true }];
+      return Promise.resolve(true);
+    };
+    await open('/explore/tools/local.tool');
+    expect(screen.getByText('1.0-bc.1, not signed')).toBeTruthy();
+  });
+
+  it('says when the catalogue has no such tool', async () => {
+    await open('/explore/tools/x');
+    expect(screen.getByText('There is no tool called "x" in the catalogue.')).toBeTruthy();
+  });
+
+  it('links to the builder and to trying it, and has no builder below 900 px', async () => {
+    await open('/explore/tools/minimap2.align');
+    expect(screen.getByRole('link', { name: 'Use in a workflow' }).getAttribute('href')).toBe('/build?tool=minimap2.align');
+    expect(screen.getByRole('link', { name: 'Try it in the browser' }).getAttribute('href')).toBe('/explore/tools/minimap2.align/try');
+    cleanup();
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    await open('/explore/tools/minimap2.align');
+    expect(screen.queryByRole('link', { name: 'Use in a workflow' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Back to the list' })).toBeTruthy();
+  });
+
+  it('says when it could not load the parameters', async () => {
+    catalogue.bundle = () => Promise.reject(new Error('bundle.json does not match'));
+    await open('/explore/tools/minimap2.align');
+    expect((await screen.findByRole('alert')).textContent).toContain('bundle.json does not match');
+  });
+
+  it('closes with Escape', async () => {
+    await open('/explore/tools/minimap2.align');
+    fireEvent.keyDown(screen.getByRole('complementary'), { key: 'Escape' });
+    expect(where).toBe('/explore/tools');
+  });
+});
+
+describe('when the catalogue does not come', () => {
+  it('says the registry did not answer, and shows no tool', async () => {
+    catalogue.load = () => Promise.resolve(false);
+    await open('/explore/tools');
+    expect(screen.getByRole('alert').textContent).toContain('The list of tools could not be loaded.');
+    expect(rows()).toEqual([]);
+  });
+
+  it('says the signature did not pass, with the error', async () => {
+    catalogue.load = () => Promise.reject(new Error('Catalog signature verification failed'));
+    await open('/explore/tools');
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('The list of tools did not pass its check, so none is shown.');
+    expect(alert.textContent).toContain('Catalog signature verification failed');
+    expect(rows()).toEqual([]);
+  });
+
+  it('tries again', async () => {
+    catalogue.load = () => Promise.resolve(false);
+    await open('/explore/tools');
+    catalogue.load = () => Promise.resolve(true);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(rows()).toHaveLength(10);
+  });
+
+  it('shows grey rows while it loads', async () => {
+    catalogue.load = () => new Promise(() => undefined);
+    await open('/explore/tools');
+    expect(screen.getByRole('list', { name: 'Loading the tools' })).toBeTruthy();
+  });
+});

@@ -4,11 +4,12 @@ import AllOperationsPanel from '../components/AllOperationsPanel';
 import ToolInputPanel from '../components/ToolInputPanel';
 import ToolOutputPanel from '../components/ToolOutputPanel';
 import ToolTestingPanel from '../components/ToolTestingPanel';
-import { loadToolIndex, loadTool } from '../utils/toolUtils';
+import { loadToolIndex, loadTool, getAllTools } from '../services/registry/catalog';
 import { TourContext } from '../contexts/TourContext';
 import { NotificationContext } from '../contexts/NotificationContext';
 
-const ToolsPage = () => {
+/** @param {{ toolId?: string }} props */
+const ToolsPage = ({ toolId }) => {
     const [selectedTool, setSelectedTool] = useState(null);
     const [inputData, setInputData] = useState('');
     const [outputData, setOutputData] = useState('');
@@ -43,7 +44,12 @@ const ToolsPage = () => {
             },
         ]);
 
-        if (!localStorage.getItem("toolsPageTourCompleted")) {
+        // The tour asks to pick another tool, so it waits when one comes chosen.
+        if (toolId) {
+            const tool = getAllTools().find((t) => t.id === toolId);
+            if (tool) handleToolClick(tool);
+            else showNotification(`There is no tool called "${toolId}" in the catalogue.`, 'error');
+        } else if (!localStorage.getItem("toolsPageTourCompleted")) {
             runToolsTour();
         }
 

@@ -1,4 +1,5 @@
-import { sha256Hex } from "./artifactIntegrity.js";
+import { sha256Hex } from "./artifactIntegrity";
+import type { CatalogEntry, CatalogSignature, VerifiedCatalog } from "./types";
 
 const CATALOG_SCHEMA = "biochef.verified-catalog.v1";
 const SIGNATURE_SCHEMA = "biochef.catalog-signature.v1";
@@ -16,14 +17,14 @@ export const DEFAULT_CATALOG_PUBLIC_JWK = JSON.stringify({
   y: "mwG_hO5F6omiyrCD73nj4A4JCnaGheVHj9PuxpGHdf4",
 });
 
-function base64UrlToBytes(value) {
+function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const padded = value + "=".repeat((4 - value.length % 4) % 4);
   const base64 = padded.replace(/-/g, "+").replace(/_/g, "/");
   const binary = atob(base64);
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
-function parsePublicJwk(publicJwkJson) {
+function parsePublicJwk(publicJwkJson: string | undefined): JsonWebKey & { kid?: string } {
   if (!publicJwkJson) {
     throw new Error("Catalog public key is not configured");
   }
@@ -38,7 +39,7 @@ function parsePublicJwk(publicJwkJson) {
   return jwk;
 }
 
-async function importCatalogKey(jwk) {
+async function importCatalogKey(jwk: JsonWebKey): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "jwk",
     jwk,
@@ -48,14 +49,14 @@ async function importCatalogKey(jwk) {
   );
 }
 
-function normaliseRegistry(value) {
+function normaliseRegistry(value: string | undefined): string {
   return String(value || "")
     .replace(/^https?:\/\//, "")
     .replace(/\/+$/, "")
     .toLowerCase();
 }
 
-function expectedRegistryNamespace(registryUrl, repoOwner) {
+function expectedRegistryNamespace(registryUrl: string | undefined, repoOwner: string | undefined): string {
   const registry = normaliseRegistry(registryUrl);
   if (registry.includes("ghcr.io")) {
     return `${registry}/${String(repoOwner || "").toLowerCase()}`;
@@ -63,13 +64,13 @@ function expectedRegistryNamespace(registryUrl, repoOwner) {
   return registry;
 }
 
-function requireCatalog(condition, message) {
+function requireCatalog(condition: unknown, message: string): asserts condition {
   if (!condition) {
     throw new Error(message);
   }
 }
 
-function checkCatalogRollback(catalog) {
+function checkCatalogRollback(catalog: Partial<VerifiedCatalog>): void {
   if (typeof localStorage === "undefined") return;
 
   const key = `${CATALOG_SEQUENCE_PREFIX}.${catalog.registry}.${catalog.package_prefix}.${catalog.channel}`;
@@ -80,7 +81,13 @@ function checkCatalogRollback(catalog) {
   localStorage.setItem(key, String(current));
 }
 
-export async function verifySignedCatalog(catalogBytes, signatureDocument, publicJwkJson, expectedRegistryUrl, repoOwner) {
+export async function verifySignedCatalog(
+  catalogBytes: ArrayBuffer,
+  signatureDocument: Partial<CatalogSignature> | undefined,
+  publicJwkJson: string | undefined,
+  expectedRegistryUrl: string | undefined,
+  repoOwner: string | undefined,
+): Promise<VerifiedCatalog> {
   requireCatalog(signatureDocument?.schema === SIGNATURE_SCHEMA, "Catalog signature schema is invalid");
   requireCatalog(signatureDocument.alg === "ES256", "Catalog signature algorithm is not supported");
   requireCatalog(signatureDocument.signed_media_type === CATALOG_MEDIA_TYPE, "Catalog signed media type is invalid");
@@ -108,7 +115,11 @@ export async function verifySignedCatalog(catalogBytes, signatureDocument, publi
   return catalog;
 }
 
-export function validateCatalog(catalog, expectedRegistryUrl, repoOwner) {
+export function validateCatalog(
+  catalog: Partial<VerifiedCatalog> | undefined,
+  expectedRegistryUrl: string | undefined,
+  repoOwner: string | undefined,
+): asserts catalog is VerifiedCatalog {
   requireCatalog(catalog?.schema === CATALOG_SCHEMA, "Catalog schema is not supported");
   requireCatalog(catalog.channel, "Catalog channel is missing");
   requireCatalog(catalog.version, "Catalog version is missing");
@@ -120,7 +131,7 @@ export function validateCatalog(catalog, expectedRegistryUrl, repoOwner) {
   checkCatalogRollback(catalog);
 }
 
-export function validateCatalogEntry(entry) {
+export function validateCatalogEntry(entry: Partial<CatalogEntry> | undefined): asserts entry is CatalogEntry {
   requireCatalog(typeof entry?.id === "string" && entry.id, "Tool operation id is missing");
   requireCatalog(typeof entry?.name === "string" && entry.name, "Tool name is missing");
   requireCatalog(entry?.verification?.status === "passed", "Tool catalog entry is not verified");

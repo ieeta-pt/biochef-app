@@ -1,0 +1,74 @@
+import { COMMON_TOOLS } from './commonTools';
+
+// What these rules need of a tool. A catalogue entry has all of it.
+export interface ToolSummary {
+  id?: string;
+  name: string;
+  description?: string;
+  category?: string | null;
+  inputTypes?: string[];
+  outputTypes?: string[];
+}
+
+export const OTHER_GROUP = 'Other';
+
+// Every word has to be there, in any order and in any of the fields.
+export function searchTools<T extends ToolSummary>(tools: T[], query: string): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return tools;
+  return tools.filter((tool) => {
+    const text = [tool.name, tool.id, tool.description, tool.category].join('\n').toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
+// The tools that take the type or give it.
+export function toolsWithType<T extends ToolSummary>(tools: T[], type: string | null): T[] {
+  if (!type) return tools;
+  return tools.filter((tool) => tool.inputTypes?.includes(type) || tool.outputTypes?.includes(type));
+}
+
+// The common ones first, in the order of their list, then the rest by name.
+export function orderTools<T extends ToolSummary>(tools: T[]): T[] {
+  const rank = (tool: T) => {
+    const index = COMMON_TOOLS.indexOf(tool.id ?? '');
+    return index < 0 ? COMMON_TOOLS.length : index;
+  };
+  return [...tools].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+export function groupOf(tool: ToolSummary): string {
+  const category = tool.category?.trim();
+  return !category || category === 'Uncategorized' ? OTHER_GROUP : category;
+}
+
+// The groups with the most tools first.
+export function groupTools<T extends ToolSummary>(tools: T[]): { name: string; tools: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const tool of orderTools(tools)) {
+    const name = groupOf(tool);
+    groups.set(name, [...(groups.get(name) ?? []), tool]);
+  }
+  return [...groups]
+    .map(([name, members]) => ({ name, tools: members }))
+    .sort((a, b) => b.tools.length - a.tools.length || a.name.localeCompare(b.name));
+}
+
+// Every type a tool takes or gives, the most used first.
+export function typesInCatalogue(tools: ToolSummary[]): string[] {
+  const counts = new Map<string, number>();
+  for (const tool of tools) {
+    for (const type of new Set([...(tool.inputTypes ?? []), ...(tool.outputTypes ?? [])])) {
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+    }
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([type]) => type);
+}
+
+// The type to show, and how many more there are. The chosen one, if it is there,
+// or else the first that comes in the order given.
+export function firstType(types: string[] = [], chosen: string | null = null, order: string[] = []): { type: string; more: number } | null {
+  if (types.length === 0) return null;
+  const type = [...(chosen ? [chosen] : []), ...order].find((candidate) => types.includes(candidate)) ?? types[0];
+  return { type, more: types.length - 1 };
+}
