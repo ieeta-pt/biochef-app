@@ -1,0 +1,256 @@
+import { ArrowLeft } from 'lucide-react';
+import { useCallback } from 'react';
+import type { ReactNode } from 'react';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { acceptedText, longDay, shortDay } from '../../core/studyNews';
+import { session } from '../../services/login/login';
+import type { ReadList } from '../../services/siteList';
+import { Card } from '../../ui/Card';
+import { focusRing } from '../../ui/focus';
+import { Page } from '../../ui/Page';
+import { Problem } from '../../ui/Problem';
+import { useNarrow } from '../../ui/screen';
+import { Spinner } from '../../ui/Spinner';
+import { Tabs } from '../../ui/Tabs';
+import { NewsLine, NodeMarks, NotUpdated } from './parts';
+import { ExpiredList, studyPath } from './StudiesPage';
+import { latest, loadStudies, news, personName, signedByMe, studyName } from './study';
+import type { NodeRow, Study } from './study';
+import { useLive } from './useLive';
+
+const TABS = { status: 'Status', members: 'Versions and members', results: 'Results' } as const;
+type Tab = keyof typeof TABS;
+
+const versionText = (study: Study) => {
+  const version = latest(study.view);
+  return version ? `${version.version}, ${acceptedText(study.nodes)}` : 'Not signed yet';
+};
+
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+
+function Header({ study, narrow }: { study: Study; narrow: boolean }) {
+  const { summary } = study;
+  const name = studyName(summary);
+  const ends = summary.ends_at && shortDay(summary.ends_at);
+  if (narrow) {
+    const version = latest(study.view);
+    const state = version ? capital(acceptedText(study.nodes)) : 'Not signed yet';
+    return (
+      <header className="-mt-3 -ml-3 flex items-center gap-2 border-0 border-b border-solid border-line-soft pb-2">
+        <Link to="/studies" aria-label="Back to the studies" className={`inline-flex size-11 shrink-0 items-center justify-center rounded-[10px] text-soft ${focusRing}`}>
+          <ArrowLeft aria-hidden="true" size={22} />
+        </Link>
+        <div className="min-w-0">
+          <h1 className="m-0 text-lg leading-6 font-semibold break-words">{name}</h1>
+          <p className="m-0 text-[13px] leading-[18px] text-muted">{ends ? `${state}, ends ${ends}` : state}</p>
+        </div>
+      </header>
+    );
+  }
+  const starts = summary.starts_at && shortDay(summary.starts_at);
+  const facts: [string, string][] = [
+    ['Created by', summary.role === 'proposer' ? 'You' : (summary.proposer_name ?? 'Someone without a name')],
+    ['Runs', starts && ends ? `${starts} to ${ends}` : ends ? `Until ${ends}` : 'No dates yet'],
+    ['Study version', versionText(study)],
+  ];
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+      <div className="min-w-0 max-w-[70ch]">
+        <Link to="/studies" className={`rounded-sm text-[15px] font-medium text-action-dark underline underline-offset-3 ${focusRing}`}>
+          Studies
+        </Link>
+        <h1 className="m-0 mt-1 text-[28px] leading-9 font-semibold break-words">{name}</h1>
+      </div>
+      <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2 text-[13px] leading-[18px]">
+        {facts.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-muted">{label}</dt>
+            <dd className="m-0 text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </header>
+  );
+}
+
+function decisionText(row: NodeRow): string {
+  const on = row.at ? ` on ${shortDay(row.at)}` : '';
+  switch (row.state) {
+    case 'approved': return `Approved${on}`;
+    case 'refused': return `Refused${on}`;
+    case 'withdrawn': return `Took back its approval${on}`;
+    case 'superseded': return 'Replaced by a newer version';
+    case 'pending': return 'Has not decided yet';
+    case 'gone': return 'no longer in the list of nodes';
+    default: return `Not verified. ${row.node}'s signature does not match the list of nodes.`;
+  }
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Card>
+      <h2 className="m-0 mb-3 text-[17px] leading-6 font-semibold">{title}</h2>
+      {children}
+    </Card>
+  );
+}
+
+function Status({ study, nodes }: { study: Study; nodes: ReadList }) {
+  const version = latest(study.view);
+  return (
+    <div className="flex flex-col gap-4">
+      <NewsLine news={news(study)} />
+      {version && (
+        <Section title={`What each node decided about version ${version.version}`}>
+          <ul className="m-0 list-none p-0">
+            {study.nodes.map((row) => (
+              <li key={row.node} className="flex gap-3 border-0 border-b border-solid border-line-soft py-3 last:border-b-0">
+                <NodeMarks nodes={[row.node]} list={nodes} />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="font-semibold break-words">
+                    {row.node}
+                    {row.state === 'gone' && <span className="font-normal text-muted">, {decisionText(row)}</span>}
+                  </span>
+                  {row.state !== 'gone' && (
+                    <span className={`text-sm break-words ${row.state === 'not verified' ? 'text-bad' : 'text-soft'}`}>{decisionText(row)}</span>
+                  )}
+                  {row.comment && row.state !== 'not verified' && <span className="text-sm break-words text-muted">“{row.comment}”</span>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+function leaves(rules: NonNullable<ReturnType<typeof latest>>['study_version']['output_rules']): string {
+  if (rules.aggregates_only) return `Only counts and summaries, each from at least ${rules.min_count} people, can leave a node. Single records never leave.`;
+  return `Files of these types can leave a node: ${rules.types.join(', ')}.`;
+}
+
+function Members({ study, nodes }: { study: Study; nodes: ReadList }) {
+  const version = latest(study.view);
+  const titles = new Map(nodes.list.nodes.flatMap((n) => n.datasets.map((d) => [`${n.node}/${d.id}`, d.title] as const)));
+  const studyNodes = version?.study_version.nodes ?? study.draft.nodes;
+  const people = version
+    ? version.study_version.members.map((m) => {
+        const proposer = m.member === version.study_version.proposer;
+        const signed = proposer || version.acceptances.some((a) => a.member === m.member && a.version === version.version);
+        return {
+          key: m.member,
+          name: 'binding_token' in m ? personName(m) : m.member,
+          role: proposer ? 'Created it, runs workflows' : 'Runs workflows',
+          signed: signed ? `Signed version ${version.version}` : `Has not signed version ${version.version} yet`,
+          late: !signed,
+        };
+      })
+    : [{ key: 'proposer', name: personName(study.draft.proposer), role: 'Created it, runs workflows', signed: 'Not signed yet', late: true }];
+  const me = version && !signedByMe(version, session()?.person.sub);
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,380px)] items-start gap-4 max-[1100px]:grid-cols-1">
+      <Section title={version ? `Study version ${version.version}` : 'The draft'}>
+        <dl className="m-0 flex flex-col gap-3">
+          <div>
+            <dt className="text-[13px] text-muted">What it is for</dt>
+            <dd className="m-0 break-words whitespace-pre-line">{version?.study_version.goal ?? study.draft.goal}</dd>
+          </div>
+          <div>
+            <dt className="text-[13px] text-muted">Data</dt>
+            <dd className="m-0">
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {studyNodes.map((n) => (
+                  <li key={n.node} className="flex gap-2">
+                    <NodeMarks nodes={[n.node]} list={nodes} />
+                    <span className="min-w-0 break-words">
+                      <b className="font-semibold">{n.node}</b>
+                      {n.datasets.length > 0 && `: ${n.datasets.map((d) => titles.get(`${n.node}/${d}`) ?? d).join(', ')}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+          {version && (
+            <>
+              <div>
+                <dt className="text-[13px] text-muted">What may leave</dt>
+                <dd className="m-0">{leaves(version.study_version.output_rules)}</dd>
+              </div>
+              <div>
+                <dt className="text-[13px] text-muted">Ends</dt>
+                <dd className="m-0">{longDay(version.study_version.ends_at)}</dd>
+              </div>
+            </>
+          )}
+        </dl>
+      </Section>
+      <Section title="Members">
+        {me && <p className="m-0 mb-2 text-sm text-warn">You have not signed this version yet.</p>}
+        <ul className="m-0 list-none p-0">
+          {people.map((p) => (
+            <li key={p.key} className="flex flex-col gap-0.5 border-0 border-b border-solid border-line-soft py-2.5 last:border-b-0">
+              <span className="font-semibold break-words">{p.name}</span>
+              <span className="text-sm text-soft">{p.role}</span>
+              <span className={`text-sm ${p.late ? 'text-warn' : 'text-muted'}`}>{p.signed}</span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    </div>
+  );
+}
+
+function Results() {
+  return <p className="m-0 text-soft">No results yet. What the workflows send back from the nodes comes here.</p>;
+}
+
+export default function StudyPage() {
+  const { id = '', '*': rest = '' } = useParams();
+  const navigate = useNavigate();
+  const narrow = useNarrow();
+  const load = useCallback(() => loadStudies(id), [id]);
+  const { data, problem, updatedAt, retry } = useLive(load);
+  const tab = (rest || 'status') as Tab;
+  if (!Object.hasOwn(TABS, tab) || rest === 'status') return <Navigate replace to={studyPath(id)} />;
+
+  if (!data) {
+    return (
+      <Page title="Study">
+        {problem ? <Problem title="The study did not load" detail={problem} retry={retry} /> : <Spinner label="Loading the study" />}
+      </Page>
+    );
+  }
+  const study = data.studies[0];
+  if (!study) {
+    return (
+      <Page title="This study is not in your list">
+        <p className="m-0 mb-3 max-w-[62ch] text-soft">You are not in a study with this address, or the address is not complete.</p>
+        <Link to="/studies" className={`rounded-sm font-medium text-action-dark underline underline-offset-3 ${focusRing}`}>See your studies</Link>
+      </Page>
+    );
+  }
+  const panels: Record<Tab, ReactNode> = {
+    status: <Status study={study} nodes={data.nodes} />,
+    members: <Members study={study} nodes={data.nodes} />,
+    results: <Results />,
+  };
+  return (
+    <main className="box-border min-h-[var(--page-height,100vh)] bg-white font-sans text-[15px] leading-[22px] text-ink">
+      <div className="mx-auto box-border max-w-[1280px] px-4 py-6 sm:px-10 sm:pt-7 sm:pb-5">
+        <Header study={study} narrow={narrow} />
+        <div className="mt-5 flex flex-col gap-4">
+          {problem && updatedAt && <NotUpdated since={updatedAt} problem={problem} retry={retry} />}
+          <ExpiredList nodes={data.nodes} />
+          <Tabs
+            label="The study"
+            value={tab}
+            onValueChange={(next) => navigate(studyPath(id, next === 'status' ? '' : next))}
+            tabs={(Object.keys(TABS) as Tab[]).map((value) => ({ value, label: TABS[value], panel: panels[value] }))}
+          />
+        </div>
+      </div>
+    </main>
+  );
+}
