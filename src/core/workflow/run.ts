@@ -7,7 +7,8 @@ export interface StepRun {
   log: string;
 }
 
-const MESSAGE_LINES = 10;
+// Tools say what went wrong at the end, after lines about their version and progress.
+const MESSAGE_LINES = 5;
 
 const hasContent = (value: unknown) => {
   if (typeof value !== 'object' || value === null || !('data' in value)) return false;
@@ -15,13 +16,13 @@ const hasContent = (value: unknown) => {
   return typeof data === 'string' ? data !== '' : data instanceof Uint8Array && data.length > 0;
 };
 
-// A step failed when none of its outputs has anything in it. Its message is what the runner said,
-// or the end of what the tool wrote, and the log keeps all of it.
+// A step failed when nothing came out of it and the tool or the runner said something. Nothing
+// at all is a result too, as when no line matches what was looked for. The message is the end of
+// what the tool wrote, then what the runner said, and the log keeps all the tool wrote.
 export function stepRun(outputs: Record<string, unknown> | undefined, messages: string[] | undefined): StepRun {
   const [stderr = '', ...said] = messages ?? [];
-  const failed = !Object.values(outputs ?? {}).some(hasContent);
-  const end = stderr.trimEnd().split('\n').slice(-MESSAGE_LINES).join('\n');
-  const message = said.filter(Boolean).join('\n') || end || (failed ? 'It gave nothing, and said nothing.' : '');
+  const message = [stderr.trimEnd().split('\n').slice(-MESSAGE_LINES).join('\n'), ...said].filter(Boolean).join('\n');
+  const failed = message !== '' && !Object.values(outputs ?? {}).some(hasContent);
   return { failed, message, log: stderr };
 }
 

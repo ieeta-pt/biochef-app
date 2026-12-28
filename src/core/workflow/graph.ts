@@ -58,6 +58,24 @@ export function boundsOf(nodes: CanvasNode[]): Bounds {
 
 const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
+// Room for the line between two blocks, with its type on it, and between two side by side.
+export const UNDER = 56;
+export const BESIDE = 24;
+
+// Where a step goes when it comes after a block: under it, or to the right of what is there
+// already, so that two steps after the same block end up side by side.
+export function placeUnder(canvas: Canvas, source: CanvasNode, size: { width: number; height: number }): { x: number; y: number } {
+  const boxOf = (node: CanvasNode): Bounds => ({ ...node.position, width: node.measured?.width ?? size.width, height: node.measured?.height ?? size.height });
+  const from = boxOf(source);
+  const placed = { x: from.x, y: from.y + from.height + UNDER, ...size };
+  for (let moves = 0; moves <= canvas.nodes.length; moves++) {
+    const inTheWay = canvas.nodes.map(boxOf).find((box) => overlaps(placed, box));
+    if (!inTheWay) break;
+    placed.x = inTheWay.x + inTheWay.width + BESIDE;
+  }
+  return { x: placed.x, y: placed.y };
+}
+
 // Where a block that joins nothing can go, so that its frame does not land inside another workflow's:
 // to the right of each workflow it would fall in, keeping its height.
 export function besideWorkflows(canvas: Canvas, block: Bounds, margin: number): { x: number; y: number } {

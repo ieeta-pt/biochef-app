@@ -196,6 +196,8 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         isValidConnection={isValidConnection}
+        // With the keyboard, what an input comes from changes in the panel of its step.
+        edgesFocusable={false}
         defaultViewport={startViewport}
         fitView={!startViewport}
         fitViewOptions={{ maxZoom: 1 }}

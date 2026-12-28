@@ -51,7 +51,11 @@ export function StepList({ tools, context, add, loading, order, onClose }: StepL
           tools={tools}
           query={query}
           shown={SHOWN}
-          add={add}
+          add={(tool) => {
+            // What comes after the new step is another list, and what was typed was for this one.
+            setQuery('');
+            add(tool);
+          }}
           loading={loading}
           draggable
           order={order}

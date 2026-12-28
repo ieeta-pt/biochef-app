@@ -8,7 +8,7 @@ import { hasValue, lacksOf, setParameter, shownParameters, workflowLacks, type V
 import { resultsOf } from '../../core/workflow/results';
 import { firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
 import type { CanvasNode, InputNode, ToolNode, ToolParameter } from '../../core/workflow/types';
-import { ACCEPT, chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
+import { chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
 import { getTool } from '../../services/registry/catalog';
 import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
@@ -63,11 +63,18 @@ const textOf = (value: unknown): string | null => {
   return data.kind === 'text' && typeof data.data === 'string' ? data.data : null;
 };
 
+// Counted once for each value, since the panel asks each time it is drawn.
+const counted = new WeakMap<object, number>();
 const bytesOf = (value: unknown): number => {
-  const text = textOf(value);
-  if (text !== null) return new TextEncoder().encode(text).length;
-  const data = (value as { data?: unknown } | undefined)?.data;
-  return data instanceof Uint8Array ? data.length : 0;
+  if (typeof value !== 'object' || value === null) return 0;
+  let bytes = counted.get(value);
+  if (bytes === undefined) {
+    const text = textOf(value);
+    const data = (value as { data?: unknown }).data;
+    bytes = text !== null ? new TextEncoder().encode(text).length : data instanceof Uint8Array ? data.length : 0;
+    counted.set(value, bytes);
+  }
+  return bytes;
 };
 
 function Row({ name, children }: { name: string; children: ReactNode }) {
@@ -176,8 +183,8 @@ function StepPanel(props: StepProps) {
           onValueChange={setTab}
           tabs={[
             { value: 'input', label: 'Input', panel: <InputTab {...props} /> },
-            { value: 'parameters', label: 'Parameters', panel: <ParametersTab {...props} recipe={recipe} /> },
-            { value: 'output', label: 'Output', panel: <OutputTab {...props} /> },
+            { value: 'parameters', label: 'Parameters', panel: <ParametersTab key={node.id} {...props} recipe={recipe} /> },
+            { value: 'output', label: 'Output', panel: <OutputTab key={node.id} {...props} /> },
           ]}
         />
       </Head>
@@ -236,7 +243,9 @@ function InputTab({ node, nodes, edges, workflow }: StepProps) {
 function ParametersTab({ node, workflow, recipe }: StepProps & { recipe: string }) {
   const tool = workflowRules.toolOf(node.data.label);
   const values: Values = node.data.paramValues ?? {};
-  const shown = shownParameters(tool, values);
+  // In the order they had when the tab opened, so that a field stays under the hand that fills it in.
+  const [order] = useState(() => shownParameters(tool, values).map((parameter) => parameter.name));
+  const shown = order.flatMap((name) => tool?.parameters?.find((parameter) => parameter.name === name) ?? []);
   const lacks = lacksOf(tool, values);
   const change = (parameter: ToolParameter, value: unknown) => workflow.update(node.id, { paramValues: setParameter(values, parameter, value) });
   if (shown.length === 0) return <p className="m-0 text-sm leading-5 text-muted">This step has no parameters to set.</p>;
@@ -291,6 +300,7 @@ function OutputTab({ node, nodes, edges, workflow }: StepProps) {
               checked={coming.includes(output.name)}
               onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
             />
+            {shown.run && !shown.run.failed && size === 0 && <p className="m-0 text-sm leading-5 text-soft">It gave nothing.</p>}
             {shown.run && !shown.run.failed && size > 0 && (
               <>
                 {text !== null ? (
@@ -356,7 +366,7 @@ function DataPanel(props: DataProps) {
   const current = ['about', 'preview'].includes(tab) ? tab : 'about';
 
   const choose = async () => {
-    const chosen = await chooseFiles(ACCEPT);
+    const chosen = await chooseFiles();
     if (chosen.length === 0) return;
     const { files, problems } = await readFiles(chosen);
     for (const problem of problems) toast({ title: problem, kind: 'error' });
