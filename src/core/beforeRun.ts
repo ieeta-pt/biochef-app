@@ -53,6 +53,8 @@ function types(datasets: RunFacts['datasets']): Check[] {
   const missing = datasets.filter((d) => 'missing' in d);
   if (missing.length) return missing.map((d) => ({ mark: 'no', text: `Choose which data of ${d.node} goes to ${d.inputName}.` }));
   const chosen = datasets as Chosen[];
+  // With no node chosen there is nothing to compare.
+  if (chosen.length === 0) return [];
   const told = chosen.filter((d) => d.type && d.accepts.length);
   const wrong = told.filter((d) => !d.accepts.some((type) => type.toLowerCase() === d.type!.toLowerCase()));
   if (wrong.length) return wrong.map((d) => ({ mark: 'warn', text: `${d.title} in ${d.node} is ${d.type}, and ${d.inputName} takes ${eitherOf(d.accepts)}.` }));

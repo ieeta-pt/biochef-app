@@ -49,6 +49,7 @@ describe('what is checked before a run', () => {
   it('warns on a dataset of a type its input does not take, says when no node tells, and stops while a choice is missing', () => {
     expect(marks({ datasets: [chosen('Node A'), chosen('Node C', { type: 'BAM' })] })[2]).toEqual(['warn', 'Variants of Node C in Node C is BAM, and Variants takes VCF.']);
     expect(marks({ datasets: [chosen('Node A', { type: undefined }), chosen('Node C', { type: undefined })] })[2][0]).toBe('wait');
+    expect(marks({ datasets: [] }).some(([, text]) => text.includes('type'))).toBe(false);
     const missing = beforeRun(facts({ datasets: [chosen('Node A'), { node: 'Node C', input: 'in-1', inputName: 'Variants', missing: true }] }));
     expect(missing[2]).toEqual({ mark: 'no', text: 'Choose which data of Node C goes to Variants.' });
   });

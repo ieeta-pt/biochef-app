@@ -159,7 +159,8 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
   );
   const canvas = source.kind === 'draft' ? source.one : fromStudy && 'canvas' in fromStudy ? fromStudy.canvas : null;
   const workflow = (source.kind === 'draft' ? source.workflow : stored?.workflow) as ApprovedWorkflow | undefined;
-  const name = source.kind === 'draft' ? source.name : (stored?.about?.name ?? UNNAMED);
+  // Once in the study, it has the name it was shared with.
+  const name = stored?.about?.name ?? (source.kind === 'draft' ? source.name : UNNAMED);
   const workflowVersion = stored ? (versionsByName(view.workflows).get(stored.digest) ?? 1) : source.kind === 'draft' ? versionNow(source.target, source.name) : 1;
 
   const [choices, choose] = useRunChoices(`${id}\n${digest ?? 'draft'}`);
