@@ -121,6 +121,11 @@ describe('the results of a study', () => {
     show(studyWith([run]));
     const joined = await screen.findByRole('region', { name: 'Fastq Info (GTO)' });
     expect(within(joined).getByRole('row', { name: /Total reads/ }).textContent).toBe('Total reads402565');
+    // Each node's column, A and B as joining names them, has the colour of the node, as in its mark.
+    expect(within(joined).getAllByRole('columnheader').map((h) => h.textContent?.trim())).toEqual(['Name', 'A', 'B', 'All']);
+    expect(within(joined).getAllByRole('columnheader').find((h) => h.textContent?.trim() === 'A')!.querySelector('.bg-vcf-line')).toBeTruthy();
+    expect(within(joined).getAllByRole('columnheader').find((h) => h.textContent?.trim() === 'B')!.querySelector('.bg-seq-line')).toBeTruthy();
+    expect(within(joined).getAllByRole('columnheader').find((h) => h.textContent?.trim() === 'All')!.querySelector('[class*="-line"]')).toBeNull();
     expect(screen.getByText('Run on 1 Dec in Node A and Node B. Opened with your key in this browser.')).toBeTruthy();
     expect(screen.getByText('Each node sent its own table. Your editor added them up.')).toBeTruthy();
     expect(screen.getByText(/Node A and Node B's results stay here until 31 December/)).toBeTruthy();

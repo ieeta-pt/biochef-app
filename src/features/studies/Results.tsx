@@ -293,7 +293,8 @@ function OutputResult({ output, several, row, nodes, checked, list, phone }: { o
   const [leaveOut, setLeaveOut] = useState<string[]>([]);
   const [showColumns, setShowColumns] = useState(false);
   const order = new Map(list.list.nodes.map((n, at) => [n.node, at]));
-  const marks = Object.fromEntries(nodes.map((n) => [n, order.get(n) ?? 0]));
+  // Joining calls Node A only A in its columns: the colour goes with both names.
+  const marks = Object.fromEntries(nodes.flatMap((n) => [[n, order.get(n) ?? 0] as const, [n.replace(/^Node /, ''), order.get(n) ?? 0] as const]));
 
   const fileOf = (node: string) => {
     const c = checked.get(node);
