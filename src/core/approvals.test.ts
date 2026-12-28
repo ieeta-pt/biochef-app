@@ -102,7 +102,7 @@ describe('what each node decided about a workflow', () => {
     const yes = await onWorkflow('node-a');
     const onlyB = { nodes: list.nodes.filter((n) => n.node === 'node-b'), expired: false };
     const { cells } = await workflowCells({ workflow: V.workflow, nodes: [at('node-a', 'approved', [yes])], asked_at: 'x' }, stored([]), onlyB);
-    expect(cellText(cells[0])).toBe('node-a is no longer in the list of nodes');
+    expect(cellText(cells[0])).toBe('Not in the list of nodes');
     const broken = await workflowCells({ workflow: { value: 0.5 }, nodes: [], asked_at: 'x' }, stored([]), list);
     expect(broken).toEqual({ digest: null, cells: [expect.objectContaining({ state: 'not verified' }), expect.objectContaining({ state: 'not verified' })] });
   });

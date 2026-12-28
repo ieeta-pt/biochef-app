@@ -69,7 +69,7 @@ export function cellText(cell: Cell): string {
     case 'superseded': return 'Replaced by a newer version';
     case 'not sent': return 'Not sent to the nodes yet';
     case 'not checked': return NOT_CHECKED;
-    case 'gone': return `${cell.node} is no longer in the list of nodes`;
+    case 'gone': return 'Not in the list of nodes';
     default: return NOT_VERIFIED;
   }
 }

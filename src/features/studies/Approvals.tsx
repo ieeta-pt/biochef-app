@@ -165,7 +165,7 @@ function details(cell: Cell): ReactNode[] {
   if (cell.state === 'pending') lines.push(`${cell.node} has it, and its manager has not decided yet.`);
   if (cell.state === 'withdrawn') lines.push(`${cell.node} approved it, and then took the approval back. Nothing new runs there.`);
   if (cell.state === 'superseded') lines.push('A newer version replaced it.');
-  if (cell.state === 'gone') lines.push('Nothing it decided can be checked.');
+  if (cell.state === 'gone') lines.push(`${cell.node} is no longer in the list of nodes, so nothing it decided can be checked.`);
   if (cell.at && (cell.state === 'refused' || cell.state === 'withdrawn')) lines.push(`On ${longDay(cell.at)}.`);
   return lines;
 }
