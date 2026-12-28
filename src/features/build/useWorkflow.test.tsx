@@ -37,6 +37,13 @@ const align: Tool = {
   parameters: [],
 } as unknown as Tool;
 
+const info: Tool = {
+  ...align,
+  id: 'gto.info',
+  name: 'Info (GTO)',
+  io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [{ name: 'out', types: ['TEXT'] }] },
+} as unknown as Tool;
+
 let workflow: ReturnType<typeof useWorkflow>;
 function Harness({ chosen }: { chosen: string | null }) {
   workflow = useWorkflow(chosen);
@@ -107,6 +114,36 @@ describe('adding a step', () => {
     act(() => workflow.choose('reads'));
     expect(workflow.edges.map((edge) => `${edge.source}.${edge.sourceHandle}->${edge.target}.${edge.targetHandle}`)).toEqual(['input-1.out->minimap2.align-1.reads']);
     expect(workflow.choice).toBeNull();
+  });
+
+  it('joins two steps to the same block, side by side under it', async () => {
+    registry.tools = [info];
+    act(() => {
+      workflow.onNodesChange([{ type: 'replace', id: 'input-1', item: { ...workflow.nodes[0], data: { label: 'Input', outputs: { out: { kind: 'text', data: '>a\nACGT\n' } } } } }]);
+    });
+    for (const time of [0, 1]) {
+      act(() => {
+        workflow.addTool('Info (GTO)');
+      });
+      await act(async () => registry.loads[time](true));
+      await settle();
+    }
+    expect(workflow.edges.map((edge) => `${edge.source}>${edge.target}`)).toEqual(['input-1>gto.info-1', 'input-1>gto.info-2']);
+    const [from, first, second] = workflow.nodes.map((node) => node.position);
+    expect(first).toEqual({ x: from.x, y: from.y + 118 });
+    expect(second).toEqual({ x: first.x + 174, y: first.y });
+  });
+
+  it('puts a step the chosen block cannot feed beside it, not under it', async () => {
+    registry.tools = [info];
+    act(() => {
+      workflow.addTool('Info (GTO)');
+    });
+    await act(async () => registry.loads[0](true));
+    await settle();
+    expect(workflow.edges).toEqual([]);
+    const [from, step] = workflow.nodes.map((node) => node.position);
+    expect(step.x === from.x && step.y > from.y).toBe(false);
   });
 });
 

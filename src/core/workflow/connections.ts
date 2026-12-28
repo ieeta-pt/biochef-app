@@ -114,9 +114,10 @@ export function workflowFits(canvas: Canvas, members: string[], rules: Rules): b
     .every((edge) => connectionFits(nodeOf(edge.source), edge.sourceHandle, nodeOf(edge.target), edge.targetHandle, rules));
 }
 
-// How a node added after a chosen one joins it: by itself when one input fits the first free
-// output, or by asking which when several do, since the first would be a guess and a wrong edge
-// is easy to miss. `sourceHandle` keeps it to one output, as when a dot is pulled out.
+// How a node added after a chosen one joins it: by itself when one input fits, or by asking which
+// when several do, since the first would be a guess and a wrong edge is easy to miss. An output
+// that feeds nothing comes first, and one in use can feed one more step. `sourceHandle` keeps it
+// to one output, as when a dot is pulled out.
 export type Joining = { edge: CanvasEdge } | { choose: { sourceHandle: string; inputs: string[] } } | null;
 
 export function joinWhenAdded(chosen: CanvasNode, added: CanvasNode, edges: CanvasEdge[], rules: Rules, sourceHandle?: string): Joining {
@@ -124,8 +125,9 @@ export function joinWhenAdded(chosen: CanvasNode, added: CanvasNode, edges: Canv
   const [inputs] = handlesOf(added, rules);
   if (inputs.length === 0) return null;
 
-  for (const handle of sourceHandle === undefined ? outputs : outputs.filter((output) => output === sourceHandle)) {
-    if (sourceHandle === undefined && edges.some((edge) => edge.source === chosen.id && edge.sourceHandle === handle)) continue;
+  const used = (handle: string) => edges.some((edge) => edge.source === chosen.id && edge.sourceHandle === handle);
+  const order = [...outputs.filter((output) => !used(output)), ...outputs.filter(used)];
+  for (const handle of sourceHandle === undefined ? order : outputs.filter((output) => output === sourceHandle)) {
     const fitting = inputs.filter((targetHandle) => connectionFits(chosen, handle, added, targetHandle, rules));
     if (fitting.length === 0) continue;
     if (fitting.length > 1) return { choose: { sourceHandle: handle, inputs: fitting.filter((input) => input !== undefined) } };

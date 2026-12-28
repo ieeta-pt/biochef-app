@@ -2,7 +2,7 @@ import { addEdge, applyEdgeChanges, applyNodeChanges, useReactFlow, useStoreApi 
 import type { Edge, EdgeChange, Node, NodeChange, Viewport, XYPosition } from '@xyflow/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { resolveCollisions } from '../../core/workflow/collisions';
-import { besideWorkflows } from '../../core/workflow/graph';
+import { besideWorkflows, placeUnder } from '../../core/workflow/graph';
 import { joinWhenAdded } from '../../core/workflow/connections';
 import type { WorkflowFile } from '../../core/workflow/file';
 import { newId } from '../../core/workflow/ids';
@@ -17,7 +17,8 @@ import { workflowRules } from '../../services/workflowRules';
 import { toast } from '../../ui/Toasts';
 
 const BLOCK_WIDTH = 150;
-const BLOCK_HEIGHT = 40;
+// With a name of one line. A longer name takes two and makes it taller.
+const BLOCK_HEIGHT = 62;
 // Enough for two frames side by side, the head of one and the edge of the other.
 const FRAME_ROOM = 80;
 
@@ -149,15 +150,18 @@ export function useWorkflow(chosen: string | null) {
 
   const connect = useCallback((edge: CanvasEdge) => setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, previous)), []);
 
-  // A new block goes where it was dropped, or under the chosen one, or in the middle.
+  // A new block goes where it was dropped, or under the one it joins, or in the middle.
   // A data block is never joined to anything by itself.
   const insert = useCallback(
     (node: CanvasNode, { position, from, choose = true }: { position?: XYPosition; from?: { node: string; handle: string }; choose?: boolean }) => {
       const { nodes: current, edges: currentEdges, chosen: chosenId } = latest.current;
       const sourceId = from?.node ?? (position ? undefined : chosenId ?? undefined);
       const source = current.find((candidate) => candidate.id === sourceId) as unknown as CanvasNode | undefined;
-      const under = source && node.type !== 'inputWorkflowNode' ? { x: source.position.x, y: source.position.y + BLOCK_HEIGHT * 2 } : undefined;
-      const alone = position ?? under ?? besideWorkflows({ nodes: current as unknown as CanvasNode[], edges: currentEdges as CanvasEdge[] }, { ...centre(), width: BLOCK_WIDTH, height: BLOCK_HEIGHT }, FRAME_ROOM);
+      const canvas = asCanvas(current, currentEdges);
+      const size = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
+      const joining = source && node.type !== 'inputWorkflowNode' ? joinWhenAdded(source, node, canvas.edges, workflowRules, from?.handle) : null;
+      const under = source && joining ? placeUnder(canvas, source, size) : undefined;
+      const alone = position ?? under ?? besideWorkflows(canvas, { ...centre(), ...size }, FRAME_ROOM);
       const placed = { ...node, position: alone, selected: choose } as CanvasNode;
       setNodes((previous) =>
         resolveCollisions([...(choose ? previous.map((other) => ({ ...other, selected: false })) : previous), placed as unknown as Node], {
@@ -166,10 +170,9 @@ export function useWorkflow(chosen: string | null) {
           margin: 5,
         }),
       );
-      if (!source || node.type === 'inputWorkflowNode') return;
-      const joining = joinWhenAdded(source, placed, currentEdges as CanvasEdge[], workflowRules, from?.handle);
-      if (joining && 'edge' in joining) connect(joining.edge);
-      else if (joining) setChoice({ source: source.id, sourceHandle: joining.choose.sourceHandle, target: placed.id, tool: placed.data.label, inputs: joining.choose.inputs });
+      if (!source || !joining) return;
+      if ('edge' in joining) connect(joining.edge);
+      else setChoice({ source: source.id, sourceHandle: joining.choose.sourceHandle, target: placed.id, tool: placed.data.label, inputs: joining.choose.inputs });
     },
     [centre, connect],
   );

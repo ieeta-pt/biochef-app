@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { besideWorkflows, boundsOf, workflows } from './graph';
+import { besideWorkflows, boundsOf, placeUnder, workflows } from './graph';
 import { connectionFits, edgeWhenAdded, handlesOf, typesFit } from './connections';
 import { invocationsOf, parameterArguments } from './invocations';
 import type { CanvasEdge, CanvasNode, InputNode, OutputNode, Rules, ToolNode, ToolShape } from './types';
@@ -20,6 +20,7 @@ const tools: Record<string, ToolShape> = {
     parameters: [{ name: 'pattern', type: 'string', required: true }],
   },
   fastaonly: { io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [{ name: 'out', types: ['FASTA'] }] }, parameters: [] },
+  pairs: { io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [{ name: 'first', types: ['FASTA'] }, { name: 'second', types: ['FASTA'] }] }, parameters: [] },
   lastz: {
     io: { inputs: [{ name: 'target', types: ['FASTA'] }], outputs: [{ name: 'out', types: ['TEXT'] }] },
     parameters: [{ name: 'format', type: 'string', flag: '--format=' }, { name: 'step', type: 'integer', flag: '--step' }],
@@ -68,6 +69,23 @@ describe('boundsOf', () => {
     const a = { ...input('a'), position: { x: 10, y: 20 }, measured: { width: 100, height: 40 } };
     const b = { ...output('b'), position: { x: -30, y: 100 } };
     expect(boundsOf([a, b])).toEqual({ x: -30, y: 20, width: 140, height: 80 });
+  });
+});
+
+describe('placeUnder', () => {
+  const size = { width: 150, height: 62 };
+  const drawn = (id: string, x: number, y: number, height = 62) => ({ ...tool(id, 'sort'), position: { x, y }, measured: { width: 150, height } });
+
+  it('leaves room under the block for the line and its type, whatever its height', () => {
+    expect(placeUnder({ nodes: [drawn('a', 10, 20)], edges: [] }, drawn('a', 10, 20), size)).toEqual({ x: 10, y: 138 });
+    expect(placeUnder({ nodes: [drawn('a', 10, 20, 80)], edges: [] }, drawn('a', 10, 20, 80), size)).toEqual({ x: 10, y: 156 });
+  });
+
+  it('puts the second and the third step after the same block beside the first', () => {
+    const a = drawn('a', 0, 0);
+    const b = drawn('b', 0, 118);
+    expect(placeUnder({ nodes: [a, b], edges: [] }, a, size)).toEqual({ x: 174, y: 118 });
+    expect(placeUnder({ nodes: [drawn('c', 174, 118), a, b], edges: [] }, a, size)).toEqual({ x: 348, y: 118 });
   });
 });
 
@@ -140,8 +158,13 @@ describe('edgeWhenAdded', () => {
     expect(edgeWhenAdded(input('i', ['FASTQ']), tool('m', 'minimap2'), [], rules)).toEqual(edge('i', 'out', 'm', 'reads'));
   });
 
-  it('skips an output already in use', () => {
-    expect(edgeWhenAdded(tool('m', 'minimap2'), tool('s', 'sort'), [edge('m', 'sam', 'x', 'in')], rules)).toBeNull();
+  it('joins an output already in use, so one block can feed two steps', () => {
+    expect(edgeWhenAdded(tool('m', 'minimap2'), tool('s', 'sort'), [edge('m', 'sam', 'x', 'in')], rules)).toEqual(edge('m', 'sam', 's', 'in'));
+  });
+
+  it('takes an output that feeds nothing before one in use', () => {
+    expect(edgeWhenAdded(tool('p', 'pairs'), tool('f', 'fastaonly'), [], rules)).toEqual(edge('p', 'first', 'f', 'in'));
+    expect(edgeWhenAdded(tool('p', 'pairs'), tool('f', 'fastaonly'), [edge('p', 'first', 'x', 'in')], rules)).toEqual(edge('p', 'second', 'f', 'in'));
   });
 
   it('joins an output node, and never an input node', () => {
