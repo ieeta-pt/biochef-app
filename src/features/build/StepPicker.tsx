@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { Tool } from '../../services/registry/types';
+import type { ToolSummary } from '../../core/tools';
 import { focusRing } from '../../ui/focus';
 import { Steps } from './Steps';
 
@@ -15,8 +15,8 @@ interface StepPickerProps {
   canvasWidth: number;
   canvasHeight: number;
   types: string[];
-  tools: Tool[];
-  add: (tool: Tool) => void;
+  tools: ToolSummary[];
+  add: (tool: ToolSummary) => void;
   loading: string[];
   close: () => void;
   order: string[];

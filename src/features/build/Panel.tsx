@@ -7,11 +7,12 @@ import { nameOf, type Names } from '../../core/workflow/names';
 import { hasValue, lacksOf, setParameter, shownParameters, workflowLacks, type Values } from '../../core/workflow/parameters';
 import { fileNameOf, kindOf, type ResultKind } from '../../core/result';
 import { resultsOf } from '../../core/workflow/results';
-import { firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
+import { bytesOf, firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
 import type { NodeResult } from '../../core/workflow/nodeRuns';
 import { listed } from '../../core/workflow/notices';
+import { isExample, ownName } from '../../core/workflow/tryTool';
 import type { CanvasNode, InputNode, ToolNode, ToolParameter, ToolPort } from '../../core/workflow/types';
-import { ACCEPT, chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
+import { chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
 import { getTool } from '../../services/registry/catalog';
 import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
@@ -26,7 +27,7 @@ import { TextArea } from '../../ui/TextArea';
 import { toast } from '../../ui/Toasts';
 import { getDefaultExtension } from '../../utils/typeDefinitions';
 import { JoinPanel } from './JoinPanel';
-import { Back, bytesOf, Foot, Head, Row, textOf, Types } from './PanelParts';
+import { Back, Foot, Head, Row, TestIt, textOf, Types, type PhonePanel } from './PanelParts';
 import { NodeFiles, TestWith, type TestWithWorkflow } from './TestWith';
 import { asCanvas } from './useWorkflow';
 
@@ -36,13 +37,6 @@ export interface PanelWorkflow extends TestWithWorkflow {
   setInput: (step: string, input: string, source: { node: string; handle: string } | null) => void;
   setResultOf: (step: string, output: string, on: boolean) => string | null;
   addFiles: (files: ReadFile[], into: string) => void;
-}
-
-// On a phone the panel takes the whole screen: an arrow back, and in its foot what the frame
-// around the workflow does on a big screen.
-export interface PhonePanel {
-  back: () => void;
-  run: (members: string[]) => void;
 }
 
 export interface PanelProps {
@@ -101,19 +95,35 @@ function CanvasPanel({ nodes, edges, names, phone, workflow }: PanelProps) {
           {all.map((members) => {
             const steps = canvas.nodes.filter((member) => members.includes(member.id) && member.type === 'workflowNode').length;
             const lacks = workflowLacks(canvas, members, workflowRules);
+            const name = nameOf(canvas, members, names);
             return (
-              <li key={members[0]} className="rounded-xl bg-rail px-4 py-3">
-                <p className="m-0 text-[15px] leading-5 font-semibold">{nameOf(canvas, members, names)}</p>
-                <p className="m-0 mt-0.5 text-[13px] leading-[18px] text-soft">
-                  {steps} {steps === 1 ? 'step' : 'steps'}. {lacks.length === 0 ? (steps > 0 ? 'Ready to test here.' : 'Add a step to test it.') : 'Before it can run:'}
-                </p>
-                {lacks.length > 0 && (
-                  <ul className="m-0 mt-1 list-disc pl-5 text-[13px] leading-[18px] text-soft">
-                    {lacks.map((lack) => (
-                      <li key={lack}>{lack}</li>
-                    ))}
-                  </ul>
+              <li key={members[0]} className="flex items-center gap-3 rounded-xl bg-rail px-4 py-3">
+                {phone && steps > 0 && lacks.length === 0 && (
+                  <button
+                    type="button"
+                    aria-label={`Test ${name}`}
+                    onClick={() => {
+                      phone.back();
+                      phone.run(members);
+                    }}
+                    className={`m-0 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-action p-0 text-white hover:bg-action-dark ${focusRing}`}
+                  >
+                    <Play aria-hidden="true" size={14} fill="currentColor" />
+                  </button>
                 )}
+                <div className="min-w-0">
+                  <p className="m-0 text-[15px] leading-5 font-semibold break-words">{name}</p>
+                  <p className="m-0 mt-0.5 text-[13px] leading-[18px] text-soft">
+                    {steps} {steps === 1 ? 'step' : 'steps'}. {lacks.length === 0 ? (steps > 0 ? 'Ready to test here.' : 'Add a step to test it.') : 'Before it can run:'}
+                  </p>
+                  {lacks.length > 0 && (
+                    <ul className="m-0 mt-1 list-disc pl-5 text-[13px] leading-[18px] text-soft">
+                      {lacks.map((lack) => (
+                        <li key={lack}>{lack}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </li>
             );
           })}
@@ -151,26 +161,14 @@ function StepPanel(props: StepProps) {
           onValueChange={setTab}
           tabs={[
             { value: 'input', label: 'Input', panel: <InputTab {...props} /> },
-            { value: 'parameters', label: 'Parameters', panel: <ParametersTab {...props} recipe={recipe} /> },
-            { value: 'output', label: 'Output', panel: <OutputTab {...props} /> },
+            { value: 'parameters', label: 'Parameters', panel: <ParametersTab key={node.id} {...props} recipe={recipe} /> },
+            { value: 'output', label: 'Output', panel: <OutputTab key={node.id} {...props} /> },
           ]}
         />
       </Head>
       <Foot>
         <Button onClick={() => workflow.remove(node.id)}>Remove</Button>
-        {phone && (
-          <Button
-            variant="primary"
-            onClick={() => {
-              const members = workflows(asCanvas(nodes, edges)).find((ids) => ids.includes(node.id)) ?? [node.id];
-              setTab('output');
-              phone.run(members);
-            }}
-          >
-            <Play aria-hidden="true" size={14} fill="currentColor" />
-            Test it
-          </Button>
-        )}
+        {phone && <TestIt id={node.id} canvas={asCanvas(nodes, edges)} phone={phone} before={() => setTab('output')} />}
       </Foot>
     </>
   );
@@ -224,7 +222,9 @@ function InputTab({ node, nodes, edges, workflow }: StepProps) {
 function ParametersTab({ node, workflow, recipe }: StepProps & { recipe: string }) {
   const tool = workflowRules.toolOf(node.data.label);
   const values: Values = node.data.paramValues ?? {};
-  const shown = shownParameters(tool, values);
+  // In the order they had when the tab opened, so that a field stays under the hand that fills it in.
+  const [order] = useState(() => shownParameters(tool, values).map((parameter) => parameter.name));
+  const shown = order.flatMap((name) => tool?.parameters?.find((parameter) => parameter.name === name) ?? []);
   const lacks = lacksOf(tool, values);
   const change = (parameter: ToolParameter, value: unknown) => workflow.update(node.id, { paramValues: setParameter(values, parameter, value) });
   if (shown.length === 0) return <p className="m-0 text-sm leading-5 text-muted">This step has no parameters to set.</p>;
@@ -258,7 +258,7 @@ function ParametersTab({ node, workflow, recipe }: StepProps & { recipe: string 
 function OutputView({ step, output, value, many, node }: { step: string; output: ToolPort; value: unknown; many: boolean; node?: string }) {
   const text = textOf(value);
   const size = bytesOf(value);
-  if (size === 0) return null;
+  if (size === 0) return <p className="m-0 text-sm leading-5 text-soft">It gave nothing.</p>;
   const kind = kindOf(output.types, text !== null);
   return (
     <ResultView
@@ -312,7 +312,7 @@ function OutputTab({ node, nodes, edges, workflow }: StepProps) {
   const perNode = shown.nodeRuns !== undefined;
   return (
     <div className="flex flex-col gap-4">
-      {shown.isRunning && <p className="m-0 text-sm leading-5 text-soft">{shown.progress ?? 'Running'}.</p>}
+      {shown.isRunning && <p className="m-0 text-sm leading-5 text-soft">Running{shown.progress ? `, ${shown.progress}` : ''}.</p>}
       {!shown.run && !shown.isRunning && <p className="m-0 text-sm leading-5 text-muted">Test its workflow to see what this step gives.</p>}
       {!perNode && shown.run?.failed && <Failure run={shown.run} />}
       {outputs.map((output) => (
@@ -363,17 +363,18 @@ export function Failure({ run }: { run: StepRun }) {
 type DataProps = PanelProps & { node: InputNode };
 
 function DataPanel(props: DataProps) {
-  const { node, tab, setTab, workflow, phone } = props;
+  const { node, nodes, edges, tab, setTab, workflow, phone } = props;
   const value = node.data.outputs?.out;
   const text = textOf(value);
   const size = bytesOf(value);
   const empty = size === 0;
+  const example = isExample(node.data.label);
   const types = empty ? [] : workflowRules.detectTypes(value);
   const meta = [node.data.fileName, empty ? '' : sizeOf(size)].filter(Boolean).join(', ');
   const current = ['about', 'preview'].includes(tab) ? tab : 'about';
 
   const choose = async () => {
-    const chosen = await chooseFiles(ACCEPT);
+    const chosen = await chooseFiles();
     if (chosen.length === 0) return;
     const { files, problems } = await readFiles(chosen);
     for (const problem of problems) toast({ title: problem, kind: 'error' });
@@ -383,7 +384,7 @@ function DataPanel(props: DataProps) {
   const about = (
     <div className="flex flex-col gap-4">
       <div>
-        <Row name="Name">{node.data.fileName ?? (empty ? 'No file yet' : 'Typed here')}</Row>
+        <Row name="Name">{node.data.fileName ?? (empty ? 'No file yet' : example ? 'From BioChef' : 'Typed here')}</Row>
         <Row name="Size">{empty ? 'Empty' : sizeOf(size)}</Row>
         <Row name="Type">
           <Types types={node.data.readAs && types.includes(node.data.readAs) ? [node.data.readAs] : types.slice(0, 1)} />
@@ -414,14 +415,14 @@ function DataPanel(props: DataProps) {
           <h3 id={`node-files-${node.id}`} className="m-0 text-[13px] leading-[18px] font-semibold text-soft">
             Files, one per node
           </h3>
-          <NodeFiles node={node} workflow={workflow} />
+          <NodeFiles node={node} nodes={nodes} edges={edges} workflow={workflow} />
         </section>
       ) : (
         <Button onClick={choose}>{empty ? 'Choose a file' : 'Replace the file'}</Button>
       )}
       {!node.data.fileName && (text !== null || empty) && (text ?? '').length <= TYPING_LIMIT && (
-        <Field label={empty ? 'Or type it here' : 'Typed here'}>
-          <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined })} />
+        <Field label={empty ? 'Or type it here' : example ? 'What it holds' : 'Typed here'}>
+          <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { label: ownName(node.data.label), outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined })} />
         </Field>
       )}
     </div>

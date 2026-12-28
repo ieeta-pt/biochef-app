@@ -1,9 +1,7 @@
-import { Play } from 'lucide-react';
 import { useMemo } from 'react';
 import { columnsOf, COMBINE_KINDS, COMBINE_NAMES, type ColumnUse, type CombineKind } from '../../core/combine';
 import { fileNameOf } from '../../core/result';
 import { readTables } from '../../core/table';
-import { workflows } from '../../core/workflow/graph';
 import type { CombineNode } from '../../core/workflow/types';
 import { download } from '../../services/files';
 import { Button } from '../../ui/Button';
@@ -13,7 +11,7 @@ import { TextView } from '../../ui/ResultView';
 import { Tabs } from '../../ui/Tabs';
 import { joiningOf, type Joining } from './join';
 import type { PanelProps } from './Panel';
-import { Foot, Head, Row, Types } from './PanelParts';
+import { Foot, Head, Row, TestIt, Types } from './PanelParts';
 import { asCanvas } from './useWorkflow';
 
 type JoinProps = PanelProps & { node: CombineNode };
@@ -44,18 +42,7 @@ export function JoinPanel(props: JoinProps) {
       </Head>
       <Foot>
         <Button onClick={() => workflow.remove(node.id)}>Remove</Button>
-        {phone && (
-          <Button
-            variant="primary"
-            onClick={() => {
-              setTab('output');
-              phone.run(workflows(canvas).find((ids) => ids.includes(node.id)) ?? [node.id]);
-            }}
-          >
-            <Play aria-hidden="true" size={14} fill="currentColor" />
-            Test it
-          </Button>
-        )}
+        {phone && <TestIt id={node.id} canvas={canvas} phone={phone} before={() => setTab('output')} />}
       </Foot>
     </>
   );
@@ -76,7 +63,8 @@ function InputTab({ joining }: { joining: Joining }) {
 }
 
 function ParametersTab({ node, workflow, joining }: JoinProps & { joining: Joining }) {
-  const columns = joining.sent ? columnsOf(joining.sent, node.data.columns) : [];
+  const { kind, columns: uses } = node.data;
+  const columns = useMemo(() => (joining.sent ? columnsOf(kind, joining.sent, uses) : []), [joining.sent, kind, uses]);
   const setKind = (kind: CombineKind) => workflow.update(node.id, { kind, label: COMBINE_NAMES[kind] });
   const setUse = (key: string, use: ColumnUse) => workflow.update(node.id, { columns: { ...node.data.columns, [key]: use } });
   return (
@@ -106,19 +94,14 @@ function ParametersTab({ node, workflow, joining }: JoinProps & { joining: Joini
               <label htmlFor={`join-${node.id}-${column.key}`} className="break-words text-ink">
                 {column.key}
               </label>
-              {column.numeric ? (
-                <select id={`join-${node.id}-${column.key}`} value={column.use} onChange={(event) => setUse(column.key, event.target.value as ColumnUse)} className={`${controlStyle} cursor-pointer narrow:text-base`}>
-                  {(['add', 'name', 'out'] as ColumnUse[]).map((use) => (
-                    <option key={use} value={use}>
-                      {use === 'add' ? ADDS[node.data.kind] : USE_NAMES[use]}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span id={`join-${node.id}-${column.key}`} className="text-soft">
-                  Names the row
-                </span>
-              )}
+              <select id={`join-${node.id}-${column.key}`} value={column.use} onChange={(event) => setUse(column.key, event.target.value as ColumnUse)} className={`${controlStyle} cursor-pointer narrow:text-base`}>
+                {(column.numeric ? (['add', 'name', 'out'] as ColumnUse[]) : (['name', 'out'] as ColumnUse[])).map((use) => (
+                  <option key={use} value={use}>
+                    {use === 'add' ? ADDS[node.data.kind] : USE_NAMES[use]}
+                  </option>
+                ))}
+              </select>
+              {column.odd !== undefined && <p className="col-span-2 m-0 text-[13px] leading-[18px] text-muted">Not added up, because “{column.odd.slice(0, 40)}” is not a number.</p>}
             </div>
           ))
         )}

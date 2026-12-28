@@ -2,6 +2,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import type { ToolSummary } from '../../core/tools';
 import { focusRing } from '../../ui/focus';
+import { useNarrow } from '../../ui/screen';
 import { Steps } from './Steps';
 
 const SHOWN = 10;
@@ -20,11 +21,12 @@ interface StepListProps {
 
 export function StepList({ tools, context, add, loading, order, onClose }: StepListProps) {
   const [query, setQuery] = useState('');
+  const phone = useNarrow();
   return (
     <>
       {onClose && (
         <div className="flex items-center gap-1 px-2 pt-2">
-          <button type="button" aria-label="Back to the canvas" onClick={onClose} className={`m-0 inline-flex size-11 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-soft hover:bg-hover ${focusRing}`}>
+          <button type="button" autoFocus={phone} aria-label="Back to the canvas" onClick={onClose} className={`m-0 inline-flex size-11 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-soft hover:bg-hover ${focusRing}`}>
             <ArrowLeft aria-hidden="true" size={20} />
           </button>
           <h2 className="m-0 text-[15px] leading-[22px] font-semibold">Add a step</h2>
@@ -34,8 +36,9 @@ export function StepList({ tools, context, add, loading, order, onClose }: StepL
         <label htmlFor="find-a-step" className="sr-only">Find a step</label>
         <input
           id="find-a-step"
-          // Over the canvas the list opens on its search.
-          autoFocus={Boolean(onClose)}
+          // Over the canvas the list opens on its search. On a phone the keyboard would cover the
+          // steps, so there it opens on the way back.
+          autoFocus={Boolean(onClose) && !phone}
           type="search"
           autoComplete="off"
           value={query}
@@ -51,7 +54,11 @@ export function StepList({ tools, context, add, loading, order, onClose }: StepL
           tools={tools}
           query={query}
           shown={SHOWN}
-          add={add}
+          add={(tool) => {
+            // What comes after the new step is another list, and what was typed was for this one.
+            setQuery('');
+            add(tool);
+          }}
           loading={loading}
           draggable
           order={order}

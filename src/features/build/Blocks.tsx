@@ -5,6 +5,7 @@ import { useMemo, type ReactNode } from 'react';
 import { blockWidth } from '../../core/workflow/blockWidth';
 import { lacksOf, needsFile } from '../../core/workflow/parameters';
 import type { StepRun } from '../../core/workflow/run';
+import { isExample } from '../../core/workflow/tryTool';
 import type { CanvasNode, CombineNode, InputNode, ToolNode } from '../../core/workflow/types';
 import { workflowRules } from '../../services/workflowRules';
 import { WorkflowEdge } from './Edge';
@@ -36,12 +37,20 @@ const STATE_LOOK: Record<BlockState, { className: string; icon: ReactNode }> = {
   'Not joined': { className: 'bg-bad-bg text-bad', icon: <CircleAlert aria-hidden="true" size={11} /> },
 };
 
-function State({ state }: { state: BlockState }) {
+// While a test runs once for each node, `progress` says which node the block is on.
+function State({ state, progress }: { state: BlockState; progress?: string }) {
   const { className, icon } = STATE_LOOK[state];
   return (
-    <span className={`absolute -top-2.5 right-2 inline-flex h-[18px] items-center gap-1 rounded-[9px] px-1.5 text-[10px] leading-[18px] font-semibold whitespace-nowrap ${className}`}>
+    <span className={`mt-0.5 inline-flex h-[18px] items-center gap-1 rounded-[9px] px-1.5 text-[10px] leading-[18px] font-semibold whitespace-nowrap ${className}`}>
       {icon}
-      {state}
+      {progress ? (
+        <span>
+          <span className="sr-only">{state}, </span>
+          {progress}
+        </span>
+      ) : (
+        state
+      )}
     </span>
   );
 }
@@ -66,15 +75,15 @@ function Ports({ type, names }: { type: 'source' | 'target'; names: string[] }) 
   });
 }
 
-function Box({ width, selected, state, name, sub, double = false, children }: { width: number; selected: boolean; state: BlockState | null; name: string; sub: string; double?: boolean; children: ReactNode }) {
+function Box({ width, selected, state, progress, name, sub, double = false, children }: { width: number; selected: boolean; state: BlockState | null; progress?: string; name: string; sub: string; double?: boolean; children: ReactNode }) {
   return (
     <div
       className={`relative box-border rounded-[10px] bg-white px-3 py-3 text-center font-sans ${double ? 'border-[3px] border-double' : 'border border-solid'} ${selected ? 'border-action shadow-[0_0_0_3px_rgba(0,150,136,.18)]' : double ? 'border-faint' : 'border-line'}`}
       style={{ width }}
     >
-      {state && <State state={state} />}
       <div className="line-clamp-2 text-[13px] leading-[18px] font-semibold break-words text-ink">{name}</div>
-      {sub && <div className="truncate text-[11px] leading-4 text-muted">{sub}</div>}
+      {/* What it is doing or what it lacks takes the place of the version, where no port is. */}
+      {state ? <State state={state} progress={progress} /> : sub && <div className="truncate text-[11px] leading-4 text-muted">{sub}</div>}
       {children}
     </div>
   );
@@ -83,7 +92,8 @@ function Box({ width, selected, state, name, sub, double = false, children }: { 
 export function DataBlock({ data, selected }: NodeProps) {
   const node = { type: 'inputWorkflowNode', data } as unknown as InputNode;
   const more = node.data.moreFiles?.length ?? 0;
-  const sub = more > 0 ? `${more + 1} files, one per node` : node.data.fileName ?? (needsFile(node) ? '' : 'Typed here');
+  const own = needsFile(node) ? '' : isExample(node.data.label) ? 'From BioChef' : 'Typed here';
+  const sub = more > 0 ? `${more + 1} files, one per node` : node.data.fileName ?? own;
   return (
     <Box width={blockWidth([], [])} selected={selected} state={stateOf(node)} name={node.data.label} sub={sub}>
       <Ports type="source" names={['out']} />
@@ -96,11 +106,10 @@ export function StepBlock({ data, selected }: NodeProps) {
   const tool = workflowRules.toolOf(node.data.label);
   const inputs = tool?.io?.inputs ?? [];
   const outputs = tool?.io?.outputs ?? [];
-  // While a test runs once for each node, the block says which node it is on.
   const state = stateOf(node);
   const progress = state === 'Running' ? (node.data as Shown).progress : undefined;
   return (
-    <Box width={blockWidth(inputs, outputs)} selected={selected} state={state} name={node.data.label} sub={progress ?? node.data.version ?? ''}>
+    <Box width={blockWidth(inputs, outputs)} selected={selected} state={state} progress={progress} name={node.data.label} sub={node.data.version ?? ''}>
       <Ports type="target" names={inputs.map((port) => port.name)} />
       <Ports type="source" names={outputs.map((port) => port.name)} />
     </Box>

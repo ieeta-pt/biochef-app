@@ -103,14 +103,18 @@ function StepRow<T extends ToolSummary>({ tool, add, loading, draggable, order }
       }}
       // While it loads a second click does nothing, and the button keeps its focus.
       onClick={() => !loading && add(tool)}
-      className={`m-0 box-border flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 py-[7px] text-left font-sans text-[13px] leading-[18px] text-ink hover:bg-hover ${focusRing}`}
+      className={`m-0 box-border flex min-h-12 w-full cursor-pointer flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border-0 bg-transparent px-2 py-[7px] text-left font-sans text-[13px] leading-[18px] text-ink hover:bg-hover ${focusRing}`}
     >
-      <span aria-hidden="true" className="box-border size-2.5 shrink-0 rounded-[3px] border-[1.5px] border-solid border-faint" />
-      <span className="flex min-w-0 flex-auto flex-col">
-        <span className="truncate font-semibold">{tool.name}</span>
-        <span className="truncate text-xs leading-4 text-muted">{tool.description}</span>
+      {/* The types go to a line of their own when the name needs the room. The description takes the
+          width the name leaves, so a long one moves nothing. */}
+      <span className="flex max-w-full min-w-0 flex-auto items-center gap-2.5">
+        <span aria-hidden="true" className="box-border size-2.5 shrink-0 rounded-[3px] border-[1.5px] border-solid border-faint" />
+        <span className="flex min-w-0 flex-auto flex-col">
+          <span className="font-semibold">{tool.name}</span>
+          <span className="w-0 min-w-full truncate text-xs leading-4 text-muted">{tool.description}</span>
+        </span>
       </span>
-      {loading ? <Spinner size="small" label="Adding" /> : <ToolFlow tool={tool} order={order} />}
+      <span className="ml-auto">{loading ? <Spinner size="small" label="Adding" /> : <ToolFlow tool={tool} order={order} />}</span>
     </button>
   );
 }

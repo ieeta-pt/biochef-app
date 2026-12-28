@@ -3,7 +3,7 @@ import type { Edge, EdgeTypes, FinalConnectionState, IsValidConnection, Node, No
 import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
-import { toolsThatFit } from '../../core/tools';
+import type { ToolSummary } from '../../core/tools';
 import { connectionFits, connectionProblem, typeOnEdge, typesGiven } from '../../core/workflow/connections';
 import { boundsOf } from '../../core/workflow/graph';
 import type { Names } from '../../core/workflow/names';
@@ -39,7 +39,8 @@ interface CanvasProps {
   nodeTypes: NodeTypes;
   edgeTypes: EdgeTypes;
   startViewport?: Viewport;
-  tools: Tool[];
+  // The steps that can come after a block that gives these types.
+  stepsAfter: (id: string, types: string[]) => ToolSummary[];
   // The types of the catalogue, the most used first.
   order: string[];
   loading: string[];
@@ -55,7 +56,7 @@ interface CanvasProps {
     choose: (input: string | null) => void;
   };
   onSelectionChange: OnSelectionChangeFunc;
-  // A block tapped, clicked, or chosen with Enter, which on a phone opens its panel.
+  // A block tapped, clicked, or chosen with Enter, which opens its panel where it is not in view.
   onNodeOpen?: (id: string) => void;
   run: (members: string[]) => void;
   stop: () => void;
@@ -69,9 +70,11 @@ interface CanvasProps {
 
 const nodeOf = (node: Node | undefined) => node as unknown as CanvasNode | undefined;
 const REASON_WIDTH = 288;
+// Three or four templates side by side still fit.
+const LEAST_ZOOM = 0.2;
 
-export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, tools, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run, stop, running, onDropFiles, overlay }: CanvasProps) {
-  const { getNode, screenToFlowPosition, zoomIn, zoomOut, setCenter, getViewport, setViewport } = useReactFlow();
+export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, stepsAfter, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run, stop, running, onDropFiles, overlay }: CanvasProps) {
+  const { getNode, screenToFlowPosition, zoomIn, zoomOut, fitView, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
   const phone = useNarrow();
 
@@ -142,11 +145,8 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
     workflow.addTool(name, { position: screenToFlowPosition({ x: event.clientX, y: event.clientY }) });
   };
 
-  const centre = () => {
-    if (empty) return;
-    const { x, y, width, height } = boundsOf(canvas.nodes);
-    setCenter(x + width / 2, y + height / 2, { zoom: getViewport().zoom, duration: 300 });
-  };
+  // Every workflow in view, however many there are.
+  const centre = () => void fitView({ maxZoom: 1, padding: 0.1, duration: 300 });
 
   // Each type that the blocks give or the edges carry, in the colours of the edges.
   const types = [
@@ -233,9 +233,12 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         isValidConnection={isValidConnection}
+        // With the keyboard, what an input comes from changes in the panel of its step.
+        edgesFocusable={false}
         defaultViewport={startViewport}
         fitView={!startViewport && !phone}
         fitViewOptions={{ maxZoom: 1 }}
+        minZoom={LEAST_ZOOM}
       >
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
         <Frames canvas={canvas} names={names} setNames={setNames} run={run} stop={stop} running={running} />
@@ -274,7 +277,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
           canvasWidth={rect.width}
           canvasHeight={rect.height}
           types={picking.types}
-          tools={toolsThatFit(tools, picking.types, workflowRules.isBinaryType)}
+          tools={stepsAfter(picking.node, picking.types)}
           loading={loading}
           order={order}
           close={() => setPicking(null)}

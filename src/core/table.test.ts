@@ -47,14 +47,22 @@ describe('readTables', () => {
     const sn = read.tables[read.first];
     expect(sn.label).toBe('SN');
     expect(sn.title).toBe('Summary numbers (SN)');
-    expect(sn.columns).toEqual(['Id', 'Key', 'Value']);
-    expect(sn.rows[0]).toEqual(['0', 'number of samples:', '1']);
-    expect(sn.numeric).toEqual([true, false, true]);
+    expect(sn.columns).toEqual(['Key', 'Value']);
+    expect(sn.rows[0]).toEqual(['number of samples:', '1']);
+    expect(sn.numeric).toEqual([false, true]);
     expect(read.tables.map((table) => table.label)).toEqual(['ID', 'SN', 'TSTV', 'SiS', 'AF', 'QUAL', 'ST']);
     const tstv = read.tables.find((table) => table.label === 'TSTV')!;
     expect(tstv.title).toBe('Transitions/transversions (TSTV)');
-    expect(tstv.columns[3]).toBe('Ts/tv');
+    expect(tstv.columns[2]).toBe('Ts/tv');
     expect(read.tables.find((table) => table.label === 'ID')!.title).toBe('Definition of sets (ID)');
+  });
+
+  it('keeps the number of the file when bcftools stats compared two', () => {
+    const two = '# SN\t[2]id\t[3]key\t[4]value\nSN\t0\tnumber of SNPs:\t3\nSN\t1\tnumber of SNPs:\t5\n# AF\t[2]id\t[3]allele frequency\nAF\t0\t0.5\n';
+    const [sn, af] = readTables(two)!.tables;
+    expect(sn.columns).toEqual(['Id', 'Key', 'Value']);
+    expect(sn.rows.map((row) => row[0])).toEqual(['0', '1']);
+    expect(af.columns).toEqual(['Id', 'Allele frequency']);
   });
 
   it('keeps as text a label that comes back after another', () => {

@@ -12,6 +12,7 @@ interface StartProps {
   setView: (view: StartView) => void;
   phone: boolean;
   onFile: () => void;
+  onType: () => void;
   onExample: (type: string) => void;
   onTemplates: () => void;
   onImport: () => void;
@@ -27,7 +28,7 @@ const link = `m-0 min-h-11 cursor-pointer border-0 bg-transparent p-0 font-sans 
 const EXAMPLE_TYPES = Object.keys(getAllTypeExampleInputs() as Record<string, string>);
 
 // What a workflow starts from, over the empty canvas. On a phone it takes the whole screen.
-export function Start({ view, setView, phone, onFile, onExample, onTemplates, onImport, onClose, closeLabel }: StartProps) {
+export function Start({ view, setView, phone, onFile, onType, onExample, onTemplates, onImport, onClose, closeLabel }: StartProps) {
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), [view]);
   const place = phone
@@ -45,6 +46,10 @@ export function Start({ view, setView, phone, onFile, onExample, onTemplates, on
               <button ref={first} type="button" className={choice} onClick={onFile}>
                 <b className={choiceName}>A file of yours</b>
                 <span className="text-muted">From this device. It stays in this browser, and the editor reads its type.</span>
+              </button>
+              <button type="button" className={choice} onClick={onType}>
+                <b className={choiceName}>Text you type</b>
+                <span className="text-muted">Type it or paste it. It stays here too, and the editor reads its type.</span>
               </button>
               <button type="button" className={choice} onClick={() => setView('examples')}>
                 <b className={choiceName}>Example data</b>
