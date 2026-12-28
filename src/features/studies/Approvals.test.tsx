@@ -411,9 +411,10 @@ describe('the runs', () => {
     expect(box('node-b').querySelectorAll('span[aria-hidden="true"] > span')).toHaveLength(1);
     fireEvent.click(box('node-b'));
     const panel = screen.getByRole('region', { name: 'The run' });
-    expect(within(panel).getByText(/^Running for/).textContent).toMatch(/Running for \d+ min/);
-    // Without the canvas it was shared with, a step is named by its tool.
-    expect(within(panel).getByText(/^1\. /).textContent).toBe('1. gto.fastq.info');
+    // The run titles the panel, and each step says where it is; without the canvas it was shared with,
+    // a step is named by its tool.
+    expect(screen.getByRole('heading', { level: 2, name: /Running, step 1 of 1$/ })).toBeTruthy();
+    expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['gto.fastq.infoRunning for 10 min']);
     expect(within(panel).getByText('Its log stays in node-b, where its manager can read it.')).toBeTruthy();
     expect(within(panel).queryByRole('link', { name: /Run again/ })).toBeNull();
     expect(within(panel).getByRole('button', { name: 'Cancel this run' })).toBeTruthy();
@@ -429,6 +430,8 @@ describe('the runs', () => {
     fireEvent.click(box('node-a'));
     let panel = screen.getByRole('region', { name: 'The run' });
     expect(within(panel).getByText("A step stopped with an error. Its log stays in node-a, where the manager can read it. Write to the node's manager, or change the workflow.")).toBeTruthy();
+    expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['gto.fastq.infoStopped with an error']);
+    expect(screen.getByRole('heading', { level: 2, name: /Failed at step 1$/ })).toBeTruthy();
     // The reason says where the log is, so it is said once.
     expect(within(panel).queryByText('Its log stays in node-a, where its manager can read it.')).toBeNull();
     expect(within(panel).queryByRole('link', { name: /Run again/ })).toBeNull();
@@ -529,8 +532,19 @@ describe('the runs', () => {
     fireEvent.click(box('node-a'));
     // In the order they run: View, then Query.
     const panel = screen.getByRole('region', { name: 'The run' });
-    expect(within(panel).getByText(/^1\. /).textContent).toBe('1. View (BCFtools)');
-    expect(within(panel).getByText(/^2\. /).textContent).toBe('2. Query (BCFtools)');
+    expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['View (BCFtools)Running for 2 min', 'Query (BCFtools)Not started']);
+  });
+
+  it('ends the steps with the block that joins, in your editor, in the panel and in the bar', async () => {
+    const file = V.canvas_file as { nodes: unknown[] };
+    const canvas = { ...file, nodes: [...file.nodes, { id: 'join-1', type: 'combineNode', position: { x: 0, y: 0 }, data: { label: 'Sum across nodes', kind: 'sum' } }] };
+    const made = await make({ ...approving, change: () => ({ about: { name: 'Allele frequency', canvas }, workflow: V.canvas_workflow as never }) });
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'running', step: { number: 2, of: 2, since: '2027-01-10T11:58:00Z' } }])]);
+    show(made);
+    expect(box('node-a').querySelectorAll('span[aria-hidden="true"] > span')).toHaveLength(3);
+    fireEvent.click(box('node-a'));
+    const items = within(screen.getByRole('region', { name: 'The run' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(items).toEqual(['View (BCFtools)Done', 'Query (BCFtools)Running for 2 min', 'Sum across nodesin your editor']);
   });
 
   it('asks before cancelling, and says why when the run ended meanwhile', async () => {

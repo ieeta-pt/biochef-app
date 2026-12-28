@@ -84,12 +84,13 @@ function RunIt({ study, row }: { study: Study; row: Row }) {
 const runOf = (study: Study, digest: string, cell: Cell) =>
   cell.state === 'withdrawn' || cell.state === 'refused' ? undefined : study.runs?.latest.get(digest)?.get(cell.node);
 
-function BoxText({ study, row, cell, offline }: { study: Study; row: Row; cell: Cell; offline: Set<string> }) {
+// On a computer the bar is above the words, as in the grid of the mock; on a phone, under them.
+function BoxText({ study, row, cell, offline, narrow = false }: { study: Study; row: Row; cell: Cell; offline: Set<string>; narrow?: boolean }) {
   const run = runOf(study, row.a.stored.digest, cell);
   if (!run) return <span className="min-w-0 break-words">{cellText(cell)}</span>;
   const words = runWords(run, study.runs?.checks.get(checkKey(run.job.job_id, cell.node)), offline.has(cell.node));
   return (
-    <span className={`flex min-w-0 flex-1 flex-col ${RUN_TONES[runTone(run.task)]}`}>
+    <span className={`flex min-w-0 flex-1 gap-1 ${narrow ? 'flex-col' : 'flex-col-reverse'} ${RUN_TONES[runTone(run.task)]}`}>
       <span className="break-words">{words.text}</span>
       <Bar run={run} steps={stepsOf(row.a.stored.workflow).length} joins={joinsIn(row.a.stored.about?.canvas)} />
     </span>
@@ -168,7 +169,7 @@ export function StudyWorkflows({ study, version, list, picked, onPick, narrow, a
                           className={`m-0 box-border flex min-h-14 w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-4 py-2 text-left font-sans text-[15px] leading-[22px] ${focusRing}`}
                         >
                           <NodeMarks nodes={[cell.node]} list={list} />
-                          <span className={`flex min-w-0 flex-1 ${TONES[toneOf(cell.state)]}`}><BoxText study={study} row={row} cell={cell} offline={offline} /></span>
+                          <span className={`flex min-w-0 flex-1 ${TONES[toneOf(cell.state)]}`}><BoxText study={study} row={row} cell={cell} offline={offline} narrow /></span>
                           <ChevronRight aria-hidden="true" size={18} className="shrink-0 text-muted" />
                         </button>
                       </li>
@@ -278,6 +279,9 @@ export function CellPanel({ study, list, pick, onClose, phone, actions, offline 
   if (!found || !cell) return null;
   // The run stays here even when the node took its approval back after it.
   const run = study.runs?.latest.get(found.stored.digest)?.get(cell.node);
+  // The run titles the panel, unless the node has since refused it or taken its approval back.
+  const titledByRun = run && runOf(study, found.stored.digest, cell) ? run : undefined;
+  const runSaid = titledByRun && runWords(titledByRun, study.runs?.checks.get(checkKey(titledByRun.job.job_id, cell.node)), offline.has(cell.node));
   const name = found.stored.about?.name ?? UNNAMED;
   const version = all.find((group) => group.name === name)?.versionOf(found) ?? 1;
   const closeOnEscape = (event: KeyboardEvent) => {
@@ -294,9 +298,9 @@ export function CellPanel({ study, list, pick, onClose, phone, actions, offline 
           </button>
         )}
         <div className={`flex min-w-0 flex-1 flex-col gap-0.5 ${phone ? 'pt-2' : ''}`}>
-          <h2 id="cell-heading" className={`m-0 flex items-center gap-2 text-[17px] leading-6 font-semibold break-words ${TONES[toneOf(cell.state)]}`}>
+          <h2 id="cell-heading" className={`m-0 flex items-center gap-2 text-[17px] leading-6 font-semibold break-words ${titledByRun ? RUN_TONES[runTone(titledByRun.task)] : TONES[toneOf(cell.state)]}`}>
             <NodeMarks nodes={[cell.node]} list={list} />
-            <span className="min-w-0">{cellText(cell)}</span>
+            <span className="min-w-0">{runSaid ? runSaid.text : cellText(cell)}</span>
           </h2>
           <p className="m-0 text-[13px] leading-[18px] text-muted break-words">{name}, version {version}, in {cell.node}</p>
         </div>
@@ -306,10 +310,12 @@ export function CellPanel({ study, list, pick, onClose, phone, actions, offline 
           </button>
         )}
       </div>
-      <div className="mt-3 flex flex-col gap-2 text-[15px] leading-[22px] text-soft">
-        {details(cell).map((line) => <p key={line} className="m-0 break-words">{line}</p>)}
-        {cell.comment && <p className="m-0 break-words whitespace-pre-line">{cell.node}’s manager wrote “{cell.comment}”</p>}
-      </div>
+      {!titledByRun && (
+        <div className="mt-3 flex flex-col gap-2 text-[15px] leading-[22px] text-soft">
+          {details(cell).map((line) => <p key={line} className="m-0 break-words">{line}</p>)}
+          {cell.comment && <p className="m-0 break-words whitespace-pre-line">{cell.node}’s manager wrote “{cell.comment}”</p>}
+        </div>
+      )}
       {cell.state === 'refused' && <div className="mt-4 narrow:[&>button]:min-h-12 narrow:[&>button]:w-full"><Button variant="primary" onClick={() => actions.open(found.stored)}>Change the workflow</Button></div>}
       {run && (
         <RunDetail
@@ -321,6 +327,7 @@ export function CellPanel({ study, list, pick, onClose, phone, actions, offline 
           studyId={study.summary.study_id}
           digest={found.stored.digest}
           onChanged={onChanged}
+          titled={!titledByRun}
         />
       )}
     </>

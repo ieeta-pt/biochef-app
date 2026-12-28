@@ -33,13 +33,25 @@ export function runWords(run: Latest, check: RefusalCheck | undefined, offline: 
 // A piece for each step, and the block that joins in the editor. Without the step, it only says it runs.
 export function Bar({ run, steps, joins }: { run: Latest; steps: number; joins: boolean }) {
   const pieces = bar(run.task, steps, joins);
-  if (!pieces) return <span aria-hidden="true" className="mt-1 block h-1 w-full animate-pulse rounded-full bg-tint-strong" />;
+  if (!pieces) return <span aria-hidden="true" className="block h-1 w-full animate-pulse rounded-full bg-tint-strong" />;
   return (
-    <span aria-hidden="true" className="mt-1 flex w-full gap-0.5">
+    <span aria-hidden="true" className="flex w-full gap-0.5">
       {pieces.map((piece, i) => <span key={i} className={`h-1 min-w-2 flex-1 rounded-full ${PIECE[piece]}`} />)}
     </span>
   );
 }
+
+type Mark = 'done' | 'now' | 'failed' | 'todo';
+function StepMark({ mark }: { mark: Mark }) {
+  const look = { done: 'border-ok bg-ok', now: 'border-ok bg-white border-[3px]', failed: 'border-bad bg-bad', todo: 'border-line bg-white' }[mark];
+  return <span aria-hidden="true" className={`box-border size-4 shrink-0 rounded-full border-2 border-solid ${look}`} />;
+}
+
+// The name of the block that joins, when the canvas has one.
+const joinName = (canvas: unknown) => {
+  const node = ((canvas as { nodes?: { type?: string; data?: { label?: unknown } }[] } | null)?.nodes ?? []).find((n) => n.type === 'combineNode');
+  return node ? (typeof node.data?.label === 'string' ? node.data.label : 'The block that joins') : null;
+};
 
 const ago = (since: string, now: number) => {
   const minutes = Math.max(0, Math.round((now - Date.parse(since)) / 60_000));
@@ -48,8 +60,10 @@ const ago = (since: string, now: number) => {
 
 // The chosen run, beside the grid: its steps, how long it has been on the one it is on, why it stopped,
 // and what the person can do.
-export function RunDetail({ run, check, offline, workflow, canvas, studyId, digest, onChanged }: {
+export function RunDetail({ run, check, offline, workflow, canvas, studyId, digest, onChanged, titled = true }: {
   run: Latest;
+  // Without its own title when the panel is titled by the run.
+  titled?: boolean;
   check: RefusalCheck | undefined;
   offline: boolean;
   workflow: unknown;
@@ -64,6 +78,7 @@ export function RunDetail({ run, check, offline, workflow, canvas, studyId, dige
   const { job, task } = run;
   const words = runWords(run, check, offline);
   const steps = stepsOf(workflow);
+  const joins = joinName(canvas);
   // Each step by the name it has on the canvas it was shared with.
   const labels = new Map(((canvas as { nodes?: { id: string; data?: { label?: unknown } }[] } | null)?.nodes ?? []).flatMap((n) => (typeof n.data?.label === 'string' ? [[n.id, n.data.label] as const] : [])));
   const at = task.step?.number;
@@ -90,29 +105,39 @@ export function RunDetail({ run, check, offline, workflow, canvas, studyId, dige
     }
   };
   return (
-    <section aria-label="The run" className="mt-4 flex flex-col gap-3 border-0 border-t border-solid border-line-soft pt-3">
+    <section aria-label="The run" className={`flex flex-col gap-3 narrow:pb-20 ${titled ? 'mt-4 border-0 border-t border-solid border-line-soft pt-3' : 'mt-3'}`}>
       <div>
-        <p className={`m-0 font-semibold ${RUN_TONES[runTone(task)]}`}>{words.text}</p>
+        {titled && <p className={`m-0 font-semibold ${RUN_TONES[runTone(task)]}`}>{words.text}</p>}
         <p className="m-0 text-[13px] leading-[18px] text-muted">Sent on {new Date(job.submitted_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC</p>
       </div>
       {steps.length > 0 && (
-        <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm leading-5">
+        <ol className="m-0 flex list-none flex-col p-0 text-[15px] leading-[22px]">
           {steps.map((step, i) => {
             const n = i + 1;
-            const state = task.state === 'partial_delivered' || ['barrier_1', 'withheld'].includes(task.state) || (at !== undefined && n < at) ? 'Done' : at === n ? (task.state === 'failed' ? 'Failed here' : task.state === 'running' ? `Running for ${ago(task.step!.since, Date.now())}` : '') : '';
+            const past = ['partial_delivered', 'barrier_1', 'withheld'].includes(task.state) || (at !== undefined && n < at);
+            const mark: Mark = past ? 'done' : at === n && task.state === 'failed' ? 'failed' : at === n && task.state === 'running' ? 'now' : 'todo';
+            const said = { done: 'Done', failed: 'Stopped with an error', now: task.step ? `Running for ${ago(task.step.since, Date.now())}` : 'Running', todo: 'Not started' }[mark];
             return (
-              <li key={step.id} className="flex flex-wrap justify-between gap-x-3">
-                <span className="min-w-0 break-words">{n}. {labels.get(step.id) ?? String(step.data?.repo ?? step.id).replace(/^biochef-plugins-/, '').replace(/@.*$/, '')}</span>
-                <span className={state === 'Failed here' ? 'text-bad' : 'text-muted'}>{state}</span>
+              <li key={step.id} className="flex items-center gap-3 border-0 border-b border-solid border-line-soft py-2 last:border-b-0">
+                <StepMark mark={mark} />
+                <span className="min-w-0 flex-1 break-words">{labels.get(step.id) ?? String(step.data?.repo ?? step.id).replace(/^biochef-plugins-/, '').replace(/@.*$/, '')}</span>
+                <span className={`shrink-0 text-sm ${mark === 'failed' ? 'text-bad' : 'text-muted'}`}>{said}</span>
               </li>
             );
           })}
-          {joinsIn(canvas) && <li className="text-muted">Then the block that joins, in your editor</li>}
+          {joins && (
+            <li className="flex items-center gap-3 py-2">
+              <StepMark mark="todo" />
+              <span className="min-w-0 flex-1 break-words">{joins}</span>
+              <span className="shrink-0 text-sm text-muted">in your editor</span>
+            </li>
+          )}
         </ol>
       )}
       {words.reason && <p className="m-0 break-words text-[15px] leading-[22px] text-soft">{words.reason}{words.todo && ` ${words.todo}.`}</p>}
       {!words.reason?.includes('Its log stays') && <p className="m-0 text-sm leading-5 text-muted">Its log stays in {task.node}, where its manager can read it.</p>}
-      <div className="flex flex-wrap gap-2 narrow:[&>*]:min-h-12 narrow:[&>*]:w-full">
+      {/* On a phone the buttons stay at the bottom of the screen. */}
+      <div className="flex flex-wrap gap-2 empty:hidden narrow:fixed narrow:inset-x-0 narrow:bottom-0 narrow:z-50 narrow:flex-nowrap narrow:border-0 narrow:border-t narrow:border-solid narrow:border-line-soft narrow:bg-white narrow:px-3 narrow:py-3 narrow:[&>*]:min-h-12 narrow:[&>*]:flex-1">
         {finished && words.again && (
           <Link
             to={`/studies/${encodeURIComponent(studyId)}/run/${encodeURIComponent(digest)}`}
