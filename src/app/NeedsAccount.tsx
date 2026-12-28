@@ -10,10 +10,12 @@ interface NeedsAccountProps {
   title?: string;
   // Why to sign in, on a page that is not about studies.
   why?: string;
+  // What the button says, when signing in is for one thing.
+  action?: string;
 }
 
 // What a page of studies, or another that needs an account, shows to someone who has not signed in.
-export function NeedsAccount({ title = 'Studies', why }: NeedsAccountProps) {
+export function NeedsAccount({ title = 'Studies', why, action = 'Sign in with LS Login' }: NeedsAccountProps) {
   return (
     <Page title={title}>
       <div className="flex max-w-[560px] flex-col items-start gap-3">
@@ -22,7 +24,7 @@ export function NeedsAccount({ title = 'Studies', why }: NeedsAccountProps) {
             'Studies are where you run workflows in the nodes, with other researchers. Sign in to see the ones you made or joined, and what needs you in each.'}
         </p>
         <Button variant="primary" onClick={() => signIn()}>
-          Sign in with LS Login
+          {action}
         </Button>
         <p className="m-0 text-sm leading-5 text-muted">LS Login brings you back {why ? 'here' : 'to your studies'}.</p>
       </div>

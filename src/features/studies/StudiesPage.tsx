@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { shortDay } from '../../core/studyNews';
 import type { News } from '../../core/studyNews';
 import { SiteListExpired } from '../../services/siteList';
+import { openedInvitation } from '../../services/studies/opened';
 import type { ReadList } from '../../services/siteList';
 import { focusRing } from '../../ui/focus';
 import { Page } from '../../ui/Page';
 import { Problem } from '../../ui/Problem';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
+import { AcceptedCard, EmailedInvitations, InviteCard } from './Invitations';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
 import { isRead, loadStudies, news, studyName } from './study';
 import type { Study, Unread } from './study';
@@ -58,7 +60,7 @@ function Row({ study, nodes, narrow }: { study: Study | Unread; nodes: ReadList;
 }
 
 export default function StudiesPage() {
-  const { data, problem, updatedAt, again } = useLive(load);
+  const { data, problem, updatedAt, again, reload } = useLive(load);
   const narrow = useNarrow();
   const lead = 'The studies you take part in, and what is happening in each one now.';
   if (!data) {
@@ -69,10 +71,17 @@ export default function StudiesPage() {
     );
   }
   const count = data.studies.length;
+  const accepted = data.studies.filter(isRead).filter((s) => s.summary.role === 'pending');
   return (
     <Page title="Studies" lead={lead} actions={newStudy}>
       {problem && updatedAt && <div className="mb-4"><NotUpdated since={updatedAt} problem={problem} again={again} /></div>}
       <ExpiredList nodes={data.nodes} />
+      <div className="mb-6 flex flex-col gap-3 empty:hidden">
+        <InviteCard nodes={data.nodes} onAnswered={reload} />
+        {accepted.map((study) => <AcceptedCard key={study.summary.study_id} study={study} onWithdrawn={reload} />)}
+        {/* The invitation opened from its link is the card above, and an email says nothing more. */}
+        {!openedInvitation.read() && <EmailedInvitations invitations={data.invitations} />}
+      </div>
       {count === 0 ? (
         <div className="flex max-w-[62ch] flex-col gap-2">
           <h2 className="m-0 text-lg leading-[26px] font-semibold">You are not in a study yet</h2>

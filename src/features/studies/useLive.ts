@@ -12,13 +12,15 @@ export type Live<T> = {
   problem?: string;
   updatedAt?: Date;
   again: Again;
+  // Reads now, after something the person did.
+  reload: () => void;
 };
 
 // Reads when the page opens, when the person comes back to the tab, and every 30 seconds while
 // the tab is in view, but never while it is still reading: a slow registry would never catch up.
 // When a read fails, what was there stays. When the session ended it stops asking, until the person signs in.
 export function useLive<T>(load: () => Promise<T>): Live<T> {
-  const [state, setState] = useState<Omit<Live<T>, 'again'>>({});
+  const [state, setState] = useState<Omit<Live<T>, 'again' | 'reload'>>({});
   const [signedOut, setSignedOut] = useState(false);
   // Only the newest read is shown, so an old answer never covers a newer one.
   const asked = useRef(0);
@@ -56,7 +58,7 @@ export function useLive<T>(load: () => Promise<T>): Live<T> {
     };
   }, [read, load]);
 
-  return { ...state, again: signedOut ? SIGN_IN_AGAIN : { label: 'Try again', go: read } };
+  return { ...state, again: signedOut ? SIGN_IN_AGAIN : { label: 'Try again', go: read }, reload: read };
 }
 
 export const timeText = (at: Date) => at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

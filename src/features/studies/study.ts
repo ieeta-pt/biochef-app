@@ -1,17 +1,22 @@
 import { standing } from '../../core/decisions';
 import type { Decision } from '../../core/decisions';
-import { tokenClaims, versionDigest } from '../../core/signed';
+import { keysNonce, tokenClaims, versionDigest } from '../../core/signed';
 import { studyNews } from '../../core/studyNews';
 import type { News, NodeStanding, StudyFacts } from '../../core/studyNews';
 import { ApiError, NeedsLogin, NotFound } from '../../services/http';
+import { currentKeys } from '../../services/keys';
 import { PHRASES, session } from '../../services/login/login';
 import { readSiteList, SiteListError } from '../../services/siteList';
 import type { ReadList } from '../../services/siteList';
 import { studies } from '../../services/studies';
-import type { StoredVersion, StudyDraft, StudySummary, StudyView } from '../../services/studies';
+import type { MyInvitation, StoredVersion, StudyDraft, StudySummary, StudyView } from '../../services/studies';
 
 export type NodeRow = NodeStanding & { at: string | null; comment: string | null };
-export type Study = { summary: StudySummary; view: StudyView | null; draft: StudyDraft; nodes: NodeRow[]; facts: StudyFacts };
+// Whoever waits to be confirmed sees when they accepted, and the key code they read out. It is the code
+// of the keys in this browser: from the registry, one that swapped the keys would swap the code too.
+// Null when the request has other keys than these.
+export type Mine = { at: string; code: string | null };
+export type Study = { summary: StudySummary; view: StudyView | null; draft: StudyDraft; nodes: NodeRow[]; facts: StudyFacts; mine?: Mine };
 // One that could not be read. It has its row all the same, and the others are not lost with it.
 export type Unread = { summary: StudySummary; unread: true };
 
@@ -72,8 +77,11 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList): Promise
   const base = { role: summary.role, proposerName: summary.proposer_name, version: summary.latest_version };
   if (summary.role === 'pending') {
     const rows = summary.nodes.map((node): NodeRow => ({ node, state: 'pending', at: null, comment: null }));
-    const { draft } = await studies.draft(summary.study_id);
-    return { summary, view: null, draft, nodes: rows, facts: { ...base, endsAt: summary.ends_at, signedByMe: true, nodes: rows, workflows: 0 } };
+    const [{ draft }, requests, keys] = await Promise.all([studies.draft(summary.study_id), studies.joinRequests(summary.study_id), currentKeys().catch(() => null)]);
+    const request = requests.find((r) => r.left_at === null)?.join_request;
+    const same = request && keys?.nonce === (await keysNonce(request.signing_key, request.result_key));
+    const mine = request && { at: request.at, code: same ? keys!.code : null };
+    return { summary, view: null, draft, nodes: rows, facts: { ...base, endsAt: summary.ends_at, signedByMe: true, nodes: rows, workflows: 0 }, mine };
   }
   const view = await studies.view(summary.study_id);
   const version = latest(view);
@@ -104,12 +112,20 @@ async function inTurns<T, R>(items: T[], work: (item: T) => Promise<R>, at = 6):
   return out;
 }
 
-export type Loaded = { studies: (Study | Unread)[]; nodes: ReadList };
+export type Loaded = { studies: (Study | Unread)[]; nodes: ReadList; invitations: MyInvitation[] };
 export const isRead = (study: Study | Unread): study is Study => !('unread' in study);
 
+// Without them the studies still show.
+const myInvitations = () =>
+  studies.myInvitations().catch((error: unknown): MyInvitation[] => {
+    if (error instanceof NeedsLogin) throw error;
+    console.warn('The invitations were not shown', error);
+    return [];
+  });
+
 export async function loadStudies(only?: string): Promise<Loaded> {
-  const [summaries, nodes] = await Promise.all([studies.list(), readSiteList()]);
-  if (only !== undefined) return { studies: await Promise.all(summaries.filter((s) => s.study_id === only).map((s) => loadStudy(s, nodes))), nodes };
+  const [summaries, nodes, invitations] = await Promise.all([studies.list(), readSiteList(), only === undefined ? myInvitations() : []]);
+  if (only !== undefined) return { studies: await Promise.all(summaries.filter((s) => s.study_id === only).map((s) => loadStudy(s, nodes))), nodes, invitations };
   let problem: unknown;
   const read = await inTurns(summaries, async (summary): Promise<Study | Unread | null> => {
     try {
@@ -125,7 +141,7 @@ export async function loadStudies(only?: string): Promise<Loaded> {
   const found = read.filter((study) => study !== null);
   // When none could be read it is the registry, and not the studies.
   if (problem && !found.some(isRead)) throw problem;
-  return { studies: found, nodes };
+  return { studies: found, nodes, invitations };
 }
 
 export const news = (study: Study, now = new Date()): News => studyNews(study.facts, now);

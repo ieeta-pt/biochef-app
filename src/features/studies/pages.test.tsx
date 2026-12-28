@@ -41,6 +41,7 @@ vi.mock('../../services/studies', () => ({
     draft: async () => ({ study_id: V.study_id, draft: V.draft }),
     joinRequests: async () => [],
     invitations: async () => [],
+    myInvitations: async () => [],
   },
 }));
 
@@ -269,7 +270,10 @@ describe('a study without version 1, for whoever created it', () => {
     localStorage.setItem(`biochef.study-plan.https://login.test/#b@example.org.${V.study_id}`, JSON.stringify({ ends_at: '2027-06-30T23:59:59Z', output_rules: rules, emails: ['c@lab.example'] }));
     await open(`/studies/${encodeURIComponent(V.study_id)}`);
     const left = screen.getByRole('heading', { name: 'What is left' }).parentElement!;
-    expect(left.textContent).toContain('You invite c@lab.example.');
+    // The people not invited yet wait in People, with the button that sends them.
+    const people = screen.getByRole('heading', { name: 'People' }).parentElement!;
+    expect(people.textContent).toContain('c@lab.exampleNot invited yet');
+    expect(screen.getByRole('button', { name: 'Send the invitation' })).toBeTruthy();
     expect(left.textContent).toContain('It ends at the end of 30 June 2027, in UTC.');
     // Before version 1 there is no end yet, only the start the draft says.
     expect(screen.getByText('From 1 Dec 2026')).toBeTruthy();

@@ -16,6 +16,7 @@ import { Problem } from '../../ui/Problem';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
+import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
 import { ExpiredList, studyPath } from './StudiesPage';
 import { isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
@@ -112,7 +113,7 @@ function Left({ study }: { study: Study }) {
   return (
     <Section title="What is left">
       <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5 text-[15px] leading-[22px]">
-        <li>{plan?.emails.length ? planWords(plan)[2] : 'Invite the people who run workflows with you, and confirm each one who accepts.'}</li>
+        <li>Invite the people who run workflows with you, in People, and confirm each one who accepts.</li>
         <li>
           Sign version 1. {plan ? `${planWords(plan)[0]} ${leaveWords(plan.output_rules)}` : 'It says when the study ends and what may leave each node.'} Then each node decides.
         </li>
@@ -128,11 +129,12 @@ function Left({ study }: { study: Study }) {
   );
 }
 
-function Status({ study, nodes }: { study: Study; nodes: ReadList }) {
+function Status({ study, nodes, reload }: { study: Study; nodes: ReadList; reload: () => void }) {
   const version = latest(study.view);
   return (
     <div className="flex flex-col gap-4">
       <NewsLine news={news(study)} />
+      {!version && study.summary.role === 'proposer' && <StudyPeople id={study.summary.study_id} ownName={personName(study.draft.proposer)} onChanged={reload} />}
       {!version && study.summary.role === 'proposer' && <Left study={study} />}
       {version && (
         <Section title={`What each node decided about version ${version.version}`}>
@@ -240,7 +242,7 @@ export default function StudyPage() {
   const navigate = useNavigate();
   const narrow = useNarrow();
   const load = useCallback(() => loadStudies(id), [id]);
-  const { data, problem, updatedAt, again } = useLive(load);
+  const { data, problem, updatedAt, again, reload } = useLive(load);
   const tab = (rest || 'status') as Tab;
   if (!Object.hasOwn(TABS, tab) || rest === 'status') return <Navigate replace to={studyPath(id)} />;
 
@@ -261,7 +263,7 @@ export default function StudyPage() {
     );
   }
   const panels: Record<Tab, ReactNode> = {
-    status: <Status study={study} nodes={data.nodes} />,
+    status: <Status study={study} nodes={data.nodes} reload={reload} />,
     members: <Members study={study} nodes={data.nodes} />,
     results: <Results />,
   };
