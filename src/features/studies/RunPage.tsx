@@ -241,7 +241,7 @@ function FromBuilder() {
       <section aria-labelledby="before-heading" className={card}>
         <h2 id="before-heading" className={heading}>Before it runs</h2>
         <p className="m-0 mt-2 font-semibold">The nodes could not approve it as it is.</p>
-        <ul className="m-0 mt-1 pl-5">{form.problems.map((line) => <li key={line}>{line}</li>)}</ul>
+        <ul className="m-0 mt-1 list-disc pl-5">{form.problems.map((line) => <li key={line}>{line}</li>)}</ul>
       </section>
     ) : (
       <section aria-labelledby="here-heading" className={card}>

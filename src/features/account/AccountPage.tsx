@@ -239,7 +239,7 @@ function YourKeys() {
           <span id="new-heading">
             <b className="font-semibold">Make new keys?</b> New keys can’t open what was sent to the old ones.
           </span>
-          <ul className="m-0 flex flex-col gap-1.5 pl-[18px]">
+          <ul className="m-0 flex list-disc flex-col gap-1.5 pl-[18px]">
             <li>Each study you are in needs a new version with your new keys. Its members confirm it is you, every member signs it, and each node accepts it and approves the workflows again.</li>
             <li>A study you created can’t change to new keys. To go on with it you make a new study.</li>
           </ul>

@@ -1,17 +1,20 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "@fontsource/ibm-plex-sans/latin-400.css";
 @import "@fontsource/ibm-plex-sans/latin-500.css";
 @import "@fontsource/ibm-plex-sans/latin-600.css";
 @import "@fontsource/ibm-plex-mono/latin-400.css";
-/* Only the new folders. In the old code, words such as "hidden" or "container"
-   would make utilities that could change the pages in MUI. */
-@source "../app";
-@source "../core";
-@source "../features";
-@source "../services";
-@source "../ui";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@source "..";
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
 
 /* The width of a phone, the same as NARROW_WIDTH in screen.ts. */
 @custom-variant narrow (@media (max-width: 760px));

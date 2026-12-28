@@ -175,7 +175,7 @@ export function ShareDialog({ open, onClose, canvas, phone, onExport, onNamed }:
         {'problems' in form ? (
           <div role="alert" className="rounded-lg bg-warn-bg px-3 py-2.5 text-sm leading-5">
             <p className="m-0 font-semibold">The nodes could not approve it as it is.</p>
-            <ul className="m-0 mt-1 pl-5">
+            <ul className="m-0 mt-1 list-disc pl-5">
               {form.problems.map((line) => (
                 <li key={line}>{line}</li>
               ))}
