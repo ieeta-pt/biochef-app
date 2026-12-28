@@ -1,6 +1,6 @@
 import { standing } from '../../core/decisions';
 import type { Decision } from '../../core/decisions';
-import { tokenClaims } from '../../core/signed';
+import { keyCode, keysNonce, tokenClaims } from '../../core/signed';
 import { studyNews } from '../../core/studyNews';
 import type { News, NodeStanding, StudyFacts } from '../../core/studyNews';
 import { ApiError, NeedsLogin } from '../../services/http';
@@ -8,10 +8,12 @@ import { PHRASES, session } from '../../services/login/login';
 import { readSiteList, SiteListError } from '../../services/siteList';
 import type { ReadList } from '../../services/siteList';
 import { studies } from '../../services/studies';
-import type { StoredVersion, StudyDraft, StudySummary, StudyView } from '../../services/studies';
+import type { MyInvitation, StoredVersion, StudyDraft, StudySummary, StudyView } from '../../services/studies';
 
 export type NodeRow = NodeStanding & { at: string | null; comment: string | null };
-export type Study = { summary: StudySummary; view: StudyView | null; draft: StudyDraft; nodes: NodeRow[]; facts: StudyFacts };
+// Whoever waits to be confirmed sees when they accepted, and the key code they read out.
+export type Mine = { at: string; code: string };
+export type Study = { summary: StudySummary; view: StudyView | null; draft: StudyDraft; nodes: NodeRow[]; facts: StudyFacts; mine?: Mine };
 
 export const latest = (view: StudyView | null): StoredVersion | undefined =>
   view?.versions.reduce<StoredVersion | undefined>((last, v) => (!last || v.version > last.version ? v : last), undefined);
@@ -64,8 +66,10 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList): Promise
   const base = { role: summary.role, proposerName: summary.proposer_name, version: summary.latest_version };
   if (summary.role === 'pending') {
     const rows = summary.nodes.map((node): NodeRow => ({ node, state: 'pending', at: null, comment: null }));
-    const { draft } = await studies.draft(summary.study_id);
-    return { summary, view: null, draft, nodes: rows, facts: { ...base, endsAt: summary.ends_at, signedByMe: true, nodes: rows, workflows: 0 } };
+    const [{ draft }, requests] = await Promise.all([studies.draft(summary.study_id), studies.joinRequests(summary.study_id)]);
+    const request = requests.find((r) => r.left_at === null)?.join_request;
+    const mine = request ? { at: request.at, code: keyCode(await keysNonce(request.signing_key, request.result_key)) } : undefined;
+    return { summary, view: null, draft, nodes: rows, facts: { ...base, endsAt: summary.ends_at, signedByMe: true, nodes: rows, workflows: 0 }, mine };
   }
   const view = await studies.view(summary.study_id);
   const version = latest(view);
@@ -96,12 +100,12 @@ async function inTurns<T, R>(items: T[], work: (item: T) => Promise<R>, at = 6):
   return out;
 }
 
-export type Loaded = { studies: Study[]; nodes: ReadList };
+export type Loaded = { studies: Study[]; nodes: ReadList; invitations: MyInvitation[] };
 
 export async function loadStudies(only?: string): Promise<Loaded> {
-  const [summaries, nodes] = await Promise.all([studies.list(), readSiteList()]);
+  const [summaries, nodes, invitations] = await Promise.all([studies.list(), readSiteList(), only === undefined ? studies.myInvitations() : []]);
   const wanted = only === undefined ? summaries : summaries.filter((s) => s.study_id === only);
-  return { studies: await inTurns(wanted, (s) => loadStudy(s, nodes)), nodes };
+  return { studies: await inTurns(wanted, (s) => loadStudy(s, nodes)), nodes, invitations };
 }
 
 export const news = (study: Study, now = new Date()): News => studyNews(study.facts, now);

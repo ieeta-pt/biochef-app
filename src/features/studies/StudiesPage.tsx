@@ -8,6 +8,7 @@ import { Page } from '../../ui/Page';
 import { Problem } from '../../ui/Problem';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
+import { AcceptedCard, EmailedInvitations, InviteCard } from './Invitations';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
 import { loadStudies, news, studyName } from './study';
 import type { Study } from './study';
@@ -66,10 +67,16 @@ export default function StudiesPage() {
     );
   }
   const count = data.studies.length;
+  const accepted = data.studies.filter((s) => s.summary.role === 'pending');
   return (
     <Page title="Studies" lead={lead} actions={newStudy}>
       {problem && updatedAt && <div className="mb-4"><NotUpdated since={updatedAt} problem={problem} retry={retry} /></div>}
       <ExpiredList nodes={data.nodes} />
+      <div className="mb-6 flex flex-col gap-3 empty:hidden">
+        <InviteCard nodes={data.nodes} onAnswered={retry} />
+        {accepted.map((study) => <AcceptedCard key={study.summary.study_id} study={study} onWithdrawn={retry} />)}
+        <EmailedInvitations invitations={data.invitations} />
+      </div>
       {count === 0 ? (
         <div className="flex max-w-[62ch] flex-col gap-2">
           <h2 className="m-0 text-lg leading-[26px] font-semibold">You are not in a study yet</h2>

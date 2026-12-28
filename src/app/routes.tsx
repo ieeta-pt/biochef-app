@@ -5,6 +5,8 @@ import { focusRing } from '../ui/focus';
 import { Page } from '../ui/Page';
 import { Spinner } from '../ui/Spinner';
 import { settings } from '../services/settings';
+import InviteLink from '../features/studies/InviteLink';
+import { openedInvitation } from '../services/studies/opened';
 import { RequiresAccount } from './NeedsAccount';
 
 const ExplorePage = lazy(() => import('../features/explore/ExplorePage'));
@@ -14,6 +16,12 @@ const AccountPage = lazy(() => import('../features/account/AccountPage'));
 const StudiesPage = lazy(() => import('../features/studies/StudiesPage'));
 const StudyPage = lazy(() => import('../features/studies/StudyPage'));
 const NewStudyPage = lazy(() => import('../features/studies/NewStudyPage'));
+const INVITED = {
+  title: 'Someone invites you to a study on BioChef',
+  why: 'The invitation says what the study is for, who proposes it and which data it uses. Sign in with LS Login to read it, and then accept or decline.',
+  action: 'Sign in to read it',
+};
+
 const UiGallery = process.env.NODE_ENV === 'production' ? null : lazy(() => import('./UiGallery'));
 
 // Names the tab, and waits for the page to load.
@@ -65,7 +73,8 @@ export function AppRoutes() {
       />
       {settings().studies && (
         <>
-          <Route path="/studies" element={<Screen name="Studies"><RequiresAccount><StudiesPage /></RequiresAccount></Screen>} />
+          <Route path="/studies" element={<Screen name="Studies"><RequiresAccount {...(openedInvitation.read() ? INVITED : {})}><StudiesPage /></RequiresAccount></Screen>} />
+          <Route path="/invite/:id/:secret" element={<InviteLink />} />
           <Route path="/studies/new" element={<Screen name="New study"><RequiresAccount><NewStudyPage /></RequiresAccount></Screen>} />
           <Route path="/studies/:id/*" element={<Screen name="Study"><RequiresAccount><StudyPage /></RequiresAccount></Screen>} />
         </>

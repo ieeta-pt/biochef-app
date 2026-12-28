@@ -32,6 +32,7 @@ vi.mock('../../services/studies', () => ({
     draft: async () => ({ study_id: V.study_id, draft: V.draft }),
     joinRequests: async () => [],
     invitations: async () => [],
+    myInvitations: async () => [],
   },
 }));
 
