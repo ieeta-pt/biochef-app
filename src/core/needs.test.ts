@@ -177,4 +177,11 @@ describe('what is running', () => {
     expect(ringOf(runs)).toEqual({ done: 1, of: 3, label: 'Running, 1 of 3 finished' });
     expect(ringOf([])).toEqual({ done: 0, of: 0, label: 'Running, 0 of 0 finished' });
   });
+
+  it('has the newest run first, across studies', () => {
+    const old = job([{ node: 'Node A', state: 'barrier_1' }], '2027-01-02T10:00:00Z');
+    const fresh = job([{ node: 'Node A', state: 'queued' }], '2027-01-10T11:00:00Z');
+    const runs = runningOf([study({ jobs: [old] }), study({ id: 's2', jobs: [fresh] })]);
+    expect(runs.map((r) => r.jobId)).toEqual([fresh.job_id, old.job_id]);
+  });
 });

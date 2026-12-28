@@ -286,7 +286,9 @@ export function runningOf(studies: NeedsStudy[]): Going[] {
           nodes: job.tasks.map((t) => ({ node: t.node, state: t.state, step: t.step ?? null })),
         };
       }),
-  );
+  )
+    // The newest first, so that the run just sent is at the top.
+    .sort((a, b) => b.at.localeCompare(a.at));
 }
 
 // The ring of the bar: of all the nodes of the runs going, how many finished.
