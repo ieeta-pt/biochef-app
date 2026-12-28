@@ -25,7 +25,7 @@ import { ResultView } from '../../ui/ResultView';
 import { Tabs } from '../../ui/Tabs';
 import { TextArea } from '../../ui/TextArea';
 import { toast } from '../../ui/Toasts';
-import { getDefaultExtension } from '../../utils/typeDefinitions';
+import { getDefaultExtension } from '../../core/types/typeDefinitions';
 import { JoinPanel } from './JoinPanel';
 import { Back, Foot, Head, Row, TestIt, textOf, Types, type PhonePanel } from './PanelParts';
 import { NodeFiles, TestWith, type TestWithWorkflow } from './TestWith';

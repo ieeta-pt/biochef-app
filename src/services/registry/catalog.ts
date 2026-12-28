@@ -1,4 +1,4 @@
-import logger from "../../utils/logger";
+import logger from "../../core/logger";
 import { verifySha256Digest } from "./artifactIntegrity";
 import { settings } from "../settings";
 import {

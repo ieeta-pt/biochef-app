@@ -21,7 +21,7 @@ import { getTool, loadTool, toolReferenceOf } from '../../services/registry/cata
 import type { Tool } from '../../services/registry/types';
 import { workflowRules } from '../../services/workflowRules';
 import { toast } from '../../ui/Toasts';
-import { getTypeExampleInput } from '../../utils/typeDefinitions';
+import { getTypeExampleInput } from '../../core/types/typeDefinitions';
 
 const BLOCK_WIDTH = 150;
 // With a name of one line. A longer name takes two and makes it taller.

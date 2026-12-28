@@ -16,7 +16,7 @@ import { Input } from '../../ui/Input';
 import { NodeMark } from '../../ui/NodeMark';
 import { Spinner } from '../../ui/Spinner';
 import { TextArea } from '../../ui/TextArea';
-import { typeDefinitions } from '../../utils/typeDefinitions';
+import { typeDefinitions } from '../../core/types/typeDefinitions';
 
 export const TITLES = ['What it is for', 'Data', 'What may leave', 'People', 'Sign and send'];
 export const LEADS = [

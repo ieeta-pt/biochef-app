@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
-import { makeBinaryDataValue, makeTextDataValue, type DataValue } from '../utils/dataValue';
-import { detectIsBinaryFile } from '../utils/detectDataType';
+import { makeBinaryDataValue, makeTextDataValue, type DataValue } from '../core/types/dataValue';
+import { detectIsBinaryFile } from '../core/types/detectDataType';
 
 // The browser's own windows to choose a file and to save one.
 

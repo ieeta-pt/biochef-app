@@ -1,8 +1,8 @@
 import Aioli from '@biowasm/aioli';
 import type { ToolInvocation } from '../core/workflow/invocations';
-import { detectIsBinaryFile } from '../utils/detectDataType';
-import { makeBinaryDataValue, makeTextDataValue, type DataValue } from '../utils/dataValue';
-import logger from '../utils/logger';
+import { detectIsBinaryFile } from '../core/types/detectDataType';
+import { makeBinaryDataValue, makeTextDataValue, type DataValue } from '../core/types/dataValue';
+import logger from '../core/logger';
 import { verifySha256Digest } from './registry/artifactIntegrity';
 import { getTool, registry } from './registry/catalog';
 import { authorizationHeaders, getAuthorizationAndBaseUrl } from './registry/client';

@@ -1,6 +1,6 @@
 import { fromFile, written, type Read, type WorkflowFile } from '../core/workflow/file';
-import { makeBinaryDataValue, makeReferenceDataValue, makeTextDataValue, type DataValue } from '../utils/dataValue';
-import logger from '../utils/logger';
+import { makeBinaryDataValue, makeReferenceDataValue, makeTextDataValue, type DataValue } from '../core/types/dataValue';
+import logger from '../core/logger';
 import { getBlob, putBlob, removeUnreferencedBlobs } from './blobStore';
 import { workflowRules } from './workflowRules';
 

@@ -1,6 +1,6 @@
 import pako from 'pako';
 import { isDataValue } from './dataValue';
-import logger from './logger';
+import logger from '../logger';
 import { getTypeDefinitions, isTypeBinary } from './typeDefinitions';
 
 const BINARY_MAGIC = {
