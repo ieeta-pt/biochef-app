@@ -66,6 +66,9 @@ describe('the runs of a study', () => {
     expect(bar(task('n', 'partial_delivered'), 3, true)).toEqual(['done', 'done', 'done', 'todo']);
     expect(bar(task('n', 'partial_delivered'), 2, false)).toEqual(['done', 'done']);
     expect(bar(task('n', 'running'), 3, false)).toBeNull();
+    expect(bar(task('n', 'refused'), 3, false)).toEqual(['failed', 'todo', 'todo']);
+    expect(bar(task('n', 'queued'), 2, false)).toEqual(['todo', 'todo']);
+    expect(bar(task('n', 'canceled'), 2, true)).toEqual(['todo', 'todo', 'todo']);
     // Being checked, the steps are all done, though the node did not say the last one.
     expect(bar(task('n', 'barrier_1'), 3, true)).toEqual(['done', 'done', 'done', 'todo']);
   });

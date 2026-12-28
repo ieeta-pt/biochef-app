@@ -98,6 +98,9 @@ export function bar(task: Task, steps: number, joins: boolean): Piece[] | null {
   const fill = (n: number, at: Piece) => Array.from({ length: all }, (_, i): Piece => (i < n ? 'done' : i === n ? at : 'todo'));
   // Past the steps, whether the node says the last one or not.
   if (['partial_delivered', 'barrier_1', 'withheld'].includes(task.state)) return fill(steps, joins ? 'todo' : 'done');
+  // Refused before any step, or not started: no piece is done. Only a running one without its step pulses.
+  if (task.state === 'refused') return fill(0, 'failed');
+  if (!task.step && task.state !== 'running') return task.state === 'failed' ? fill(0, 'failed') : fill(0, 'todo');
   if (!task.step) return null;
   const at = Math.min(task.step.number, steps) - 1;
   if (task.state === 'failed') return fill(at, 'failed');
