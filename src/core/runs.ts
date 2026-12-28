@@ -96,12 +96,12 @@ export type Piece = 'done' | 'now' | 'failed' | 'todo';
 export function bar(task: Task, steps: number, joins: boolean): Piece[] | null {
   const all = steps + (joins ? 1 : 0);
   const fill = (n: number, at: Piece) => Array.from({ length: all }, (_, i): Piece => (i < n ? 'done' : i === n ? at : 'todo'));
-  if (task.state === 'partial_delivered') return fill(steps, joins ? 'todo' : 'done');
+  // Past the steps, whether the node says the last one or not.
+  if (['partial_delivered', 'barrier_1', 'withheld'].includes(task.state)) return fill(steps, joins ? 'todo' : 'done');
   if (!task.step) return null;
   const at = Math.min(task.step.number, steps) - 1;
   if (task.state === 'failed') return fill(at, 'failed');
   if (task.state === 'running') return fill(at, 'now');
-  if (task.state === 'barrier_1' || task.state === 'withheld') return fill(steps, joins ? 'todo' : 'done');
   return null;
 }
 

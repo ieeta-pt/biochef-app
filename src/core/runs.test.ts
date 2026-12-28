@@ -66,6 +66,8 @@ describe('the runs of a study', () => {
     expect(bar(task('n', 'partial_delivered'), 3, true)).toEqual(['done', 'done', 'done', 'todo']);
     expect(bar(task('n', 'partial_delivered'), 2, false)).toEqual(['done', 'done']);
     expect(bar(task('n', 'running'), 3, false)).toBeNull();
+    // Being checked, the steps are all done, though the node did not say the last one.
+    expect(bar(task('n', 'barrier_1'), 3, true)).toEqual(['done', 'done', 'done', 'todo']);
   });
 
   it('counts a refusal only when the node signed it, about this request, and checks nothing with a list past its date', async () => {

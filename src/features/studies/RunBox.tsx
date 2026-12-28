@@ -64,6 +64,8 @@ export function RunDetail({ run, check, offline, workflow, canvas, studyId, dige
   const { job, task } = run;
   const words = runWords(run, check, offline);
   const steps = stepsOf(workflow);
+  // Each step by the name it has on the canvas it was shared with.
+  const labels = new Map(((canvas as { nodes?: { id: string; data?: { label?: unknown } }[] } | null)?.nodes ?? []).flatMap((n) => (typeof n.data?.label === 'string' ? [[n.id, n.data.label] as const] : [])));
   const at = task.step?.number;
   const finished = !changing(job);
   const copy = async () => {
@@ -100,7 +102,7 @@ export function RunDetail({ run, check, offline, workflow, canvas, studyId, dige
             const state = task.state === 'partial_delivered' || ['barrier_1', 'withheld'].includes(task.state) || (at !== undefined && n < at) ? 'Done' : at === n ? (task.state === 'failed' ? 'Failed here' : task.state === 'running' ? `Running for ${ago(task.step!.since, Date.now())}` : '') : '';
             return (
               <li key={step.id} className="flex flex-wrap justify-between gap-x-3">
-                <span className="min-w-0 break-words">{n}. {String(step.data?.repo ?? step.id).replace(/^biochef-plugins-/, '').replace(/@.*$/, '')}</span>
+                <span className="min-w-0 break-words">{n}. {labels.get(step.id) ?? String(step.data?.repo ?? step.id).replace(/^biochef-plugins-/, '').replace(/@.*$/, '')}</span>
                 <span className={state === 'Failed here' ? 'text-bad' : 'text-muted'}>{state}</span>
               </li>
             );
@@ -109,7 +111,7 @@ export function RunDetail({ run, check, offline, workflow, canvas, studyId, dige
         </ol>
       )}
       {words.reason && <p className="m-0 break-words text-[15px] leading-[22px] text-soft">{words.reason}{words.todo && ` ${words.todo}.`}</p>}
-      <p className="m-0 text-sm leading-5 text-muted">Its log stays in {task.node}, where its manager can read it.</p>
+      {!words.reason?.includes('Its log stays') && <p className="m-0 text-sm leading-5 text-muted">Its log stays in {task.node}, where its manager can read it.</p>}
       <div className="flex flex-wrap gap-2 narrow:[&>*]:min-h-12 narrow:[&>*]:w-full">
         {finished && words.again && (
           <Link

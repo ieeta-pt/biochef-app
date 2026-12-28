@@ -412,6 +412,8 @@ describe('the runs', () => {
     fireEvent.click(box('node-b'));
     const panel = screen.getByRole('region', { name: 'The run' });
     expect(within(panel).getByText(/^Running for/).textContent).toMatch(/Running for \d+ min/);
+    // Without the canvas it was shared with, a step is named by its tool.
+    expect(within(panel).getByText(/^1\. /).textContent).toBe('1. gto.fastq.info');
     expect(within(panel).getByText('Its log stays in node-b, where its manager can read it.')).toBeTruthy();
     expect(within(panel).queryByRole('link', { name: /Run again/ })).toBeNull();
     expect(within(panel).getByRole('button', { name: 'Cancel this run' })).toBeTruthy();
@@ -427,6 +429,8 @@ describe('the runs', () => {
     fireEvent.click(box('node-a'));
     let panel = screen.getByRole('region', { name: 'The run' });
     expect(within(panel).getByText("A step stopped with an error. Its log stays in node-a, where the manager can read it. Write to the node's manager, or change the workflow.")).toBeTruthy();
+    // The reason says where the log is, so it is said once.
+    expect(within(panel).queryByText('Its log stays in node-a, where its manager can read it.')).toBeNull();
     expect(within(panel).queryByRole('link', { name: /Run again/ })).toBeNull();
     expect(within(panel).queryByRole('button', { name: 'Cancel this run' })).toBeNull();
     await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'Copy what happened' })));
@@ -516,6 +520,17 @@ describe('the runs', () => {
     expect(within(screen.getByRole('region', { name: 'The run' })).queryByRole('button', { name: 'Cancel this run' })).toBeNull();
     fireEvent.click(box('node-b'));
     expect(within(screen.getByRole('region', { name: 'The run' })).getByRole('button', { name: 'Cancel this run' })).toBeTruthy();
+  });
+
+  it('names each step as the canvas it was shared with does', async () => {
+    const made = await make({ ...approving, change: () => ({ about: { name: 'Allele frequency', canvas: V.canvas_file }, workflow: V.canvas_workflow as never }) });
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'running', step: { number: 1, of: 1, since: '2027-01-10T11:58:00Z' } }])]);
+    show(made);
+    fireEvent.click(box('node-a'));
+    // In the order they run: View, then Query.
+    const panel = screen.getByRole('region', { name: 'The run' });
+    expect(within(panel).getByText(/^1\. /).textContent).toBe('1. View (BCFtools)');
+    expect(within(panel).getByText(/^2\. /).textContent).toBe('2. Query (BCFtools)');
   });
 
   it('asks before cancelling, and says why when the run ended meanwhile', async () => {
