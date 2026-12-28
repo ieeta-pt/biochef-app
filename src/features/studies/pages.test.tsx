@@ -15,6 +15,7 @@ const svc = vi.hoisted(() => ({
   nodes: null as unknown,
   reads: 0,
   logins: 0,
+  runs: [] as unknown[] | Error,
 }));
 
 vi.mock('../../services/login/login', async (original) => ({
@@ -25,6 +26,14 @@ vi.mock('../../services/login/login', async (original) => ({
 vi.mock('../../services/siteList', async (original) => ({
   ...(await original<typeof import('../../services/siteList')>()),
   readSiteList: async () => svc.nodes,
+}));
+vi.mock('../../services/runs', () => ({
+  readRuns: async () => {
+    if (svc.runs instanceof Error) throw svc.runs;
+    return svc.runs;
+  },
+  followRun: () => new Promise(() => undefined),
+  cancelRun: async () => ({}),
 }));
 vi.mock('../../services/studies', () => ({
   studies: {
@@ -65,6 +74,7 @@ async function open(path: string) {
 const NOT_ANSWERING = new ApiError('The studies registry is not answering.');
 
 beforeEach(() => {
+  svc.runs = [];
   svc.nodes = realList();
   svc.views.clear();
   svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])])]));
@@ -100,6 +110,17 @@ describe('the list of studies', () => {
     const row = screen.getByRole('link', { name: /Rare variants/ });
     expect(row.textContent).toContain("Not verified. node-a's signature does not match the list of nodes.");
     expect(row.textContent).not.toMatch(/Accepted|Ready/);
+  });
+
+  it('shows what the registry says when the coordinator does not answer, with a line that the runs did not come', async () => {
+    svc.runs = new Error('The coordinator is not answering.');
+    await open('/studies');
+    expect(screen.getByRole('link', { name: /Rare variants/ }).textContent).toContain('Ready for a workflow');
+    expect(screen.getByText('The runs did not come, because the coordinator did not answer. What the studies registry says is here.')).toBeTruthy();
+    cleanup();
+    svc.runs = [];
+    await open('/studies');
+    expect(screen.queryByText(/The runs did not come/)).toBeNull();
   });
 
   it('explains what a study is when there are none', async () => {

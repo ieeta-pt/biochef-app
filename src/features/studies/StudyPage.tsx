@@ -23,7 +23,7 @@ import type { Chosen } from './Approvals';
 import { MemberSign, ProposerSign, WhoSigned } from './SignVersion';
 import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
-import { ExpiredList, studyPath } from './StudiesPage';
+import { ExpiredList, RunsMissing, studyPath } from './StudiesPage';
 import { useWorkflowActions } from './workflowActions';
 import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
 import type { Study } from './study';
@@ -211,7 +211,7 @@ function Signed({ study: read, version, nodes, reload, narrow }: { study: Study;
         <NewsLine news={news(study)} />
         {!study.facts.signedByMe && !over && <MemberSign study={study} version={version} onSigned={reload} />}
         {!approved && <NodeDecisions study={study} version={version} nodes={nodes} />}
-        {study.runs === null && <p role="status" className="m-0 rounded-lg bg-warn-bg px-3 py-2 text-sm leading-5 text-warn">The runs did not come, because the coordinator did not answer. What the studies registry says is here.</p>}
+        {study.runs === null && <RunsMissing />}
         {followed.signedOut && <NotUpdated since={new Date()} problem={PHRASES.keepUpToDate} again={SIGN_IN_AGAIN} />}
         {!followed.signedOut && followed.since && <NotUpdated since={followed.since} problem="A run stopped coming live. The page connects again by itself." again={{ label: 'Read it now', go: reload }} />}
         <StudyWorkflows study={study} version={version} list={nodes} picked={chosen} onPick={choose} narrow={narrow} actions={actions} offline={offline} />
