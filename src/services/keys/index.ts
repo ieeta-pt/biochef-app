@@ -1,5 +1,5 @@
 import { Decrypter, Encrypter, identityToRecipient } from 'age-encryption';
-import { base64url, canonical, fromBase64, keyCode, keysNonce, unsigned } from '../../core/signed';
+import { base64url, canonical, keyCode, keysNonce, tokenClaims, unsigned } from '../../core/signed';
 import type { MemberKey, MemberSignature } from '../../core/signed';
 import { PHRASES, session, startLogin, takeReturn } from '../login/login';
 import type { Person } from '../login/login';
@@ -220,14 +220,6 @@ export async function bindKeys(note = '', silent = true): Promise<void> {
   await startLogin({ silent, quiet: true, nonce: keys.nonce, scope: 'openid profile', then: { kind: BIND, silent, note } });
 }
 
-function claimsOf(token: string): Record<string, unknown> {
-  try {
-    return JSON.parse(new TextDecoder().decode(fromBase64(token.split('.')[1]))) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
 // After bindKeys: null when nothing was asked, or what went wrong and the note given to bindKeys.
 export async function finishBinding(): Promise<{ problem: string | null; note: string } | null> {
   const back = takeReturn(BIND);
@@ -243,7 +235,7 @@ export async function finishBinding(): Promise<{ problem: string | null; note: s
   }
   const keys = await mine();
   const person = me();
-  const claims = claimsOf(back.idToken ?? '');
+  const claims = tokenClaims(back.idToken ?? '');
   if (!back.idToken || claims.nonce !== keys.nonce || claims.sub !== person.sub || claims.iss !== person.issuer) return { problem: KEY_PHRASES.notBound, note };
   await keyStore.put({ ...keys, bindingToken: back.idToken });
   return { problem: null, note };

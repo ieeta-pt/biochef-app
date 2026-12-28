@@ -53,6 +53,16 @@ export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(plain + '='.repeat(-plain.length & 3)), (char) => char.charCodeAt(0));
 }
 
+// What a token says, without checking it. Only for showing, never for trusting.
+export function tokenClaims(token: string): Record<string, unknown> {
+  try {
+    const claims: unknown = JSON.parse(new TextDecoder().decode(fromBase64(token.split('.')[1])));
+    return claims && typeof claims === 'object' ? (claims as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 // A signature that is not well formed does not check, the same as a wrong one.
 async function checks(verify: () => Promise<boolean>): Promise<boolean> {
   try {
