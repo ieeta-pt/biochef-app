@@ -15,6 +15,7 @@ export const VERSION_CHECK = {
   draft: 'The draft the registry sent is not the one this study was made from.',
   signature: 'This version is not signed with the key of whoever created the study.',
   study: 'This version is for another study, or it is not the one the registry stores.',
+  author: 'It says that someone else created the study.',
   notIn: 'You are not in this version.',
   otherBrowser: 'Your keys for this study are in another browser. Bring them from your copy.',
   changed: 'It is not the draft you accepted.',
@@ -96,7 +97,7 @@ export function changes(draft: Pick<DraftBody, 'goal' | 'nodes'>, version: Pick<
 
 export type VersionCheck = { problem: string | null; changes: string[]; otherBrowser: boolean; member: string | null };
 
-// The four checks before a member is shown a version to sign. The first that fails is the answer.
+// The checks before a member is shown a version to sign. The first that fails is the answer.
 export async function checkVersion({
   id,
   stored,
@@ -115,6 +116,8 @@ export async function checkVersion({
   if ((await studyId(draft)) !== id) return fail(VERSION_CHECK.draft);
   if (!(await verifyMember(draft.proposer.signing_key, version))) return fail(VERSION_CHECK.signature);
   if (version.study_id !== id || (await versionDigest(version)) !== stored.digest) return fail(VERSION_CHECK.study);
+  const author = version.members.find((m) => m.member === version.proposer);
+  if (!author?.signing_key || !sameKeys(author as Keys, { signingKey: draft.proposer.signing_key, resultKey: draft.proposer.result_key })) return fail(VERSION_CHECK.author);
   const me = version.members.find((m) => m.ls_aai_id === sub);
   if (!me) return fail(VERSION_CHECK.notIn);
   if (!mine || !me.signing_key || !sameKeys(me as Keys, mine)) return fail(VERSION_CHECK.otherBrowser, { otherBrowser: true, member: me.member });

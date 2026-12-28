@@ -4,7 +4,7 @@ import { CHECK } from '../../core/joinCheck';
 import { digest, verifyMember } from '../../core/signed';
 import V from '../../core/signed/vectors.json';
 import type { StoredKeys } from '../../services/keys/store';
-import { NotFound } from '../../services/http';
+import { ApiError, NotFound } from '../../services/http';
 
 const state = vi.hoisted(() => ({
   db: new Map<string, unknown>(),
@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   requests: [] as unknown[],
   invitations: [] as unknown[],
   trust: null as unknown,
+  person: 'b@example.org',
+  session: 'usable' as 'usable' | 'renewable',
 }));
 
 vi.mock('../../services/keys/store', () => ({
@@ -27,7 +29,12 @@ vi.mock('../../services/keys/store', () => ({
 }));
 vi.mock('../../services/login/login', () => ({
   PHRASES: { ended: 'Your session ended. Sign in again to go on.' },
-  session: () => ({ person: { issuer: V.issuer, sub: 'b@example.org' }, idToken: 'x', expiresAt: Date.now() + 3600_000 }),
+  session: () => ({ person: { issuer: V.issuer, sub: state.person }, idToken: 'x', expiresAt: Date.now() + 3600_000 }),
+  tokenForAction: async (then: unknown) => {
+    if (state.session === 'usable') return 'x';
+    state.started.push({ then });
+    return null;
+  },
   startLogin: async (options: unknown) => void state.started.push(options),
   takeReturn: () => null,
   loginTrust: async () => {
@@ -74,6 +81,8 @@ beforeEach(() => {
   state.requests = [];
   state.invitations = [];
   state.trust = TRUST;
+  state.person = 'b@example.org';
+  state.session = 'usable';
   sessionStorage.clear();
   localStorage.clear();
   openedInvitation.write({ id: V.study_id, secret: SECRET, signed: null });
@@ -97,6 +106,12 @@ describe('opening an invitation', () => {
     expect(await inviting.openInvitation(stash())).toEqual({ kind: 'wrong', problem: inviting.INVITE_WORDS.notTheStudy });
   });
 
+  it('tells whoever created the study that the link is for the person they invited', async () => {
+    state.person = 'a@example.org';
+    expect(await inviting.openInvitation(stash())).toEqual({ kind: 'own' });
+    expect(openedInvitation.read()).not.toBeNull();
+  });
+
   it('says an invitation used, out of date or canceled is not valid', async () => {
     state.opened = new NotFound('The studies registry does not have it.', 404);
     expect(await inviting.openInvitation(stash())).toEqual({ kind: 'not-valid' });
@@ -107,7 +122,7 @@ describe('accepting', () => {
   it('asks for keys first, then ties them to the login, then signs and sends the request with the secret', async () => {
     expect(await inviting.acceptInvitation(stash(), 'runs_jobs')).toEqual({ kind: 'needs-keys' });
     await keys.createKeys();
-    expect(await inviting.acceptInvitation(stash(), 'runs_jobs')).toEqual({ kind: 'left-to-bind' });
+    expect(await inviting.acceptInvitation(stash(), 'runs_jobs')).toEqual({ kind: 'left' });
     expect(state.started).toMatchObject([{ then: { kind: 'bind-keys', note: inviting.ACCEPT_NOTE } }]);
     bind();
     expect(await inviting.acceptInvitation(stash(), 'runs_jobs', new Date('2026-12-28T10:43:00.123Z'))).toEqual({ kind: 'sent' });
@@ -116,6 +131,37 @@ describe('accepting', () => {
     expect(request).toMatchObject({ schema: 'biochef.join-request.v1', study_id: V.study_id, role: 'runs_jobs', ls_aai_id: 'b@example.org', binding_token: 'a.binding.token', at: '2026-12-28T10:43:00Z' });
     expect(await verifyMember(request.signing_key, request)).toBe(true);
     expect(openedInvitation.read()).toBeNull();
+  });
+
+  it('renews a session that ended before it signs anything', async () => {
+    await keys.createKeys();
+    bind();
+    state.session = 'renewable';
+    expect(await inviting.acceptInvitation(stash(), 'runs_jobs')).toEqual({ kind: 'left' });
+    expect(state.started).toEqual([{ then: { kind: inviting.RENEWED } }]);
+    expect(stash().signed).toBeNull();
+    expect(state.joined).toEqual([]);
+  });
+
+  it('after a refusal signs a new request, because the same one would be refused again', async () => {
+    await keys.createKeys();
+    bind();
+    state.join = async () => {
+      throw new ApiError('At: in the future.', 422, { detail: 'at: in the future' });
+    };
+    await expect(inviting.acceptInvitation(stash(), 'runs_jobs')).rejects.toThrow('The studies registry did not take what you signed. At: in the future.');
+    expect(stash()).toMatchObject({ secret: SECRET, signed: null });
+  });
+
+  it('ties the keys again when LS Login changed its own since', async () => {
+    await keys.createKeys();
+    const stored = state.db.get(B) as StoredKeys;
+    state.db.set(B, { ...stored, bindingToken: `e30.${btoa(JSON.stringify({ iat: Date.now() / 1000 - 3600 }))}.c2ln` });
+    state.join = async () => {
+      throw new ApiError('Binding_token: signed with no key the issuer publishes.', 422, { detail: 'binding_token: Signed with no key the issuer publishes.' });
+    };
+    expect(await inviting.acceptInvitation(stash(), 'runs_jobs')).toEqual({ kind: 'left' });
+    expect(state.started).toMatchObject([{ then: { kind: 'bind-keys', note: inviting.ACCEPT_NOTE } }]);
   });
 
   it('uses the keys made for another study', async () => {

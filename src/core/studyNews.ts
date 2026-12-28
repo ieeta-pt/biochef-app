@@ -1,10 +1,12 @@
 import type { NodeState } from './decisions';
+import { listed } from './workflow/notices';
 
 export type StudyRole = 'proposer' | 'member' | 'pending';
 
-// What the editor knows of a node in the newest version. "not verified" never counts as a decision,
-// and "gone" is a node that is no longer in the list of nodes, so nothing it signed can be checked.
-export type NodeStanding = { node: string; state: NodeState | 'not verified' | 'gone' };
+// What the editor knows of a node in the newest version. The last three never count as a decision:
+// "not verified" is one that does not check, "not checked" is when the list of nodes is past its
+// date, and "gone" is a node that is no longer in that list.
+export type NodeStanding = { node: string; state: NodeState | 'not verified' | 'not checked' | 'gone' };
 
 export type StudyFacts = {
   role: StudyRole;
@@ -12,6 +14,8 @@ export type StudyFacts = {
   endsAt: string | null;
   version: number | null;
   signedByMe: boolean;
+  // The others in the newest version who have not signed it, by name. No node accepts it before they do.
+  unsigned?: string[];
   nodes: NodeStanding[];
   workflows: number;
   // Only for whoever created a study with no version yet.
@@ -26,10 +30,8 @@ export const shortDay = (iso: string) =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 // "A", "A and B", "A, B and C".
-export function names(list: string[]): string {
-  return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
-}
-
+export const names = (list: string[]) => listed(list, Infinity);
+export const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const where = (nodes: NodeStanding[], ...states: NodeStanding['state'][]) => nodes.filter((n) => states.includes(n.state)).map((n) => n.node);
 
@@ -40,7 +42,9 @@ export function ended(facts: Pick<StudyFacts, 'endsAt'>, now: Date): boolean {
 // "accepted by all 3 nodes", "accepted by 2 of 3 nodes". Only a verified approval counts.
 export function acceptedText(nodes: NodeStanding[]): string {
   const yes = where(nodes, 'approved').length;
-  return yes === nodes.length ? `accepted by all ${count(nodes.length, 'node', 'nodes')}` : `accepted by ${yes} of ${count(nodes.length, 'node', 'nodes')}`;
+  if (nodes.length === 1) return yes ? 'accepted by its node' : 'not accepted yet';
+  if (yes < nodes.length) return `accepted by ${yes} of ${nodes.length} nodes`;
+  return nodes.length === 2 ? 'accepted by both nodes' : `accepted by all ${nodes.length} nodes`;
 }
 
 function notSigned(waiting: StudyFacts['waiting']): string {
@@ -56,6 +60,7 @@ function unchecked(nodes: NodeStanding[]): string | null {
   const bad = where(nodes, 'not verified');
   if (bad.length === 1) return `Not verified. ${bad[0]}'s signature does not match the list of nodes.`;
   if (bad.length) return `Not verified. The signatures of ${names(bad)} do not match the list of nodes.`;
+  if (where(nodes, 'not checked').length) return 'Not checked, because the list of nodes is past its date';
   return null;
 }
 
@@ -64,7 +69,7 @@ export function studyNews(facts: StudyFacts, now: Date): News {
   if (ended(facts, now)) return { text: `Ended on ${longDay(facts.endsAt!)}`, tone: 'ended' };
   if (facts.version === null && facts.role === 'proposer') return { text: notSigned(facts.waiting), tone: 'waiting' };
   if (facts.role === 'pending') return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to confirm you`, tone: 'waiting' };
-  if (facts.version === null) return { text: 'Not signed yet', tone: 'waiting' };
+  if (facts.version === null) return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to sign version 1`, tone: 'waiting' };
   if (!facts.signedByMe && facts.role === 'proposer') return { text: 'Your acceptance is missing', tone: 'problem' };
   if (!facts.signedByMe) return { text: `Waiting for you to sign version ${facts.version}`, tone: 'waiting' };
 
@@ -78,8 +83,9 @@ export function studyNews(facts: StudyFacts, now: Date): News {
   }
   const problem = unchecked(facts.nodes);
   if (problem) return { text: problem, tone: 'problem' };
+  if (facts.unsigned?.length) return { text: `Waiting for ${names(facts.unsigned)} to sign version ${facts.version}`, tone: 'waiting' };
   const waiting = where(facts.nodes, 'pending', 'superseded');
   if (waiting.length) return { text: `Waiting for ${names(waiting)}`, tone: 'waiting' };
   if (facts.workflows === 0) return { text: 'Ready for a workflow', tone: 'good' };
-  return { text: `Accepted by all ${count(facts.nodes.length, 'node', 'nodes')}`, tone: 'good' };
+  return { text: capital(acceptedText(facts.nodes)), tone: 'good' };
 }

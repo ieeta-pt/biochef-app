@@ -2,12 +2,12 @@ import { X } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { nodeLetter } from '../../core/siteData';
-import { cleanName, COUNT_TYPES, emailProblem, gone, MIN_COUNT, picked } from '../../core/studyDraft';
+import { cleanName, COUNT_TYPES, emailProblem, gone, goneText, MIN_COUNT, picked } from '../../core/studyDraft';
 import type { StudyForm } from '../../core/studyDraft';
 import { names } from '../../core/studyNews';
 import type { Words } from '../../core/studyWords';
-import type { ReadList } from '../../services/siteList';
 import { SiteListExpired } from '../../services/siteList';
+import type { ListState } from '../../services/useSiteList';
 import { Button } from '../../ui/Button';
 import { DatasetCard } from '../../ui/DatasetCard';
 import { Field } from '../../ui/Field';
@@ -27,7 +27,6 @@ export const LEADS = [
   'Read what you are signing. The people you invite read the same.',
 ];
 
-export type ListState = { state: 'loading' } | { state: 'ready'; read: ReadList } | { state: 'failed'; reason: string; retry: () => void };
 export type Change = (change: Partial<StudyForm>) => void;
 
 const tick = 'mt-0.5 size-[18px] shrink-0 accent-action';
@@ -70,18 +69,18 @@ export function Purpose({ form, change, problem }: { form: StudyForm; change: Ch
   );
 }
 
-export function Data({ form, change, list }: { form: StudyForm; change: Change; list: ListState }) {
+export function Data({ form, change, list, retry }: { form: StudyForm; change: Change; list: ListState; retry: () => void }) {
   if (list.state === 'loading') return <Spinner label="Loading the list of nodes" />;
   if (list.state === 'failed') {
     return (
       <div role="alert" className="flex flex-col items-start gap-3">
         <p className="m-0 font-semibold">The list of nodes did not load</p>
         <p className="m-0 text-sm text-soft">{list.reason}</p>
-        <Button onClick={list.retry}>Try again</Button>
+        <Button onClick={retry}>Try again</Button>
       </div>
     );
   }
-  const { list: siteList, expired } = list.read;
+  const { list: siteList, expired } = list;
   const lost = gone(form, siteList.nodes);
   const toggle = (node: string, id: string, on: boolean) => {
     const ids = form.data[node] ?? [];
@@ -112,9 +111,7 @@ export function Data({ form, change, list }: { form: StudyForm; change: Change; 
       ))}
       {lost.length > 0 && (
         <div role="alert" className="flex flex-col items-start gap-2 rounded-lg bg-bad-bg px-3 py-2.5 text-sm leading-5 text-bad">
-          <span>
-            {lost.map((l) => (siteList.nodes.some((n) => n.node === l.node) ? `${l.node} no longer publishes ${l.datasets.join(', ')}.` : `${l.node} is no longer in the list of nodes.`)).join(' ')}
-          </span>
+          <span>{goneText(lost, siteList.nodes)}</span>
           <Button
             onClick={() =>
               change({ data: Object.fromEntries(Object.entries(form.data).map(([node, ids]) => [node, ids.filter((id) => !lost.some((l) => l.node === node && l.datasets.includes(id)))])) })
@@ -143,17 +140,18 @@ function Choice({ checked, onPick, title, help, children }: { checked: boolean; 
 }
 
 export function Leaves({ form, change, problem }: { form: StudyForm; change: Change; problem: string | null }) {
-  const [shown, setShown] = useState(String(form.minCount));
+  // Kept as nothing when the field was left empty.
+  const [shown, setShown] = useState(Number.isFinite(form.minCount) ? String(form.minCount) : '');
   const toggle = (type: string, on: boolean) => change({ types: on ? [...form.types, type] : form.types.filter((t) => t !== type) });
   return (
     <div className="flex flex-col gap-4">
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-        <legend className="mb-2 p-0 text-[13px] font-semibold text-soft">What may leave each node</legend>
+        <legend className="sr-only">What may leave each node</legend>
         <Choice
           checked={form.leaves === 'counts'}
           onPick={() => change({ leaves: 'counts' })}
           title="Counts and summaries"
-          help={`Tables of numbers and short text, as ${names(COUNT_TYPES)}. Each count comes from at least ${MIN_COUNT} people. Single records never leave.`}
+          help={`Tables of numbers and short text, as ${names(COUNT_TYPES)}, each count from at least ${MIN_COUNT} people. Single records may not leave.`}
         />
         <Choice checked={form.leaves === 'files'} onPick={() => change({ leaves: 'files' })} title="Files of other types" help="For a study that needs them. You choose the types." />
       </fieldset>
@@ -174,9 +172,8 @@ export function Leaves({ form, change, problem }: { form: StudyForm; change: Cha
         </div>
       )}
       <div className="max-w-[260px]">
-        <Field label="Each count from at least, in people" help={`It can go up, never below ${MIN_COUNT}.`}>
+        <Field label="Fewest people behind each count" help={`It can go up, never below ${MIN_COUNT}.`}>
           <Input
-           
             type="number"
             inputMode="numeric"
             min={MIN_COUNT}
@@ -235,11 +232,10 @@ export function People({ form, change }: { form: StudyForm; change: Change }) {
           </li>
         ))}
       </ul>
-      <div className="flex items-end gap-2">
+      <div className="flex items-start gap-2">
         <div className="min-w-0 grow">
           <Field label="Add someone by email" error={problem || undefined}>
             <Input
-             
               type="email"
               autoComplete="off"
               placeholder="name@institution.org"
@@ -254,7 +250,8 @@ export function People({ form, change }: { form: StudyForm; change: Change }) {
             />
           </Field>
         </div>
-        <div className={problem ? 'mb-[26px]' : ''}>
+        {/* Beside the field, under the height of its label. */}
+        <div className="mt-6">
           <Button onClick={add}>Add</Button>
         </div>
       </div>

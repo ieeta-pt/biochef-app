@@ -3,10 +3,13 @@ import { act, cleanup, fireEvent, render, screen, within as inside } from '@test
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keysNonce } from '../../core/signed';
+import { ApiError, NeedsLogin } from '../../services/http';
 import type { StoredKeys } from '../../services/keys/store';
 import { at, realList, summary, V, version, view } from './fixtures';
+import { settle } from './settle';
 import StudiesPage from './StudiesPage';
 import StudyPage from './StudyPage';
+import { EVERY_MS } from './useLive';
 
 const svc = vi.hoisted(() => ({
   me: 'b@example.org',
@@ -15,6 +18,10 @@ const svc = vi.hoisted(() => ({
   views: new Map<string, unknown>(),
   requests: [] as unknown[],
   accepted: [] as unknown[],
+  down: null as null | Error,
+  sent: null as null | Error,
+  invitations: [] as unknown[],
+  site: (() => null) as () => unknown,
 }));
 
 vi.mock('../../services/keys/store', () => ({
@@ -32,18 +39,30 @@ vi.mock('../../services/login/login', async (original) => ({
 }));
 vi.mock('../../services/siteList', async (original) => ({
   ...(await original<typeof import('../../services/siteList')>()),
-  readSiteList: async () => realList(),
+  readSiteList: async () => svc.site(),
 }));
 vi.mock('../../services/studies', () => ({
   studies: {
-    list: async () => svc.list,
+    list: async () => {
+      if (svc.down) throw svc.down;
+      return svc.list;
+    },
     view: async (id: string) => svc.views.get(id),
     draft: async () => ({ study_id: V.study_id, draft: V.draft }),
-    joinRequests: async () => svc.requests,
-    invitations: async () => [],
+    joinRequests: async () => {
+      if (svc.down) throw svc.down;
+      return svc.requests;
+    },
+    invitations: async () => svc.invitations,
+    cancelInvitation: async () => {
+      throw new ApiError('The invitation was used already.', 409);
+    },
     myInvitations: async () => [],
     acceptJoinRequest: async () => undefined,
-    accept: async (_id: string, _v: number, acceptance: unknown) => void svc.accepted.push(acceptance),
+    accept: async (_id: string, _v: number, acceptance: unknown) => {
+      if (svc.sent) throw svc.sent;
+      svc.accepted.push(acceptance);
+    },
   },
 }));
 
@@ -59,13 +78,6 @@ async function keep(person: typeof V.people.a) {
   });
 }
 
-// Web Crypto answers outside React's act, so the waiting is done between short acts.
-async function settle() {
-  for (let i = 0; i < 15; i++) {
-    await act(async () => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 async function open(path: string) {
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -88,6 +100,10 @@ beforeEach(() => {
   svc.db = new Map();
   svc.requests = [];
   svc.accepted = [];
+  svc.down = null;
+  svc.sent = null;
+  svc.invitations = [];
+  svc.site = realList;
   svc.views.clear();
   svc.views.set(V.study_id, view([version([at('node-a', 'pending')], { acceptances: [{ ...V.acceptance, member: 'm-01' }] as never })]));
   svc.list = [summary()];
@@ -109,6 +125,17 @@ describe('a member signs version 1', () => {
     await settle();
     expect(svc.accepted).toHaveLength(1);
     expect(svc.accepted[0]).toMatchObject({ member: 'm-02', digest: V.version_digest });
+  });
+
+  it('has the button that signs in when the session ended before it was sent', async () => {
+    await keep(V.people.b);
+    svc.sent = new NeedsLogin();
+    await open(page);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole('button', { name: 'Sign version 1' }));
+    await settle();
+    expect(screen.getByText('Your session ended. Sign in again to go on.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign in again' })).toBeTruthy();
   });
 
   it('says the keys are in another browser, with the way to the account, and does not let them sign', async () => {
@@ -140,6 +167,68 @@ describe('whoever created the study', () => {
     expect(screen.getByRole('heading', { name: 'Your acceptance is missing' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign your acceptance' })).toBeTruthy();
     expect(screen.getByText('0 of 2 signed')).toBeTruthy();
+  });
+
+  it('keeps what is being read, and the box, when reading it again fails', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    svc.views.set(V.study_id, view([], { role: 'proposer' }));
+    svc.list = [summary({ role: 'proposer', latest_version: null })];
+    keptPlan.write(V.study_id, { ends_at: V.version.ends_at, output_rules: V.version.output_rules, emails: [] });
+    await open(page);
+    fireEvent.click(box());
+    svc.down = new ApiError('The studies registry is not answering.');
+    act(() => void vi.advanceTimersByTime(EVERY_MS));
+    await settle();
+    expect(screen.getByText(/The study asks node-a to take part/)).toBeTruthy();
+    expect(box().checked).toBe(true);
+    // The study is read again, and then what is needed to sign it is not.
+    svc.down = null;
+    let asked = 0;
+    svc.site = () => {
+      if (asked++) throw new ApiError('The list of nodes is not answering.');
+      return realList();
+    };
+    act(() => void vi.advanceTimersByTime(EVERY_MS));
+    await settle();
+    expect(asked).toBe(2);
+    expect(screen.getByText(/The study asks node-a to take part/)).toBeTruthy();
+    expect(box().checked).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it('chooses the end and what may leave here when this browser does not have them', async () => {
+    svc.views.set(V.study_id, view([], { role: 'proposer' }));
+    svc.list = [summary({ role: 'proposer', latest_version: null })];
+    await open(page);
+    expect(screen.queryByRole('checkbox', { name: /I read what I am signing/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign version 1 and send it' })).toBeNull();
+    const again = within('The end and what may leave');
+    fireEvent.click(again.getByRole('button', { name: 'Use these' }));
+    await settle();
+    expect(again.getByText('Choose the day the study ends.')).toBeTruthy();
+    fireEvent.change(again.getByLabelText('Ends'), { target: { value: '2099-06-30' } });
+    fireEvent.change(again.getByLabelText('Fewest people behind each count'), { target: { value: '25' } });
+    fireEvent.click(again.getByRole('button', { name: 'Use these' }));
+    await settle();
+    expect(screen.queryByRole('group', { name: 'The end and what may leave' })).toBeNull();
+    expect(screen.getByText(/each from at least 25 people/)).toBeTruthy();
+    expect(screen.getByText(/until the end of 30 June 2099/)).toBeTruthy();
+    fireEvent.click(box());
+    expect(screen.getByRole('button', { name: 'Sign version 1 and send it' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('says only what to do now when someone accepted while they were signing', async () => {
+    svc.views.set(V.study_id, view([], { role: 'proposer' }));
+    svc.list = [summary({ role: 'proposer', latest_version: null })];
+    svc.invitations = [{ invitation_id: 'inv-b', email: 'b@lab.example', role: 'runs_jobs', state: 'sent', sent_at: null, expires_at: '2099-01-04T10:00:00Z', used_at: null, join_request: null }];
+    keptPlan.write(V.study_id, { ends_at: V.version.ends_at, output_rules: V.version.output_rules, emails: [] });
+    await open(page);
+    fireEvent.click(box());
+    svc.requests = [{ ...request, accepted: false }];
+    fireEvent.click(screen.getByRole('button', { name: 'Sign version 1 and send it' }));
+    await settle();
+    expect(screen.getByText('Confirm or refuse Researcher B first.')).toBeTruthy();
+    expect(screen.queryByText(/accepted in the meantime/)).toBeNull();
   });
 
   it('signs version 1 with whoever they confirmed here, and the box unticks when that changes', async () => {
