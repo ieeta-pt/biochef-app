@@ -43,7 +43,7 @@ export function leaveWords(rules: OutputRules): string {
   if (rules.aggregates_only) {
     return `Only counts and summaries, each from at least ${rules.min_count} people, can leave a node, as ${names(rules.types)}, up to ${size}. Single records never leave.`;
   }
-  return `Files of these types can leave a node: ${names(rules.types)}, up to ${size}. Each count in them comes from at least ${rules.min_count} people.`;
+  return `Files of these types can leave a node: ${names(rules.types) || 'none chosen yet'}, up to ${size}. Each count in them comes from at least ${rules.min_count} people.`;
 }
 
 function dataWords(nodes: { node: string; datasets: string[] }[], titleOf: TitleOf): string {

@@ -83,6 +83,9 @@ describe('what version 1 adds', () => {
       'Only counts and summaries, each from at least 10 people, can leave a node, as TEXT, NUM, LIST and JSON, up to 10 MB. Single records never leave.',
       'Only you so far. The people you invite go in once you confirm them.',
     ]);
+    expect(planWords({ ends_at: '2027-06-30T23:59:59Z', output_rules: { ...rules, aggregates_only: false, types: [] }, emails: [] })[1]).toBe(
+      'Files of these types can leave a node: none chosen yet, up to 10 MB. Each count in them comes from at least 10 people.',
+    );
     expect(planWords({ ends_at: '2027-06-30T23:59:59Z', output_rules: rules, emails: ['b@lab.example', 'c@lab.example'] })[2]).toBe('You invite b@lab.example and c@lab.example. They go in once they accept and you confirm them.');
   });
 });
