@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { stepsInOrder } from '../../core/approvals';
 import type { ApprovedWorkflow } from '../../core/approvals';
 import { NOT_CHECKED } from '../../core/approvals';
-import { bar, changing, refusalReason, runText, runTone, why, whatHappened } from '../../core/runs';
+import { bar, changing, refusalReason, STILL, runText, runTone, why, whatHappened } from '../../core/runs';
 import type { Latest, Piece, RefusalCheck, RunTone } from '../../core/runs';
 import { cancelRun } from '../../services/runs';
 import { Button } from '../../ui/Button';
@@ -121,8 +121,9 @@ export function RunDetail({ run, check, offline, workflow, canvas, studyId, dige
           </Link>
         )}
         {(task.state === 'failed' || task.state === 'refused' || task.state === 'withheld') && <Button onClick={() => void copy()}>Copy what happened</Button>}
-        {/* The coordinator lists only the runs this person sent, and only they can cancel one. */}
-        {!finished && <Button onClick={() => setAsking(true)}>Cancel this run</Button>}
+        {/* The coordinator lists only the runs this person sent, and only they can cancel one. It is offered
+            in a node that still has something to do, though it stops the run in every node. */}
+        {!finished && STILL.has(task.state) && <Button onClick={() => setAsking(true)}>Cancel this run</Button>}
       </div>
       <WrongLine wrong={wrong} />
       <Dialog

@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { VersionCell } from '../../core/approvals';
@@ -183,7 +183,10 @@ function NodeDecisions({ study, version, nodes }: { study: Study; version: Store
 // The status of a study that has a version.
 function Signed({ study: read, version, nodes, reload, narrow }: { study: Study; version: StoredVersion; nodes: ReadList; reload: () => void; narrow: boolean }) {
   const { study, followed } = useLiveStudy(read, nodes);
-  const sites = useSites(undefined);
+  // Who is online is read again with the study, every 30 seconds.
+  const [readings, setReadings] = useState(0);
+  useEffect(() => setReadings((n) => n + 1), [read]);
+  const sites = useSites(readings);
   const offline = new Set(sites ? [...sites].filter(([, status]) => status === 'offline').map(([node]) => node) : []);
   const location = useLocation();
   const navigate = useNavigate();

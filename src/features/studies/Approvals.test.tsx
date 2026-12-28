@@ -508,6 +508,16 @@ describe('the runs', () => {
     expect(screen.getByText('Your access is not approved yet')).toBeTruthy();
   });
 
+  it('offers to cancel only in a node that still has something to do', async () => {
+    const made = await make(approving);
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'failed', reason: 'executor_error' }, { node: 'node-b', state: 'running' }])]);
+    show(made);
+    fireEvent.click(box('node-a'));
+    expect(within(screen.getByRole('region', { name: 'The run' })).queryByRole('button', { name: 'Cancel this run' })).toBeNull();
+    fireEvent.click(box('node-b'));
+    expect(within(screen.getByRole('region', { name: 'The run' })).getByRole('button', { name: 'Cancel this run' })).toBeTruthy();
+  });
+
   it('asks before cancelling, and says why when the run ended meanwhile', async () => {
     const made = await make(approving);
     await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'queued' }, { node: 'node-b', state: 'queued' }])]);

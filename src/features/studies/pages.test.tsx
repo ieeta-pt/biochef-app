@@ -16,6 +16,7 @@ const svc = vi.hoisted(() => ({
   reads: 0,
   logins: 0,
   runs: [] as unknown[] | Error,
+  sites: 0,
 }));
 
 vi.mock('../../services/login/login', async (original) => ({
@@ -26,6 +27,14 @@ vi.mock('../../services/login/login', async (original) => ({
 vi.mock('../../services/siteList', async (original) => ({
   ...(await original<typeof import('../../services/siteList')>()),
   readSiteList: async () => svc.nodes,
+}));
+vi.mock('../../services/coordinator', () => ({
+  coordinator: () => ({
+    GET: async (path: string) => {
+      if (path === '/api/v1/sites') svc.sites += 1;
+      return { data: [] };
+    },
+  }),
 }));
 vi.mock('../../services/runs', () => ({
   readRuns: async () => {
@@ -75,6 +84,7 @@ const NOT_ANSWERING = new ApiError('The studies registry is not answering.');
 
 beforeEach(() => {
   svc.runs = [];
+  svc.sites = 0;
   svc.nodes = realList();
   svc.views.clear();
   svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])])]));
@@ -223,6 +233,17 @@ describe('the page of a study', () => {
     expect(screen.getByText('1, accepted by its node')).toBeTruthy();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Status', 'Versions and members', 'Results']);
     expect(screen.queryByText('History')).toBeNull();
+  });
+
+  it('reads who is online again each time it reads the study, so a node that stops shows as offline', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(new Date('2027-01-10T10:42:00'));
+    await open(page);
+    const first = svc.sites;
+    expect(first).toBeGreaterThan(0);
+    act(() => void vi.advanceTimersByTime(EVERY_MS));
+    await settle();
+    expect(svc.sites).toBeGreaterThan(first);
   });
 
   it('shows what each node decided, and a decision that does not check in red', async () => {
