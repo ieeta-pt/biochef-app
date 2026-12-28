@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from '../core/runs';
 import { NeedsLogin } from '../services/http';
@@ -91,6 +91,11 @@ const job = (id: string, states: string[], at = '2027-01-10T09:00:00Z'): Job => 
   job_id: id, request_id: `r-${id}`, state: 'running', study_id: V.study_id, study_version: 1, submitted_at: at, submitted_by: 'a', workflow_digest: 'sha256:w', tasks: states.map((state, i) => ({ node: `node-${'abc'[i]}`, state })),
 });
 
+function RunState() {
+  const { state } = useLocation();
+  return <p>Run page, only {JSON.stringify((state as { only?: string } | null)?.only ?? null)}</p>;
+}
+
 async function open(path = '/build') {
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -98,6 +103,7 @@ async function open(path = '/build') {
       <Routes>
         <Route path="/build" element={<p>The builder</p>} />
         <Route path="/studies" element={<p>Your studies</p>} />
+        <Route path="/studies/:id/run/:digest" element={<RunState />} />
         <Route path="/studies/:id/*" element={<StudyPage />} />
       </Routes>
     </MemoryRouter>,
@@ -151,6 +157,10 @@ describe('Needs you, in the bar', () => {
     fireEvent.click(needsButton());
     const link = screen.getByRole('link', { name: 'Run again in node-a' });
     expect(link.getAttribute('href')).toBe(`/studies/${encodeURIComponent(V.study_id)}/run/sha256%3Aw`);
+    fireEvent.click(link);
+    await settle();
+    // The run page takes only that node.
+    expect(screen.getByText('Run page, only "node-a"')).toBeTruthy();
   });
 
   it('asks once a minute through one place: ten studies, one ended and one without a version, with the page of one open', async () => {
@@ -169,7 +179,9 @@ describe('Needs you, in the bar', () => {
     svc.jobs.set(V.study_id, [job('j1', ['partial_delivered'])]);
     await open();
     svc.fail = new Error('The studies registry answered 500.');
-    for (let i = 0; i < FAILS_TO_SAY - 1; i++) await again();
+    expect(FAILS_TO_SAY).toBe(3);
+    await again();
+    await again();
     fireEvent.click(needsButton());
     expect(screen.queryByText(NOT_UPDATING)).toBeNull();
     await again();
@@ -215,6 +227,35 @@ describe('Needs you, in the bar', () => {
     fireEvent.click(needsButton());
     await settle();
     expect(screen.getByRole('dialog', { name: 'Needs you' }).className).toContain('inset-0');
+  });
+});
+
+describe('when the bar asks', () => {
+  it('asks again every minute while the tab is in view, and not while it is hidden', async () => {
+    const every = vi.spyOn(window, 'setInterval');
+    await open();
+    const minute = every.mock.calls.find(([, ms]) => ms === 60_000);
+    expect(minute).toBeTruthy();
+    const tick = minute![0] as () => void;
+    const before = svc.calls.list;
+    const shown = vi.spyOn(document, 'visibilityState', 'get');
+    shown.mockReturnValue('hidden');
+    act(() => tick());
+    await settle();
+    expect(svc.calls.list).toBe(before);
+    shown.mockReturnValue('visible');
+    act(() => tick());
+    await settle();
+    expect(svc.calls.list).toBe(before + 1);
+  });
+
+  it('asks nothing in a BioChef without studies', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ registryUrl: 'https://registry.test' })));
+    await loadSettings();
+    vi.unstubAllGlobals();
+    await open();
+    expect(svc.calls.list).toBe(0);
+    expect(screen.queryByRole('button', { name: /^Needs you/, hidden: true })).toBeNull();
   });
 });
 

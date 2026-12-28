@@ -75,6 +75,9 @@ describe('what needs the person', () => {
     expect(need).toMatchObject({ kind: 'approved', title: 'Node C approved Counts, version 1', text: 'Node A, Node B and Node C approved it, so it can run now.', to: '/studies/s1/run/w', acts: false });
     // The same notice at each read, so that once it is seen it stays seen.
     expect(round(3)[0].id).toBe(need.id);
+    // Once the study ended it does not run, so it is not said.
+    const all = cells.map((c, i) => ({ ...c, state: 'approved', at: `2027-01-0${i + 4}T10:00:00Z` }));
+    expect(kinds(study({ ended: true, workflows: [{ digest: 'w', name: 'Counts', version: 1, withdrawn: false, cells: all }] }))).toEqual([]);
   });
 
   it('does not say an approval of a workflow taken back, or one not sent to a node', () => {
@@ -94,6 +97,9 @@ describe('what needs the person', () => {
     const first = job([{ node: 'Node C', state: 'failed' }], '2027-01-08T10:00:00Z');
     const again = job([{ node: 'Node C', state: 'running' }], '2027-01-09T10:00:00Z');
     expect(kinds(study({ jobs: [first, again] }))).toEqual([]);
+    // A later run in another node does not hide it.
+    const elsewhere = job([{ node: 'Node D', state: 'running' }], '2027-01-09T11:00:00Z');
+    expect(kinds(study({ jobs: [first, elsewhere] }))).toEqual(['failed']);
   });
 
   it('says results are ready when every node chosen answered, until they are opened', () => {
@@ -118,6 +124,9 @@ describe('what needs the person', () => {
     expect(one(study({ jobs: [revoked], signedRefusals: new Set([`${revoked.job_id}/Node B`]) })).title).toBe('Your access was taken back in Node B');
     // Not signed: it is a refusal like any other.
     expect(kinds(study({ jobs: [visa] }))).toEqual(['failed']);
+    // Signed, for another reason: also a refusal like any other.
+    const other = job([{ node: 'Node B', state: 'refused', refusal: refusal('outputs_not_allowed') }]);
+    expect(kinds(study({ jobs: [other], signedRefusals: new Set([`${other.job_id}/Node B`]) }))).toEqual(['failed']);
   });
 
   it('says three weeks before that the study ends, only to whoever created it', () => {
@@ -125,6 +134,13 @@ describe('what needs the person', () => {
     expect(one(study({ ...soon, role: 'proposer' }))).toMatchObject({ kind: 'ends', title: 'Rare variants ends on 25 January', to: '/studies/s1/members' });
     expect(kinds(study(soon))).toEqual([]);
     expect(kinds(study({ role: 'proposer', endsAt: '2027-02-25T23:59:59Z' }))).toEqual([]);
+  });
+
+  it('has the newest first, and what has no time at the top', () => {
+    const older = job([{ node: 'Node A', state: 'failed' }], '2027-01-05T10:00:00Z', 'w');
+    const newer = job([{ node: 'Node B', state: 'failed' }], '2027-01-08T10:00:00Z', 'v');
+    const all = needsOf([study({ jobs: [older, newer] })], [{ name: 'Allele study', invited_by: null, expires_at: '2027-01-17T10:00:00Z' }], new Set(), NOW);
+    expect(all.map((x) => x.at)).toEqual([null, '2027-01-08T10:00:00Z', '2027-01-05T10:00:00Z']);
   });
 
   it('counts what waits for an action, and what only tells until it is seen', () => {
