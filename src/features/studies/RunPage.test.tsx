@@ -177,15 +177,24 @@ describe('choosing where it runs', () => {
     expect(screen.getByRole('button', { name: 'Send to node-a' })).toBeTruthy();
   });
 
-  it('says Refused, Needs approval for one taken back, and Not verified for a signature that does not check', async () => {
+  it('says Refused, Approval taken back, and Not verified for a signature that does not check', async () => {
     const { own } = await make({
       decide: (node) => ({ 'node-a': { version: 'approved' as const, workflow: 'refused' as const }, 'node-b': { version: 'approved' as const, workflow: 'withdrawn' as const }, 'node-c': { version: 'approved' as const, workflow: 'swapped' as const } })[node]!,
     });
     await open(own);
     expect(within(row('node-a')).getByText('Refused')).toBeTruthy();
-    expect(within(row('node-b')).getByText('Needs approval')).toBeTruthy();
+    expect(within(row('node-b')).getByText('Approval taken back')).toBeTruthy();
     expect(within(row('node-c')).getByText('Not verified')).toBeTruthy();
-    // No node can run it, so there is no button that does nothing, and the page says why.
+    // Nobody is said to be still deciding, and there is no button that does nothing.
+    expect(screen.getByText('Version 1, in Rare variants.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull();
+    expect(screen.getByText('No node of the study runs it now. The page of the study says what each one decided.')).toBeTruthy();
+    expect(screen.queryByText(/Each node decides first/)).toBeNull();
+  });
+
+  it('says that each node decides first while one has not', async () => {
+    const { own } = await make({ decide: (node) => ({ version: 'approved', workflow: node === 'node-a' ? 'refused' : undefined }) });
+    await open(own);
     expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull();
     expect(screen.getByText('Each node decides first. You can leave this page, and run it from the study once they approve it.')).toBeTruthy();
   });
@@ -329,20 +338,80 @@ describe('the two addresses', () => {
     expect(fromBuilder.button).toBe('Send to 2 nodes');
   });
 
-  it('asks which workflow when the canvas has two, and leaves out one with only data', async () => {
-    await make({ inStudy: false });
+  const VIEW_STEP = 'bcftools.view-1766432100000';
+  const copy = (id: string) => `${id}-2`;
+  // Two workflows, one a copy of the other, and a block of data on its own.
+  const twoWorkflows = (): WorkflowFile => {
     const canvas = canvasOf()!;
-    const copy = (id: string) => `${id}-2`;
     const second = canvas.nodes.filter((n) => n.type !== 'outputWorkflowNode').map((n) => ({ ...n, id: copy(n.id) }));
     const edges = canvas.edges.filter((e) => second.some((n) => n.id === copy(e.source)) && second.some((n) => n.id === copy(e.target))).map((e) => ({ ...e, id: undefined, source: copy(e.source), target: copy(e.target) }));
     const onlyData = { ...canvas.nodes.find((n) => n.type === 'inputWorkflowNode')!, id: 'input-alone' };
-    svc.draft = { ...canvas, nodes: [...canvas.nodes, ...second, onlyData], edges: [...canvas.edges, ...edges] };
-    show('/build/run', { block: copy('bcftools.view-1766432100000') });
+    return { ...canvas, nodes: [...canvas.nodes, ...second, onlyData], edges: [...canvas.edges, ...edges] };
+  };
+  const which = () => screen.getByRole('combobox', { name: 'Which workflow' }) as HTMLSelectElement;
+
+  it('asks which workflow when the canvas has two, and leaves out one with only data', async () => {
+    await make({ inStudy: false });
+    svc.draft = twoWorkflows();
+    show('/build/run', { block: copy(VIEW_STEP) });
     await settle();
-    const which = screen.getByRole('combobox', { name: 'Which workflow' }) as HTMLSelectElement;
-    expect(which.options).toHaveLength(2);
+    expect(which().options).toHaveLength(2);
     // The one of the block chosen in the builder comes chosen.
-    expect(which.value).toBe('1');
+    expect(which().value).toBe('1');
+  });
+
+  it('takes the workflow of the block chosen in the builder over one chosen here before, and keeps what is changed after', async () => {
+    await make({ inStudy: false });
+    svc.draft = twoWorkflows();
+    show('/build/run', { block: VIEW_STEP });
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: /This browser/ }));
+    cleanup();
+    show('/build/run', { block: copy(VIEW_STEP) });
+    await settle();
+    expect(which().value).toBe('1');
+    // The button in the builder said to run it in a study.
+    expect((screen.getByRole('radio', { name: /The study Rare variants/ }) as HTMLInputElement).checked).toBe(true);
+    // Changed here, and there again after signing in, which opens the page with nothing from the builder.
+    fireEvent.change(which(), { target: { value: '0' } });
+    cleanup();
+    show('/build/run');
+    await settle();
+    expect(which().value).toBe('0');
+    cleanup();
+    // With no block chosen on the canvas, the one chosen here stays.
+    show('/build/run', { block: null });
+    await settle();
+    expect(which().value).toBe('0');
+    fireEvent.change(which(), { target: { value: '1' } });
+    cleanup();
+    show('/build/run', { block: null });
+    await settle();
+    expect(which().value).toBe('1');
+  });
+
+  it('goes to a study that takes the workflow when the one chosen before no longer does', async () => {
+    await make();
+    svc.draft = canvasOf();
+    sessionStorage.setItem('biochef.run.build', JSON.stringify({ unticked: [], datasets: {}, where: 'a-study-that-ended' }));
+    show('/build/run');
+    await settle();
+    expect((screen.getByRole('radio', { name: /The study Rare variants/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Send to 3 nodes' })).toBeTruthy();
+  });
+
+  it('keeps what was unticked in a workflow of the builder, whose digest comes after the page', async () => {
+    await make();
+    svc.draft = canvasOf();
+    show('/build/run');
+    await settle();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Run in node-b' }));
+    expect(screen.getByRole('button', { name: 'Send to 2 nodes' })).toBeTruthy();
+    cleanup();
+    show('/build/run');
+    await settle();
+    expect((screen.getByRole('checkbox', { name: 'Run in node-b' }) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByRole('button', { name: 'Send to 2 nodes' })).toBeTruthy();
   });
 });
 

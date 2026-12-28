@@ -77,6 +77,16 @@ describe('what is checked before a run', () => {
     expect(beforeRun(facts({ joins: false, datasets: [chosen('Node A'), chosen('Node B', { references: ['GRCh37'] })] })).some((c) => c.fix?.kind === 'leave out')).toBe(false);
     expect(marks({ datasets: [chosen('Node A'), chosen('Node B', { references: undefined })] })[5][0]).toBe('wait');
   });
+
+  it('still warns about a node with other references when a third does not say which it uses', () => {
+    const found = marks({ datasets: [chosen('Node A'), chosen('Node B', { references: ['GRCh37'] }), chosen('Node C', { references: undefined })] });
+    expect(found.slice(5, 7)).toEqual([
+      ['warn', 'Node B uses GRCh37 and Node A GRCh38, so the same rows sit at different places and what joins would mix them.'],
+      ['wait', 'Node C does not say which references its data uses, so what joins may not line up.'],
+    ]);
+    const silent = marks({ datasets: [chosen('Node A', { references: undefined }), chosen('Node B', { references: [] })] });
+    expect(silent[5]).toEqual(['wait', 'Node A and Node B do not say which references their data uses, so what joins may not line up.']);
+  });
 });
 
 describe('the nodes of a run', () => {
@@ -85,7 +95,9 @@ describe('the nodes of a run', () => {
     expect(nodeReason('approved', 'pending')).toBe('Needs approval');
     expect(nodeReason('approved', undefined)).toBe('Needs approval');
     expect(nodeReason('pending', 'approved')).toBe('Needs approval');
-    expect(nodeReason('approved', 'withdrawn')).toBe('Needs approval');
+    expect(nodeReason('approved', 'withdrawn')).toBe('Approval taken back');
+    expect(nodeReason('withdrawn', 'approved')).toBe('Approval taken back');
+    expect(nodeReason('withdrawn', 'refused')).toBe('Refused');
     expect(nodeReason('approved', 'refused')).toBe('Refused');
     expect(nodeReason('approved', 'not verified')).toBe('Not verified');
     expect(nodeReason('not checked', 'approved')).toBe('Not verified');

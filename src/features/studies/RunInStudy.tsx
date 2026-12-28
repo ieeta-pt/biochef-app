@@ -125,7 +125,7 @@ async function studyCanvas(stored: StoredWorkflow): Promise<{ canvas: WorkflowFi
   return 'canvas' in opened ? { canvas: opened.canvas } : { error: `${listed(opened.notLoaded)} did not load. Try again in a moment.` };
 }
 
-const TONE: Record<string, BadgeTone> = { Approved: 'ok', 'Needs approval': 'warn', Refused: 'bad', 'Not verified': 'neutral' };
+const TONE: Record<string, BadgeTone> = { Approved: 'ok', 'Needs approval': 'warn', Refused: 'bad', 'Approval taken back': 'neutral', 'Not verified': 'neutral' };
 const THREE_DAYS = 3 * 24 * 3600_000;
 
 export function RunInStudy(props: Props) {
@@ -240,7 +240,9 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
     action = ask && <Button variant="primary" onClick={ask}>Ask the nodes to approve it</Button>;
     note = ask ? 'It is in the study, and no node was asked to approve it yet.' : 'It is in the study, and no node was asked to approve it yet. Only a member can ask.';
   } else if (runnable.length === 0) {
-    note = 'Each node decides first. You can leave this page, and run it from the study once they approve it.';
+    note = waiting.length
+      ? 'Each node decides first. You can leave this page, and run it from the study once they approve it.'
+      : 'No node of the study runs it now. The page of the study says what each one decided.';
   } else {
     const blocked = stops(checks) || ticked.length === 0;
     action = (
