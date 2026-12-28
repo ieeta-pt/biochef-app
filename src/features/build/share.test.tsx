@@ -256,7 +256,8 @@ describe('the Share dialog', () => {
     await act(async () => fireEvent.click(button));
     await waitFor(() => expect(svc.added).toHaveLength(1));
     expect((svc.added[0].body.about as { name: string }).name).toBe('Counts by region');
-    expect(named).toEqual([[['input-1766432000000', 'bcftools.view-1766432100000', 'bcftools.query-1766432150000'], 'Counts by region']]);
+    // The name comes back once the registry answers, after the digest it gives is checked.
+    await waitFor(() => expect(named).toEqual([[['input-1766432000000', 'bcftools.view-1766432100000', 'bcftools.query-1766432150000'], 'Counts by region']]));
   });
 
   it('says which version it becomes when the study has the name already', async () => {
