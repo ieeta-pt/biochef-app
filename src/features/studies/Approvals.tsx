@@ -7,7 +7,7 @@ import type { Cell, Tone } from '../../core/approvals';
 import { ended, shortDay } from '../../core/studyNews';
 import { runTone } from '../../core/runs';
 import { Bar, joinsIn, RUN_TONES, RunDetail, runWords, stepsOf } from './RunBox';
-import { accessRefusals, checkKey } from './study';
+import { accessRefusals, checkKey, takesRuns } from './study';
 import { session } from '../../services/login/login';
 import type { ReadList } from '../../services/siteList';
 import type { StoredVersion } from '../../services/studies';
@@ -326,6 +326,7 @@ export function CellPanel({ study, list, pick, onClose, phone, actions, offline 
           canvas={found.stored.about?.canvas}
           studyId={study.summary.study_id}
           digest={found.stored.digest}
+          open={takesRuns(study, found, cell.node)}
           onChanged={onChanged}
           titled={!titledByRun}
         />

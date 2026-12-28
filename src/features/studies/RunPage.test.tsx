@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AtNode } from '../../core/decisions';
 import { digest, keysNonce, versionDigest } from '../../core/signed';
@@ -24,6 +24,10 @@ const svc = vi.hoisted(() => ({
   added: [] as { ask?: boolean; about?: { name: string } }[],
   draft: null as WorkflowFile | null,
   gives: ['TEXT'],
+  // What LS Login brings back to the page.
+  back: null as { then: { kind: string; block?: string | null } } | null,
+  // The study of the run that comes back from being sent.
+  sentTo: 'a-study',
   plans: [] as unknown[],
   unsent: [] as { key: string; nodes: string[]; digest: string }[],
   agained: [] as string[],
@@ -39,12 +43,12 @@ vi.mock('../../services/submitJob', () => ({
   sendAgain: async (u: { key: string; nodes: string[] }) => {
     svc.agained.push(u.key);
     svc.unsent = [];
-    return { jobId: 'job-1', nodes: u.nodes };
+    return { jobId: 'job-1', studyId: svc.sentTo, nodes: u.nodes };
   },
   startSend: (plan: { nodes: { node: string }[] }) => {
     svc.plans.push(plan);
     return new Promise((resolve) => {
-      svc.release = () => resolve({ jobId: 'job-1', nodes: plan.nodes.map((n) => n.node) });
+      svc.release = () => resolve({ jobId: 'job-1', studyId: svc.sentTo, nodes: plan.nodes.map((n) => n.node) });
     });
   },
 }));
@@ -53,6 +57,11 @@ vi.mock('../../services/login/login', async (original) => ({
   session: () => ({ person: { issuer: 'https://login.test/', sub: 'b@example.org' } }),
   tokenForAction: async () => 'token',
   startLogin: async () => undefined,
+  takeReturn: () => {
+    const back = svc.back;
+    svc.back = null;
+    return back;
+  },
 }));
 vi.mock('../../services/studies', () => ({
   studies: {
@@ -152,6 +161,9 @@ function Where() {
   const { pathname, state } = useLocation();
   return <p>The builder {pathname} {JSON.stringify(state)}</p>;
 }
+function Study() {
+  return <p>The study {useParams().id}</p>;
+}
 const show = (path: string, state?: unknown) =>
   render(
     <MemoryRouter initialEntries={[{ pathname: path, state }]}>
@@ -159,7 +171,7 @@ const show = (path: string, state?: unknown) =>
         <Route path="/build/run" element={<RunPage />} />
         <Route path="/studies/:id/run/:digest" element={<RunPage />} />
         <Route path="/build" element={<Where />} />
-        <Route path="/studies/:id" element={<p>The study</p>} />
+        <Route path="/studies/:id" element={<Study />} />
         <Route path="/account" element={<p>The account</p>} />
       </Routes>
     </MemoryRouter>,
@@ -200,15 +212,24 @@ describe('choosing where it runs', () => {
     expect(screen.getByRole('button', { name: 'Send to node-a' })).toBeTruthy();
   });
 
-  it('says Refused, Needs approval for one taken back, and Not verified for a signature that does not check', async () => {
+  it('says Refused, Approval taken back, and Not verified for a signature that does not check', async () => {
     const { own } = await make({
       decide: (node) => ({ 'node-a': { version: 'approved' as const, workflow: 'refused' as const }, 'node-b': { version: 'approved' as const, workflow: 'withdrawn' as const }, 'node-c': { version: 'approved' as const, workflow: 'swapped' as const } })[node]!,
     });
     await open(own);
     expect(within(row('node-a')).getByText('Refused')).toBeTruthy();
-    expect(within(row('node-b')).getByText('Needs approval')).toBeTruthy();
+    expect(within(row('node-b')).getByText('Approval taken back')).toBeTruthy();
     expect(within(row('node-c')).getByText('Not verified')).toBeTruthy();
-    // No node can run it, so there is no button that does nothing, and the page says why.
+    // Nobody is said to be still deciding, and there is no button that does nothing.
+    expect(screen.getByText('Version 1, in Rare variants.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull();
+    expect(screen.getByText('No node of the study runs it now. The page of the study says what each one decided.')).toBeTruthy();
+    expect(screen.queryByText(/Each node decides first/)).toBeNull();
+  });
+
+  it('says that each node decides first while one has not', async () => {
+    const { own } = await make({ decide: (node) => ({ version: 'approved', workflow: node === 'node-a' ? 'refused' : undefined }) });
+    await open(own);
     expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull();
     expect(screen.getByText('Each node decides first. You can leave this page, and run it from the study once they approve it.')).toBeTruthy();
   });
@@ -352,20 +373,107 @@ describe('the two addresses', () => {
     expect(fromBuilder.button).toBe('Send to 2 nodes');
   });
 
-  it('asks which workflow when the canvas has two, and leaves out one with only data', async () => {
-    await make({ inStudy: false });
+  const VIEW_STEP = 'bcftools.view-1766432100000';
+  const copy = (id: string) => `${id}-2`;
+  // Two workflows, one a copy of the other, and a block of data on its own.
+  const twoWorkflows = (): WorkflowFile => {
     const canvas = canvasOf()!;
-    const copy = (id: string) => `${id}-2`;
     const second = canvas.nodes.filter((n) => n.type !== 'outputWorkflowNode').map((n) => ({ ...n, id: copy(n.id) }));
     const edges = canvas.edges.filter((e) => second.some((n) => n.id === copy(e.source)) && second.some((n) => n.id === copy(e.target))).map((e) => ({ ...e, id: undefined, source: copy(e.source), target: copy(e.target) }));
     const onlyData = { ...canvas.nodes.find((n) => n.type === 'inputWorkflowNode')!, id: 'input-alone' };
-    svc.draft = { ...canvas, nodes: [...canvas.nodes, ...second, onlyData], edges: [...canvas.edges, ...edges] };
-    show('/build/run', { block: copy('bcftools.view-1766432100000') });
+    return { ...canvas, nodes: [...canvas.nodes, ...second, onlyData], edges: [...canvas.edges, ...edges] };
+  };
+  const which = () => screen.getByRole('combobox', { name: 'Which workflow' }) as HTMLSelectElement;
+
+  it('asks which workflow when the canvas has two, and leaves out one with only data', async () => {
+    await make({ inStudy: false });
+    svc.draft = twoWorkflows();
+    show('/build/run', { block: copy(VIEW_STEP) });
     await settle();
-    const which = screen.getByRole('combobox', { name: 'Which workflow' }) as HTMLSelectElement;
-    expect(which.options).toHaveLength(2);
+    expect(which().options).toHaveLength(2);
     // The one of the block chosen in the builder comes chosen.
-    expect(which.value).toBe('1');
+    expect(which().value).toBe('1');
+  });
+
+  it('takes the workflow of the block chosen in the builder over one chosen here before, and keeps what is changed after', async () => {
+    await make({ inStudy: false });
+    svc.draft = twoWorkflows();
+    show('/build/run', { block: VIEW_STEP });
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: /This browser/ }));
+    cleanup();
+    show('/build/run', { block: copy(VIEW_STEP) });
+    await settle();
+    expect(which().value).toBe('1');
+    // The button in the builder said to run it in a study.
+    expect((screen.getByRole('radio', { name: /The study Rare variants/ }) as HTMLInputElement).checked).toBe(true);
+    // Changed here, and there again after signing in, which opens the page with nothing from the builder.
+    fireEvent.change(which(), { target: { value: '0' } });
+    cleanup();
+    show('/build/run');
+    await settle();
+    expect(which().value).toBe('0');
+    cleanup();
+    // With no block chosen on the canvas, the one chosen here stays.
+    show('/build/run', { block: null });
+    await settle();
+    expect(which().value).toBe('0');
+    fireEvent.change(which(), { target: { value: '1' } });
+    cleanup();
+    show('/build/run', { block: null });
+    await settle();
+    expect(which().value).toBe('1');
+  });
+
+  it('takes the workflow of the block chosen in the builder before signing in', async () => {
+    await make({ inStudy: false });
+    svc.draft = twoWorkflows();
+    svc.back = { then: { kind: 'run', block: copy(VIEW_STEP) } };
+    show('/build/run');
+    await settle();
+    expect(which().value).toBe('1');
+    // After it, what is chosen here stands.
+    fireEvent.change(which(), { target: { value: '0' } });
+    expect(which().value).toBe('0');
+    cleanup();
+  });
+
+  it('goes to a study after a sign-in from this page, with the workflow chosen here', async () => {
+    await make({ inStudy: false });
+    svc.draft = twoWorkflows();
+    show('/build/run', { block: copy(VIEW_STEP) });
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: /This browser/ }));
+    cleanup();
+    svc.back = { then: { kind: 'run' } };
+    show('/build/run');
+    await settle();
+    expect(which().value).toBe('1');
+    expect((screen.getByRole('radio', { name: /The study Rare variants/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('goes to a study that takes the workflow when the one chosen before no longer does', async () => {
+    await make();
+    svc.draft = canvasOf();
+    sessionStorage.setItem('biochef.run.build', JSON.stringify({ unticked: [], datasets: {}, where: 'a-study-that-ended' }));
+    show('/build/run');
+    await settle();
+    expect((screen.getByRole('radio', { name: /The study Rare variants/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Send to 3 nodes' })).toBeTruthy();
+  });
+
+  it('keeps what was unticked in a workflow of the builder, whose digest comes after the page', async () => {
+    await make();
+    svc.draft = canvasOf();
+    show('/build/run');
+    await settle();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Run in node-b' }));
+    expect(screen.getByRole('button', { name: 'Send to 2 nodes' })).toBeTruthy();
+    cleanup();
+    show('/build/run');
+    await settle();
+    expect((screen.getByRole('checkbox', { name: 'Run in node-b' }) as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByRole('button', { name: 'Send to 2 nodes' })).toBeTruthy();
   });
 });
 
@@ -409,7 +517,8 @@ describe('sending it', () => {
     expect(svc.plans).toEqual([{ studyId: V.study_id, digest: own, nodes: [{ node: 'node-a', inputs: { 'input-1766432000000': 'node-a-variants' } }, { node: 'node-c', inputs: { 'input-1766432000000': 'node-c-variants' } }] }]);
     await act(async () => svc.release!());
     await settle();
-    expect(screen.getByText('The study')).toBeTruthy();
+    // The study of the run, whatever study the page had.
+    expect(screen.getByText('The study a-study')).toBeTruthy();
   });
 
   it('shows a run that was not sent, to send again or forget', async () => {
@@ -427,7 +536,8 @@ describe('sending it', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send again' })));
     await settle();
     expect(svc.agained).toEqual(['k-2']);
-    expect(screen.getByText('The study')).toBeTruthy();
+    // The study of the run, whatever study the page had.
+    expect(screen.getByText('The study a-study')).toBeTruthy();
   });
 });
 

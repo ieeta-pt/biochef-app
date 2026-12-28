@@ -16,6 +16,7 @@ import { studies, type StudySummary, type StudyView } from './studies';
 
 // What the page wanted to do when it left for LS Login, so that it comes back to it.
 export const SHARE = 'share';
+export const RUN = 'run';
 export const ALREADY = 'This version is already in the study.';
 export const TAKEN_BACK = "This workflow was taken back, so it can't be shared again as it is.";
 export const OTHER_KEPT = 'The studies registry kept another workflow than the one sent, so it is not shared. Try again, and if it happens again, tell whoever runs BioChef.';

@@ -15,21 +15,25 @@ function read(key: string): RunChoices {
 }
 
 export function useRunChoices(key: string): [RunChoices, (change: (now: RunChoices) => RunChoices) => void] {
-  const [choices, setChoices] = useState(() => read(key));
+  // From the builder, the page opens before it knows the digest of the workflow, which is in the key.
+  // When the key changes, what was kept with the new one is read.
+  const [held, setHeld] = useState(() => ({ key, choices: read(key) }));
+  const now = held.key === key ? held : { key, choices: read(key) };
+  if (now !== held) setHeld(now);
   const change = useCallback(
     (next: (now: RunChoices) => RunChoices) =>
-      setChoices((now) => {
-        const after = next(now);
+      setHeld((last) => {
+        const after = next(last.choices);
         try {
           sessionStorage.setItem(PREFIX + key, JSON.stringify(after));
         } catch {
           // Without storage the choices last as long as the page.
         }
-        return after;
+        return { key, choices: after };
       }),
     [key],
   );
-  return [choices, change];
+  return [now.choices, change];
 }
 
 export const datasetKey = (node: string, input: string) => `${node}\n${input}`;
