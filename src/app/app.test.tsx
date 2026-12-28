@@ -234,6 +234,15 @@ describe('the account in the bar', () => {
     expect(screen.getByRole('button', { name: 'Sign in with LS Login' })).toBeTruthy();
   });
 
+  it('says what the account page is for to someone who has not signed in, and not what studies are', async () => {
+    await useSettings(STUDIES);
+    await open('#/account');
+    await act(async () => undefined);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Account');
+    expect(screen.getByText('Sign in to see your profile and your keys.')).toBeTruthy();
+    expect(screen.queryByText(/Studies are where/)).toBeNull();
+  });
+
   it('takes the studies off the page when the person signs out, here or in another tab', async () => {
     await useSettings(STUDIES);
     const { RequiresAccount } = await import('./NeedsAccount');

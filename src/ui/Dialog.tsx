@@ -5,7 +5,8 @@ import { focusRing } from './focus';
 
 interface DialogProps {
   // The button that opens it. Focus goes back to it when the dialog closes.
-  trigger: ReactElement;
+  // Without one, open and onOpenChange say when it shows.
+  trigger?: ReactElement;
   title: string;
   description?: string;
   children?: ReactNode;
@@ -18,7 +19,7 @@ interface DialogProps {
 export function Dialog({ trigger, title, description, children, actions, open, onOpenChange }: DialogProps) {
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}>
-      <BaseDialog.Trigger render={trigger} />
+      {trigger && <BaseDialog.Trigger render={trigger} />}
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className="fixed inset-0 z-40 bg-ink/40" />
         <BaseDialog.Popup className="fixed top-1/2 left-1/2 z-50 box-border flex max-h-[calc(100vh-32px)] w-[480px] max-w-[calc(100vw-16px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl border border-solid border-line bg-white p-5 font-sans text-[15px] leading-[22px] text-ink shadow-[0_12px_32px_rgba(23,28,27,.14)]">

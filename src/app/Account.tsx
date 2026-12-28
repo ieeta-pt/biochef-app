@@ -1,6 +1,7 @@
 import { Menu } from '@base-ui/react/menu';
 import { LogIn } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { session, signOut, startLogin, whenSignedOut } from '../services/login/login';
 import type { Person } from '../services/login/login';
 import { settings } from '../services/settings';
@@ -9,6 +10,8 @@ import { toast } from '../ui/Toasts';
 import { barItem } from './barLook';
 
 const RESET = 'm-0 cursor-pointer border-0 bg-transparent text-left';
+const MENU_ITEM =
+  'flex min-h-11 cursor-pointer items-center rounded-lg px-2.5 text-[15px] leading-5 font-medium outline-0 data-[highlighted]:bg-tint-strong data-[highlighted]:text-deep data-[highlighted]:outline-2 data-[highlighted]:-outline-offset-2 data-[highlighted]:outline-action';
 
 export function initials(person: Person): string {
   const words = (person.name ?? person.email ?? person.sub).trim().split(/[\s@._-]+/).filter(Boolean);
@@ -63,10 +66,10 @@ export function Account({ wide, side = 'right' }: { wide: boolean; side?: 'right
               {person.name && <p className="m-0 truncate text-[15px] leading-5 font-semibold">{person.name}</p>}
               {person.email && <p className="m-0 truncate text-sm leading-5 text-muted">{person.email}</p>}
             </div>
-            <Menu.Item
-              className={`flex min-h-11 cursor-pointer items-center rounded-lg px-2.5 text-[15px] leading-5 font-medium outline-0 data-[highlighted]:bg-tint-strong data-[highlighted]:text-deep data-[highlighted]:outline-2 data-[highlighted]:-outline-offset-2 data-[highlighted]:outline-action`}
-              onClick={signOut}
-            >
+            <Menu.LinkItem closeOnClick className={`${MENU_ITEM} text-ink no-underline`} render={<Link to="/account" />}>
+              Account and keys
+            </Menu.LinkItem>
+            <Menu.Item className={MENU_ITEM} onClick={signOut}>
               Sign out
             </Menu.Item>
           </Menu.Popup>

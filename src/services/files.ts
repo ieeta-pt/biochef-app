@@ -11,11 +11,12 @@ export function chooseFile(accept: string): Promise<File | null> {
   });
 }
 
-export function download(name: string, text: string, type = 'application/json'): void {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+export function download(name: string, content: string | Uint8Array<ArrayBuffer>, type = 'application/json'): void {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
   link.click();
-  URL.revokeObjectURL(url);
+  // Safari opens the address a moment after the click, and saves nothing if it is gone by then.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

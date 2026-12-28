@@ -29,6 +29,7 @@
     "@mui/icons-material": "^5.16.7",
     "@mui/material": "^5.16.7",
     "@xyflow/react": "^12.10.0",
+    "age-encryption": "^0.4.0",
     "canonicalize": "^5.1.0",
     "clsx": "^2.1.1",
     "dotenv": "^17.2.3",
