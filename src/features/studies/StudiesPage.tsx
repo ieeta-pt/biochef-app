@@ -20,6 +20,15 @@ export const ROLES = { proposer: 'Created it', member: 'Runs workflows', pending
 
 export const studyPath = (id: string, tab = '') => `/studies/${encodeURIComponent(id)}${tab && `/${tab}`}`;
 
+const newStudy = (
+  <Link
+    to="/studies/new"
+    className={`box-border inline-flex min-h-11 items-center rounded-lg border border-solid border-action bg-action px-[18px] text-[15px] font-medium text-white no-underline hover:bg-action-dark ${focusRing}`}
+  >
+    New study
+  </Link>
+);
+
 export function ExpiredList({ nodes }: { nodes: ReadList }) {
   if (!nodes.expired) return null;
   return <p role="status" className="m-0 mb-4 rounded-lg bg-warn-bg px-3 py-2 text-sm leading-5 text-warn">{new SiteListExpired(nodes.list).message}</p>;
@@ -61,7 +70,7 @@ export default function StudiesPage() {
   }
   const count = data.studies.length;
   return (
-    <Page title="Studies" lead={lead}>
+    <Page title="Studies" lead={lead} actions={newStudy}>
       {problem && updatedAt && <div className="mb-4"><NotUpdated since={updatedAt} problem={problem} again={again} /></div>}
       <ExpiredList nodes={data.nodes} />
       {count === 0 ? (

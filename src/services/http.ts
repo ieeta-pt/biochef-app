@@ -12,6 +12,10 @@ export class ApiError extends Error {
 // Whoever calls says what was not there.
 export class NotFound extends ApiError {}
 
+// The service would refuse the same body again. One that is busy, or did not answer, may take it later.
+export const refused = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.status !== undefined && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
+
 // The services explain these in words.
 const EXPLAINED = new Set([403, 409, 413, 422, 429]);
 

@@ -13,6 +13,7 @@ const AboutPage = lazy(() => import('../pages/AboutPage'));
 const AccountPage = lazy(() => import('../features/account/AccountPage'));
 const StudiesPage = lazy(() => import('../features/studies/StudiesPage'));
 const StudyPage = lazy(() => import('../features/studies/StudyPage'));
+const NewStudyPage = lazy(() => import('../features/studies/NewStudyPage'));
 const UiGallery = process.env.NODE_ENV === 'production' ? null : lazy(() => import('./UiGallery'));
 
 // Names the tab, and waits for the page to load.
@@ -65,6 +66,7 @@ export function AppRoutes() {
       {settings().studies && (
         <>
           <Route path="/studies" element={<Screen name="Studies"><RequiresAccount><StudiesPage /></RequiresAccount></Screen>} />
+          <Route path="/studies/new" element={<Screen name="New study"><RequiresAccount><NewStudyPage /></RequiresAccount></Screen>} />
           <Route path="/studies/:id/*" element={<Screen name="Study"><RequiresAccount><StudyPage /></RequiresAccount></Screen>} />
         </>
       )}

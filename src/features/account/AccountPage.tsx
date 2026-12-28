@@ -11,6 +11,7 @@ import {
   keysWarning,
   passwordProblem,
   restoreKeys,
+  SUPPORT_PHRASES,
 } from '../../services/keys';
 import type { CurrentKeys, Support } from '../../services/keys';
 import { session } from '../../services/login/login';
@@ -47,11 +48,6 @@ function keysLine(keys: CurrentKeys): string {
   const copy = saved ? (today ? ' You saved a copy.' : ' You saved a copy that day.') : ' You didn’t save a copy, so they are only here.';
   return `Made ${when(keys.madeAt)}, kept in this browser.${copy}`;
 }
-
-const SUPPORT: Record<Exclude<Support, 'ok'>, string> = {
-  'no-x25519': 'This browser can’t make your keys, because its WebCrypto has no X25519. Open BioChef in a recent Chrome, Firefox or Safari.',
-  'no-storage': 'This browser doesn’t let BioChef keep your keys, as happens in a private window. Open BioChef in a normal window.',
-};
 
 function Card({ title, help, children }: { title: string; help?: ReactNode; children: ReactNode }) {
   return (
@@ -192,7 +188,7 @@ function YourKeys() {
 
   if (failed) return <p className={`${line} font-semibold text-bad`} role="alert">{failed}</p>;
   if (support === null || keys === undefined) return <Spinner label="Looking for your keys" />;
-  if (support !== 'ok') return <p className={line} role="status">{SUPPORT[support]}</p>;
+  if (support !== 'ok') return <p className={line} role="status">{SUPPORT_PHRASES[support]}</p>;
 
   return (
     <div ref={area} className="contents">

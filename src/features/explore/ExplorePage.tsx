@@ -15,8 +15,9 @@ import { DatasetView } from './DatasetView';
 import { NodesTab } from './NodesTab';
 import { ToolSheet } from './ToolSheet';
 import { useCatalogue } from '../../services/useCatalogue';
+import { useSiteList } from '../../services/useSiteList';
 import { useWideEnough } from '../../ui/screen';
-import { useNodeStatus, useSiteList } from './useSiteList';
+import { useNodeStatus } from './useNodeStatus';
 
 const SHOWN = 10;
 const MAIN_TYPES = 8;

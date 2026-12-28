@@ -2,9 +2,13 @@ import { ArrowLeft } from 'lucide-react';
 import { useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { formFrom } from '../../core/studyDraft';
 import { acceptedText, capital, longDay, shortDay } from '../../core/studyNews';
+import { leaveWords, planWords } from '../../core/studyWords';
 import { session } from '../../services/login/login';
 import type { ReadList } from '../../services/siteList';
+import { keptPlan, keptStudy } from '../../services/studies/kept';
+import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { focusRing } from '../../ui/focus';
 import { Page } from '../../ui/Page';
@@ -48,7 +52,7 @@ function Header({ study, narrow }: { study: Study; narrow: boolean }) {
   const starts = summary.starts_at && shortDay(summary.starts_at);
   const facts: [string, string][] = [
     ['Created by', summary.role === 'proposer' ? 'You' : (summary.proposer_name ?? 'Someone without a name')],
-    ['Runs', starts && ends ? `${starts} to ${ends}` : ends ? `Until ${ends}` : 'No dates yet'],
+    ['Runs', starts && ends ? `${starts} to ${ends}` : ends ? `Until ${ends}` : starts ? `From ${starts}` : 'No dates yet'],
     ['Study version', versionText(study)],
   ];
   return (
@@ -94,11 +98,42 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+// Before version 1, whoever created the study sees what is left, and can start a new draft from
+// this one: a signed draft never changes, because the ID of the study is its digest.
+function Left({ study }: { study: Study }) {
+  const navigate = useNavigate();
+  const plan = keptPlan.read(study.summary.study_id);
+  const unfinished = keptStudy.read() !== null;
+  const startOver = () => {
+    const { proposer: _proposer, signature: _signature, ...draft } = study.draft;
+    keptStudy.write({ form: formFrom({ ...draft, name: draft.name ?? undefined, starts_at: draft.starts_at ?? undefined }, plan), step: 0, signed: null });
+    navigate('/studies/new');
+  };
+  return (
+    <Section title="What is left">
+      <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5 text-[15px] leading-[22px]">
+        <li>{plan?.emails.length ? planWords(plan)[2] : 'Invite the people who run workflows with you, and confirm each one who accepts.'}</li>
+        <li>
+          Sign version 1. {plan ? `${planWords(plan)[0]} ${leaveWords(plan.output_rules)}` : 'It says when the study ends and what may leave each node.'} Then each node decides.
+        </li>
+      </ol>
+      {!plan && <p className="m-0 mt-2 text-sm text-muted">This browser does not have the end and what may leave that you chose, so you choose them again when you sign version 1.</p>}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button onClick={startOver}>Start over from this one</Button>
+        <span className="text-sm text-muted">
+          {unfinished ? 'This replaces the new study you were writing. ' : ''}This draft stays in the registry without a version, and goes by itself after a while.
+        </span>
+      </div>
+    </Section>
+  );
+}
+
 function Status({ study, nodes }: { study: Study; nodes: ReadList }) {
   const version = latest(study.view);
   return (
     <div className="flex flex-col gap-4">
       <NewsLine news={news(study)} />
+      {!version && study.summary.role === 'proposer' && <Left study={study} />}
       {version && (
         <Section title={`What each node decided about version ${version.version}`}>
           <ul className="m-0 list-none p-0">
@@ -122,11 +157,6 @@ function Status({ study, nodes }: { study: Study; nodes: ReadList }) {
       )}
     </div>
   );
-}
-
-function leaves(rules: NonNullable<ReturnType<typeof latest>>['study_version']['output_rules']): string {
-  if (rules.aggregates_only) return `Only counts and summaries, each from at least ${rules.min_count} people, can leave a node. Single records never leave.`;
-  return `Files of these types can leave a node: ${rules.types.join(', ')}.`;
 }
 
 function Members({ study, nodes }: { study: Study; nodes: ReadList }) {
@@ -175,7 +205,7 @@ function Members({ study, nodes }: { study: Study; nodes: ReadList }) {
             <>
               <div>
                 <dt className="text-[13px] text-muted">What may leave</dt>
-                <dd className="m-0">{leaves(version.study_version.output_rules)}</dd>
+                <dd className="m-0">{leaveWords(version.study_version.output_rules)}</dd>
               </div>
               <div>
                 <dt className="text-[13px] text-muted">Ends</dt>

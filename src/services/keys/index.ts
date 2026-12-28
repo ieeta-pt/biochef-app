@@ -1,6 +1,7 @@
 import { Decrypter, Encrypter, identityToRecipient } from 'age-encryption';
 import { base64url, canonical, keyCode, keysNonce, tokenClaims, unsigned } from '../../core/signed';
 import type { MemberKey, MemberSignature } from '../../core/signed';
+import { ApiError } from '../http';
 import { PHRASES, session, startLogin, takeReturn } from '../login/login';
 import type { Person } from '../login/login';
 import { keyStore } from './store';
@@ -29,6 +30,10 @@ export const KEY_PHRASES = {
 export class KeysError extends Error {}
 
 export type Support = 'ok' | 'no-x25519' | 'no-storage';
+export const SUPPORT_PHRASES: Record<Exclude<Support, 'ok'>, string> = {
+  'no-x25519': 'This browser can’t make your keys, because its WebCrypto has no X25519. Open BioChef in a recent Chrome, Firefox or Safari.',
+  'no-storage': 'This browser doesn’t let BioChef keep your keys, as happens in a private window. Open BioChef in a normal window.',
+};
 
 export interface CurrentKeys {
   signingKey: MemberKey;
@@ -121,6 +126,8 @@ async function keep(signing: JsonWebKey, result: JsonWebKey, person: string, mad
 export async function createKeys({ copyPassword }: { copyPassword?: string } = {}): Promise<{ copy: { name: string; bytes: Uint8Array } | null }> {
   const person = me();
   if (copyPassword !== undefined && copyPassword.length < MIN_PASSWORD) throw new KeysError(KEY_PHRASES.short);
+  const support = await keysSupport();
+  if (support !== 'ok') throw new KeysError(SUPPORT_PHRASES[support]);
   const signingPair = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
   const resultPair = (await crypto.subtle.generateKey(X25519, true, ['deriveBits'])) as CryptoKeyPair;
   const signing = await crypto.subtle.exportKey('jwk', signingPair.privateKey);
@@ -218,6 +225,17 @@ export async function removeKeys(): Promise<void> {
 export async function bindKeys(note = '', silent = true): Promise<void> {
   const keys = await mine();
   await startLogin({ silent, quiet: true, nonce: keys.nonce, scope: 'openid profile', then: { kind: BIND, silent, note } });
+}
+
+// The registry reads the token with the keys LS Login publishes now. When LS Login has changed them,
+// an old token is refused and a new one for the same keys is not. A token made just now is not asked for again.
+export async function tieAgain(error: unknown, note: string): Promise<boolean> {
+  const detail = error instanceof ApiError && error.status === 422 ? (error.detail as { detail?: unknown } | null)?.detail : null;
+  if (typeof detail !== 'string' || !detail.startsWith('binding_token')) return false;
+  const madeAt = Number(tokenClaims((await mine()).bindingToken ?? '').iat) * 1000;
+  if (!(Date.now() - madeAt > 10 * 60_000)) return false;
+  await bindKeys(note);
+  return true;
 }
 
 // After bindKeys: null when nothing was asked, or what went wrong and the note given to bindKeys.

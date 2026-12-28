@@ -14,9 +14,10 @@ const world = vi.hoisted(() => ({
   sites: vi.fn(async () => ({ data: [] as { node: string; status: string }[] })),
   tools: [] as unknown[],
   toolsLoad: (): Promise<boolean> => Promise.resolve(true),
+  studies: null as null | { studiesUrl: string },
 }));
 
-vi.mock('../../services/settings', () => ({ settings: () => ({ registryUrl: 'https://registry.example.org', siteListPublicKey: world.key }) }));
+vi.mock('../../services/settings', () => ({ settings: () => ({ registryUrl: 'https://registry.example.org', siteListPublicKey: world.key, studies: world.studies }) }));
 vi.mock('../../services/siteList', async (original) => {
   const real = await original<typeof import('../../services/siteList')>();
   return { ...real, readSiteList: () => world.read() };
@@ -255,6 +256,17 @@ describe('one dataset', () => {
     fireEvent.click(screen.getByRole('button', { name: 'VCF' }));
     expect(where).toBe('/explore/tools?type=VCF');
     expect(screen.getByText('3 tools use VCF')).toBeTruthy();
+  });
+
+  it('opens a new study with the dataset picked, when this BioChef has studies', async () => {
+    await open('/explore/data/silo-a/silo-a-exomes');
+    expect(screen.queryByRole('link', { name: 'Use it in a study' })).toBeNull();
+    cleanup();
+    world.studies = { studiesUrl: 'https://studies.example.org' };
+    await open('/explore/data/silo-a/silo-a-exomes');
+    fireEvent.click(screen.getByRole('link', { name: 'Use it in a study' }));
+    expect(where).toBe('/studies/new?node=silo-a&dataset=silo-a-exomes');
+    world.studies = null;
   });
 
   it('says no tool takes a type, with where to ask for one', async () => {
