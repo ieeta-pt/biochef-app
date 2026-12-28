@@ -2,6 +2,7 @@ import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { shortDay } from '../../core/studyNews';
 import { SiteListExpired } from '../../services/siteList';
+import { openedInvitation } from '../../services/studies/opened';
 import type { ReadList } from '../../services/siteList';
 import { focusRing } from '../../ui/focus';
 import { Page } from '../../ui/Page';
@@ -75,7 +76,8 @@ export default function StudiesPage() {
       <div className="mb-6 flex flex-col gap-3 empty:hidden">
         <InviteCard nodes={data.nodes} onAnswered={retry} />
         {accepted.map((study) => <AcceptedCard key={study.summary.study_id} study={study} onWithdrawn={retry} />)}
-        <EmailedInvitations invitations={data.invitations} />
+        {/* The invitation opened from its link is the card above, and an email says nothing more. */}
+        {!openedInvitation.read() && <EmailedInvitations invitations={data.invitations} />}
       </div>
       {count === 0 ? (
         <div className="flex max-w-[62ch] flex-col gap-2">

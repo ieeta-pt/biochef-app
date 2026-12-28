@@ -158,6 +158,12 @@ describe('an invitation opened from its link', () => {
     expect(svc.calls).toEqual(['decline']);
   });
 
+  it('does not repeat it as an invitation in the email while the link is open', async () => {
+    svc.mine = [{ name: 'Glucose and age', invited_by: 'Researcher A', expires_at: '2027-01-04T10:00:00Z' }];
+    await open('/studies');
+    expect(screen.queryByText(/Open the link in your email/)).toBeNull();
+  });
+
   it('says when it is not valid any more', async () => {
     svc.opened = new NotFound('The studies registry does not have it.', 404);
     await open('/studies');
