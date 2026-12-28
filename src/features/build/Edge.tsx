@@ -6,8 +6,8 @@ import { workflowRules } from '../../services/workflowRules';
 import { typeColours } from '../../ui/typeColours';
 
 // A dashed line in the colour of the type it carries, with the type on it. A connection that no
-// longer fits is a red line that says so.
-export function WorkflowEdge({ id, source, sourceHandleId, target, targetHandleId, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition }: EdgeProps) {
+// longer fits is a red line that says so. Once clicked it is thicker, and Backspace takes it away.
+export function WorkflowEdge({ id, selected, source, sourceHandleId, target, targetHandleId, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition }: EdgeProps) {
   const { getNode } = useReactFlow();
   const from = getNode(source) as unknown as CanvasNode | undefined;
   const to = getNode(target) as unknown as CanvasNode | undefined;
@@ -19,7 +19,7 @@ export function WorkflowEdge({ id, source, sourceHandleId, target, targetHandleI
   const label = fits ? type : 'Does not fit';
   return (
     <>
-      <BaseEdge id={id} path={path} markerEnd={`url(#arrow-${id})`} style={{ stroke: colour, strokeDasharray: fits ? '4 2' : undefined, strokeWidth: fits ? 1.2 : 2 }} />
+      <BaseEdge id={id} path={path} markerEnd={`url(#arrow-${id})`} style={{ stroke: colour, strokeDasharray: fits && !selected ? '4 2' : undefined, strokeWidth: selected ? 3 : fits ? 1.2 : 2 }} />
       <svg aria-hidden="true" className="absolute">
         <defs>
           <marker id={`arrow-${id}`} markerWidth="20" markerHeight="20" viewBox="-10 -10 20 20" markerUnits="userSpaceOnUse" orient="auto-start-reverse">

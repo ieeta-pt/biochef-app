@@ -7,13 +7,20 @@ const outputsOf = (node: ToolNode, rules: Pick<Rules, 'toolOf'>) => (rules.toolO
 
 // The outputs that come back from each step: by default all the outputs of the steps that feed no
 // other step. A step can name its own, and then only those of its outputs that the tool still has.
+// A workflow always gives something back, so when the step that did is taken away the default
+// comes again.
 export function resultsOf(canvas: Canvas, rules: Pick<Rules, 'toolOf'>): Record<string, string[]> {
   const results: Record<string, string[]> = {};
+  const usual: Record<string, string[]> = {};
   for (const node of canvas.nodes) {
     if (node.type !== 'workflowNode') continue;
     const outputs = outputsOf(node, rules);
-    if (node.data.results) results[node.id] = outputs.filter((output) => node.data.results!.includes(output));
-    else results[node.id] = canvas.edges.some((edge) => edge.source === node.id) ? [] : outputs;
+    usual[node.id] = canvas.edges.some((edge) => edge.source === node.id) ? [] : outputs;
+    results[node.id] = node.data.results ? outputs.filter((output) => node.data.results!.includes(output)) : usual[node.id];
+  }
+  for (const members of workflows(canvas)) {
+    const steps = members.filter((id) => id in results);
+    if (steps.every((id) => results[id].length === 0)) for (const id of steps) results[id] = usual[id];
   }
   return results;
 }

@@ -8,8 +8,9 @@ import { nameOf, type Names } from '../../core/workflow/names';
 import { hasValue, lacksOf, setParameter, shownParameters, workflowLacks, type Values } from '../../core/workflow/parameters';
 import { resultsOf } from '../../core/workflow/results';
 import { firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
+import { isExample, ownName } from '../../core/workflow/tryTool';
 import type { CanvasNode, InputNode, ToolNode, ToolParameter } from '../../core/workflow/types';
-import { ACCEPT, chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
+import { chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
 import { getTool } from '../../services/registry/catalog';
 import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
@@ -72,11 +73,18 @@ const textOf = (value: unknown): string | null => {
   return data.kind === 'text' && typeof data.data === 'string' ? data.data : null;
 };
 
+// Counted once for each value, since the panel asks each time it is drawn.
+const counted = new WeakMap<object, number>();
 const bytesOf = (value: unknown): number => {
-  const text = textOf(value);
-  if (text !== null) return new TextEncoder().encode(text).length;
-  const data = (value as { data?: unknown } | undefined)?.data;
-  return data instanceof Uint8Array ? data.length : 0;
+  if (typeof value !== 'object' || value === null) return 0;
+  let bytes = counted.get(value);
+  if (bytes === undefined) {
+    const text = textOf(value);
+    const data = (value as { data?: unknown }).data;
+    bytes = text !== null ? new TextEncoder().encode(text).length : data instanceof Uint8Array ? data.length : 0;
+    counted.set(value, bytes);
+  }
+  return bytes;
 };
 
 function Row({ name, children }: { name: string; children: ReactNode }) {
@@ -204,8 +212,8 @@ function StepPanel(props: StepProps) {
           onValueChange={setTab}
           tabs={[
             { value: 'input', label: 'Input', panel: <InputTab {...props} /> },
-            { value: 'parameters', label: 'Parameters', panel: <ParametersTab {...props} recipe={recipe} /> },
-            { value: 'output', label: 'Output', panel: <OutputTab {...props} /> },
+            { value: 'parameters', label: 'Parameters', panel: <ParametersTab key={node.id} {...props} recipe={recipe} /> },
+            { value: 'output', label: 'Output', panel: <OutputTab key={node.id} {...props} /> },
           ]}
         />
       </Head>
@@ -277,7 +285,9 @@ function InputTab({ node, nodes, edges, workflow }: StepProps) {
 function ParametersTab({ node, workflow, recipe }: StepProps & { recipe: string }) {
   const tool = workflowRules.toolOf(node.data.label);
   const values: Values = node.data.paramValues ?? {};
-  const shown = shownParameters(tool, values);
+  // In the order they had when the tab opened, so that a field stays under the hand that fills it in.
+  const [order] = useState(() => shownParameters(tool, values).map((parameter) => parameter.name));
+  const shown = order.flatMap((name) => tool?.parameters?.find((parameter) => parameter.name === name) ?? []);
   const lacks = lacksOf(tool, values);
   const change = (parameter: ToolParameter, value: unknown) => workflow.update(node.id, { paramValues: setParameter(values, parameter, value) });
   if (shown.length === 0) return <p className="m-0 text-sm leading-5 text-muted">This step has no parameters to set.</p>;
@@ -332,6 +342,7 @@ function OutputTab({ node, nodes, edges, workflow }: StepProps) {
               checked={coming.includes(output.name)}
               onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
             />
+            {shown.run && !shown.run.failed && size === 0 && <p className="m-0 text-sm leading-5 text-soft">It gave nothing.</p>}
             {shown.run && !shown.run.failed && size > 0 && (
               <>
                 {text !== null ? (
@@ -392,12 +403,13 @@ function DataPanel(props: DataProps) {
   const text = textOf(value);
   const size = bytesOf(value);
   const empty = size === 0;
+  const example = isExample(node.data.label);
   const types = empty ? [] : workflowRules.detectTypes(value);
   const meta = [node.data.fileName, empty ? '' : sizeOf(size)].filter(Boolean).join(', ');
   const current = ['about', 'preview'].includes(tab) ? tab : 'about';
 
   const choose = async () => {
-    const chosen = await chooseFiles(ACCEPT);
+    const chosen = await chooseFiles();
     if (chosen.length === 0) return;
     const { files, problems } = await readFiles(chosen);
     for (const problem of problems) toast({ title: problem, kind: 'error' });
@@ -407,7 +419,7 @@ function DataPanel(props: DataProps) {
   const about = (
     <div className="flex flex-col gap-4">
       <div>
-        <Row name="Name">{node.data.fileName ?? (empty ? 'No file yet' : 'Typed here')}</Row>
+        <Row name="Name">{node.data.fileName ?? (empty ? 'No file yet' : example ? 'From BioChef' : 'Typed here')}</Row>
         <Row name="Size">{empty ? 'Empty' : sizeOf(size)}</Row>
         <Row name="Type">
           <Types types={node.data.readAs && types.includes(node.data.readAs) ? [node.data.readAs] : types.slice(0, 1)} />
@@ -435,8 +447,8 @@ function DataPanel(props: DataProps) {
       )}
       <Button onClick={choose}>{empty ? 'Choose a file' : 'Replace the file'}</Button>
       {!node.data.fileName && (text !== null || empty) && (text ?? '').length <= TYPING_LIMIT && (
-        <Field label={empty ? 'Or type it here' : 'Typed here'}>
-          <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined })} />
+        <Field label={empty ? 'Or type it here' : example ? 'What it holds' : 'Typed here'}>
+          <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { label: ownName(node.data.label), outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined })} />
         </Field>
       )}
     </div>

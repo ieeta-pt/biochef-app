@@ -112,8 +112,10 @@ export function Templates({ phone, canvasTypes, chosen, choose, onPut, onClose }
   const [pointed, setPointed] = useState<string | null>(null);
   const ready = index?.state === 'ready';
   useEffect(() => {
-    if (ready && !chosen) document.getElementById('template-search')?.focus();
-  }, [ready, chosen]);
+    if (!ready || chosen) return;
+    // On a phone the keyboard would cover the list.
+    document.getElementById(phone ? 'close-templates' : 'template-search')?.focus();
+  }, [ready, chosen, phone]);
   const all = index?.state === 'ready' ? index.value : [];
   const shown = all.find((template) => template.file === (chosen ?? pointed));
   const rows = templateRows(all, canvasTypes, query);
@@ -125,7 +127,7 @@ export function Templates({ phone, canvasTypes, chosen, choose, onPut, onClose }
       <div className="flex items-center gap-3">
         <h2 id="templates-title" className="m-0 text-xl leading-7 font-semibold">Templates</h2>
         {index?.state === 'ready' && <span className="text-[13px] text-muted">{all.length} templates</span>}
-        <button type="button" aria-label="Close" onClick={onClose} className={`-mr-2 ml-auto inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-soft hover:bg-hover ${focusRing}`}>
+        <button id="close-templates" type="button" aria-label="Close" onClick={onClose} className={`-mr-2 ml-auto inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-soft hover:bg-hover ${focusRing}`}>
           <X aria-hidden="true" size={20} />
         </button>
       </div>

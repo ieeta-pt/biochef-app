@@ -9,11 +9,11 @@ import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, toFile, type WorkflowFile } from '../../core/workflow/file';
 import { fileNameOf, titleOf } from '../../core/workflow/names';
 import { boundsOf } from '../../core/workflow/graph';
-import { earlierTry } from '../../core/workflow/tryTool';
+import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
 import type { CanvasNode } from '../../core/workflow/types';
-import { ACCEPT, chooseFile, chooseFiles, download, readFiles } from '../../services/files';
+import { chooseFile, chooseFiles, download, readFiles } from '../../services/files';
 import { openWorkflow } from '../../services/openWorkflow';
 import type { Template } from '../../core/workflow/templates';
 import { loadTemplate } from '../../services/templates';
@@ -141,7 +141,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
       if (!phone) return next === 'list' ? setListShown(true) : setPanelShown(true);
       const state = location.state;
       if (sideOf(state) === next && (next === 'list' || blockOf(state) === (block ?? null))) return;
-      navigate({ pathname: location.pathname, search: location.search }, { state: { side: next, block }, replace: sideOf(state) !== null });
+      navigate({ pathname: location.pathname, search: location.search }, { state: { side: next, block }, replace: sideOf(state) !== null || chooserOf(state) !== null });
     },
     [phone, location, navigate],
   );
@@ -171,7 +171,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const [tab, setTab] = useState('parameters');
   const workflow = useWorkflow(chosen);
   const { nodes, edges, names, opened, openDraft, addTool, show, onNodesChange } = workflow;
-  const { getViewport, getNodes, setViewport, fitView } = useReactFlow();
+  const { getViewport, getNodes, setViewport, setCenter, fitView } = useReactFlow();
 
   // On a phone, what was just added comes into view: these blocks, or the chosen ones.
   const bringIntoView = useCallback(
@@ -195,6 +195,27 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
       setTimeout(() => void fitView({ nodes: ids.map((id) => ({ id })), duration: 300, maxZoom: 1, padding: 0.2 }), 150);
     },
     [phone, bringIntoView, fitView],
+  );
+
+  // What lands out of view brings the canvas with it: these blocks, or the chosen ones.
+  const showNew = useCallback(
+    (ids: string[] | null) => {
+      if (phone) return bringIntoView(ids);
+      setTimeout(() => {
+        const added = getNodes().filter((node) => (ids ? ids.includes(node.id) : node.selected));
+        const room = document.querySelector('.react-flow')?.getBoundingClientRect();
+        if (added.length === 0 || !room) return;
+        const inView = added.every((node) => {
+          const block = document.querySelector(`.react-flow__node[data-id="${CSS.escape(node.id)}"]`)?.getBoundingClientRect();
+          return block && block.left >= room.left && block.right <= room.right && block.top >= room.top && block.bottom <= room.bottom;
+        });
+        if (inView) return;
+        if (added.length > 1) return void fitView({ duration: 300, maxZoom: 1, padding: 0.1 });
+        const { x, y, width, height } = boundsOf(asCanvas(added, []).nodes);
+        void setCenter(x + width / 2, y + height / 2, { zoom: getViewport().zoom, duration: 300 });
+      }, 150);
+    },
+    [phone, bringIntoView, getNodes, fitView, setCenter, getViewport],
   );
 
   // A failed step, chosen with its Output open.
@@ -222,23 +243,15 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
     if (!toolToAdd && (nodes.length === 0 || untouchedStart(nodes))) openStart();
   }, [opened, toolToAdd, nodes, openStart]);
 
-  // On a phone only a tap opens the panel. A block that comes chosen, such as a new step, leaves
-  // the canvas in view.
-  const onSelectionChange: OnSelectionChangeFunc = useCallback(
-    ({ nodes: selected }) => {
-      const next = selected.length === 1 ? selected[0].id : null;
-      setChosen(next);
-      if (next && !phone) setPanelShown(true);
-    },
-    [phone],
-  );
+  // Where the panel goes over the canvas, only a click or Enter on a block opens it. A block that
+  // comes chosen, such as a new step, leaves the canvas in view.
+  const onSelectionChange: OnSelectionChangeFunc = useCallback(({ nodes: selected }) => setChosen(selected.length === 1 ? selected[0].id : null), []);
   const onNodeOpen = useCallback(
     (id: string) => {
-      if (!phone) return;
       setChosen(id);
       openSide('panel', id);
     },
-    [phone, openSide],
+    [openSide],
   );
 
   // After a reload the entry still has the panel open: the same block comes chosen again, or the
@@ -301,9 +314,12 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const order = useMemo(() => typesInCatalogue(tools), [tools]);
   const context = chosenNode && given.length ? `Can come after ${chosenNode.data.label}, they take ${given[0]}` : COMMON_STEPS;
 
+  // The start stays only while there is nothing to work on.
+  const closeStart = () => !phone && setChooserShown(null);
   const add = (tool: Tool) => {
     const after = chosen;
-    Promise.resolve(addTool(tool.name)).then(() => bringIntoView(null, after));
+    closeStart();
+    Promise.resolve(addTool(tool.name)).then(() => (phone ? bringIntoView(null, after) : showNew(null)));
     if (listOpen) closeList();
   };
 
@@ -349,12 +365,25 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   const takeFiles = async (files: File[]) => {
     const { files: read, problems } = await readFiles(files);
     for (const problem of problems) toast({ title: problem, kind: 'error' });
-    workflow.takeFiles(read);
+    showNew(workflow.takeFiles(read));
+  };
+
+  // An empty data block with its panel open, to type in. On a phone the panel takes the place of
+  // the start, so going back leads to the canvas.
+  const typeData = () => {
+    const id = workflow.addData();
+    setChosen(id);
+    setTab('about');
+    closeStart();
+    openSide('panel', id);
+    if (!phone) showNew([id]);
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>('aside[aria-label="Panel"] textarea')?.focus(), 200);
   };
 
   // A workflow file let go of over the canvas is imported, and other files become data.
   const dropFiles = async (files: File[]) => {
     const isJson = (file: File) => file.name.toLowerCase().endsWith('.json');
+    closeStart();
     for (const file of files.filter(isJson)) await importText(await file.text());
     const data = files.filter((file) => !isJson(file));
     if (data.length > 0) await takeFiles(data);
@@ -362,7 +391,7 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
 
   const putTemplate = async (template: Template) => {
     try {
-      if (await bring(await loadTemplate(template), template.name)) showChooser(null);
+      if (await bring(withExampleNames(await loadTemplate(template), workflowRules), template.name)) showChooser(null);
     } catch (error) {
       toast({ title: `${template.name} could not be loaded.`, body: message(error), kind: 'error' });
     }
@@ -526,14 +555,15 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
                 phone={phone}
                 closeLabel={empty ? 'Start with an empty canvas' : 'Close'}
                 onFile={async () => {
-                  const files = await chooseFiles(ACCEPT);
+                  const files = await chooseFiles();
                   if (files.length === 0) return;
                   showChooser(null);
                   await takeFiles(files);
                 }}
+                onType={typeData}
                 onExample={(type) => {
                   showChooser(null);
-                  workflow.addExample(type);
+                  showNew([workflow.addExample(type)]);
                 }}
                 onTemplates={() => showChooser({ view: 'templates', template: null })}
                 onImport={() => {
