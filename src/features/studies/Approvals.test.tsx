@@ -428,6 +428,7 @@ describe('the runs', () => {
     let panel = screen.getByRole('region', { name: 'The run' });
     expect(within(panel).getByText("A step stopped with an error. Its log stays in node-a, where the manager can read it. Write to the node's manager, or change the workflow.")).toBeTruthy();
     expect(within(panel).queryByRole('link', { name: /Run again/ })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Cancel this run' })).toBeNull();
     await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'Copy what happened' })));
     expect(copied[0]).toContain('Node: node-a\nRun: j1 (request req-j1)');
     expect(copied[0]).toContain('Reason: A step stopped with an error.');
@@ -473,6 +474,38 @@ describe('the runs', () => {
     await withRuns(made, (o) => [refused(o), job('j2', o, '2027-01-10T11:00:00Z', [{ node: 'node-b', state: 'partial_delivered' }], 'complete')]);
     card();
     expect(screen.queryByText('Your access is not approved yet')).toBeNull();
+  });
+
+  it('shows in the box that the node took its approval back after the run, and keeps the run in the panel', async () => {
+    const made = await make({
+      decide: async (sign, own, studyDigest) => {
+        const base = { ...V.decisions[1].decision, subject_hash: own, study_digest: studyDigest };
+        return [
+          at('node-a', 'approved', [await sign('node-a', { ...base, node: 'node-a' })]),
+          at('node-b', 'withdrawn', [await sign('node-b', { ...base, node: 'node-b', action: 'withdraw', at: '2027-01-10T11:00:00Z' })]),
+        ];
+      },
+    });
+    await withRuns(made, (o) => [job('j1', o, '2027-01-10T10:00:00Z', [{ node: 'node-a', state: 'partial_delivered' }, { node: 'node-b', state: 'partial_delivered' }], 'complete')]);
+    show(made);
+    expect(box('node-b').getAttribute('aria-label')).toMatch(/node-b: Approval taken back$/);
+    fireEvent.click(box('node-b'));
+    expect(within(screen.getByRole('region', { name: 'The run' })).getByText('Results ready')).toBeTruthy();
+  });
+
+  it('leaves out a refusal for the data when a newer run went through in that node, with another workflow', async () => {
+    const made = await make({ ...approving, workflows: 2 });
+    const [w1, w2] = made.study.approvals!.map((a) => a.stored.digest);
+    const d = await made.keys.sign('node-b', { schema: 'biochef.node-decision.v1', node: 'node-b', action: 'refuse', subject_id: 'req-j1', subject_hash: null, reason: 'visa_missing' });
+    // The newer run is of the workflow that comes first, so the order of the rows does not decide.
+    const jobs = [job('j1', w2, '2027-01-10T10:00:00Z', [{ node: 'node-b', state: 'refused', refusal: d }], 'incomplete'), job('j2', w1, '2027-01-10T11:00:00Z', [{ node: 'node-b', state: 'running' }])];
+    made.study.runs = await runsFrom(jobs, [w1, w2], { nodes: made.list.list.nodes, expired: false });
+    render(<AccessCard study={made.study} version={made.stored} list={made.list} />);
+    expect(screen.queryByText('Your access is not approved yet')).toBeNull();
+    cleanup();
+    made.study.runs = await runsFrom(jobs.slice(0, 1), [w1, w2], { nodes: made.list.list.nodes, expired: false });
+    render(<AccessCard study={made.study} version={made.stored} list={made.list} />);
+    expect(screen.getByText('Your access is not approved yet')).toBeTruthy();
   });
 
   it('asks before cancelling, and says why when the run ended meanwhile', async () => {

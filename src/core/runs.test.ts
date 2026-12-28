@@ -21,6 +21,8 @@ describe('the runs of a study', () => {
     expect(latestTasks(jobs, ['sha256:w']).has('sha256:gone')).toBe(false);
     expect(changing(jobs[0])).toBe(true);
     expect(changing(jobs[2])).toBe(false);
+    // The run is still open while a node has not sent all of it, but nothing in these tasks changes any more.
+    expect(changing(job('x', '2027-01-05T00:00:00Z', [task('node-a', 'partial_delivered'), task('node-b', 'failed')]))).toBe(false);
   });
 
   it('says each state in the words of the screen, and one it does not know as it came', () => {
@@ -77,6 +79,10 @@ describe('the runs of a study', () => {
     expect(await checkRefusal(j, t(decision), list)).toBe('signed');
     expect(await checkRefusal(j, t(decision, signature.replace(/^./, (c) => (c === 'A' ? 'B' : 'A'))), list)).toBe('not signed');
     expect(await checkRefusal(j, t({ ...decision, subject_id: 'req-other' }), list)).toBe('not signed');
+    // Signed by the node, but about another request.
+    const other = { ...decision, subject_id: 'req-other' };
+    const otherSig = base64url(new Uint8Array(await crypto.subtle.sign('Ed25519', pair.privateKey, canonical(other))));
+    expect(await checkRefusal(j, t(other, otherSig), list)).toBe('not signed');
     expect(await checkRefusal(j, t({ ...decision, reason: 'expired' }), list)).toBe('not signed');
     expect(await checkRefusal(j, t(decision), { ...list, expired: true })).toBe('not checked');
     expect(await checkRefusal(j, t(decision), { nodes: [], expired: false })).toBe('not signed');
