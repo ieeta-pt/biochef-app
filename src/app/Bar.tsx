@@ -8,6 +8,7 @@ import mark from './logo/BioChefMark.svg';
 import logo from './logo/BioChefTeal.svg';
 import { Account } from './Account';
 import { barItem } from './barLook';
+import { settings } from '../services/settings';
 import { places } from './places';
 import type { Place } from './places';
 
@@ -30,6 +31,8 @@ function storeOpen(open: boolean) {
     // Without storage the bar still opens and closes. It only forgets.
   }
 }
+
+const shown = () => places.filter((place) => !place.studies || settings().studies);
 
 function isHere(place: Place, pathname: string): boolean {
   const section = place.section ?? place.to;
@@ -68,11 +71,11 @@ function Item({ place, wide, here }: { place: Place; wide: boolean; here: boolea
 function Items({ wide, pathname, accountSide }: { wide: boolean; pathname: string; accountSide?: 'top' }) {
   return (
     <>
-      {places.filter((place) => !place.bottom).map((place) => (
+      {shown().filter((place) => !place.bottom).map((place) => (
         <Item key={place.to} place={place} wide={wide} here={isHere(place, pathname)} />
       ))}
       <div className="min-h-3 grow" />
-      {places.filter((place) => place.bottom).map((place) => (
+      {shown().filter((place) => place.bottom).map((place) => (
         <Item key={place.to} place={place} wide={wide} here={!place.external && isHere(place, pathname)} />
       ))}
       <Account wide={wide} side={accountSide} />
@@ -94,7 +97,7 @@ const iconButton = `m-0 inline-flex size-11 shrink-0 cursor-pointer items-center
 function Row({ pathname }: { pathname: string }) {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [pathname]);
-  const here = places.find((place) => !place.external && isHere(place, pathname));
+  const here = shown().find((place) => !place.external && isHere(place, pathname));
   return (
     <header id="bar" className="box-border flex h-14 w-full items-center gap-2.5 border-0 border-b border-solid border-line-soft bg-rail pr-1.5 pl-3 font-sans">
       <Link to="/explore/tools" aria-label="BioChef" className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-brand ${focusRing}`}>

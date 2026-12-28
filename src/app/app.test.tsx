@@ -7,6 +7,7 @@ import App from './App';
 vi.mock('../features/explore/ExplorePage', () => ({ default: () => <p>The tools</p> }));
 vi.mock('../pages/ToolsPage', () => ({ default: ({ toolId }: { toolId: string }) => <p>Trying {toolId}</p> }));
 vi.mock('./BuildPage', () => ({ default: () => <p>The builder</p> }));
+vi.mock('../features/studies/StudiesPage', () => ({ default: () => <p>The list of studies</p> }));
 vi.mock('../pages/AboutPage', async () => {
   throw new Error('The file did not come');
 });
@@ -195,6 +196,30 @@ describe('the bar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip to the page' }));
     expect(document.activeElement?.id).toBe('page');
     expect(window.location.hash).toBe('#/build');
+  });
+});
+
+describe('the studies', () => {
+  it('are not in the bar, and have no address, when the server has no studies', async () => {
+    await open('#/studies');
+    expect(screen.queryByRole('link', { name: 'Studies' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'This page does not exist' })).toBeTruthy();
+  });
+
+  it('are in the bar when the server has studies, and ask someone who has not signed in to sign in', async () => {
+    await useSettings(STUDIES);
+    await open('#/studies');
+    expect(screen.getByRole('link', { name: 'Studies' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: 'Sign in with LS Login' })).toBeTruthy();
+    expect(screen.queryByText('The list of studies')).toBeNull();
+  });
+
+  it('show the list to someone signed in', async () => {
+    await useSettings(STUDIES);
+    sessionStorage.setItem('biochef.login.session', JSON.stringify(ana));
+    await open('#/studies');
+    expect(screen.getByText('The list of studies')).toBeTruthy();
+    expect(document.title).toBe('Studies · BioChef');
   });
 });
 

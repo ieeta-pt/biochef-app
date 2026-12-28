@@ -1,4 +1,4 @@
-import { BookOpen, Compass, Info, Workflow } from 'lucide-react';
+import { BookOpen, ClipboardList, Compass, Info, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export interface Place {
@@ -11,12 +11,15 @@ export interface Place {
   section?: string;
   external?: boolean;
   bottom?: boolean;
+  // Only when this BioChef has studies.
+  studies?: boolean;
 }
 
 // The places in the bar, in order. Each page adds itself here.
 export const places: Place[] = [
   { label: 'Explore', icon: Compass, to: '/explore/tools', section: '/explore' },
   { label: 'Builder', wideLabel: 'Workflow Builder', icon: Workflow, to: '/build' },
+  { label: 'Studies', icon: ClipboardList, to: '/studies', section: '/studies', studies: true },
   { label: 'About', icon: Info, to: '/about', bottom: true },
   { label: 'Tutorials', icon: BookOpen, to: 'https://home.biochef.app/workflows/#tutorials', external: true, bottom: true },
 ];

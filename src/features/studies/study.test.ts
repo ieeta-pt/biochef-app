@@ -1,0 +1,220 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReadList } from '../../services/siteList';
+import type { StudySummary, StudyView } from '../../services/studies';
+import { at, nodeKeys, realList, summary, V, version, view } from './fixtures';
+import { ApiError, NeedsLogin, NotFound } from '../../services/http';
+import { isRead, loadStudies, loadStudy, news, studyName } from './study';
+
+const svc = vi.hoisted(() => ({
+  me: 'b@example.org',
+  views: new Map<string, unknown>(),
+  list: [] as unknown[],
+  nodes: null as unknown,
+  requests: [] as unknown[],
+  invitations: [] as unknown[],
+  open: 0,
+  most: 0,
+}));
+
+vi.mock('../../services/login/login', async (original) => ({
+  ...(await original<typeof import('../../services/login/login')>()),
+  session: () => ({ person: { issuer: 'https://login.test/', sub: svc.me } }),
+}));
+vi.mock('../../services/siteList', async (original) => ({
+  ...(await original<typeof import('../../services/siteList')>()),
+  readSiteList: async () => svc.nodes,
+}));
+vi.mock('../../services/studies', () => ({
+  studies: {
+    list: async () => svc.list,
+    view: async (id: string) => {
+      svc.open++;
+      svc.most = Math.max(svc.most, svc.open);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      svc.open--;
+      const found = svc.views.get(id);
+      if (found instanceof Error) throw found;
+      return found;
+    },
+    draft: async () => ({ study_id: V.study_id, draft: V.draft }),
+    joinRequests: async () => svc.requests,
+    invitations: async () => svc.invitations,
+  },
+}));
+
+const NOW = new Date('2027-01-10T12:00:00Z');
+const said = async (s: StudySummary, v: StudyView | null, nodes: ReadList = svc.nodes as ReadList) => {
+  if (v) svc.views.set(s.study_id, v);
+  return news(await loadStudy(s, nodes), NOW).text;
+};
+
+beforeEach(() => {
+  svc.me = 'b@example.org';
+  svc.views.clear();
+  svc.nodes = realList();
+  svc.requests = [];
+  svc.invitations = [];
+  svc.most = 0;
+});
+
+describe('what is happening in a study', () => {
+  it('trusts the decision the node signed, as it came', async () => {
+    svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])])]));
+    const loaded = await loadStudy(summary(), realList());
+    expect(loaded.nodes.map((n) => n.state)).toEqual(['approved']);
+    expect(news(loaded, NOW).text).toBe('Ready for a workflow');
+  });
+
+  it('says when it ended, first of all', async () => {
+    expect(await said(summary(), view([version([at('node-a', 'pending')])]), realList())).toBe('Waiting for node-a');
+    const later = new Date('2027-07-01T00:00:00Z');
+    svc.views.set(V.study_id, view([version([at('node-a', 'pending')])]));
+    expect(news(await loadStudy(summary(), realList()), later).text).toBe('Ended on 30 June 2027');
+    // An end signed for an earlier day counts from that day.
+    const end = { ...V.study_end, ends_at: '2027-01-05T23:59:59Z' } as unknown as StudyView['end'];
+    expect(await said(summary(), view([version([at('node-a', 'pending')])], { end }), realList())).toBe('Ended on 5 January 2027');
+  });
+
+  it('tells whoever created it, before version 1, who is missing', async () => {
+    svc.requests = [{ accepted: false, left_at: null }, { accepted: true, left_at: null }];
+    svc.invitations = [{ state: 'sent' }, { state: 'not_sent' }, { state: 'used' }, { state: 'expired' }];
+    expect(await said(summary({ role: 'proposer', latest_version: null }), view([]))).toBe('Not signed yet, 1 person to confirm and 2 invitations not answered yet');
+    svc.requests = [];
+    svc.invitations = [];
+    expect(await said(summary({ role: 'proposer', latest_version: null }), view([]))).toBe('Not signed yet');
+  });
+
+  it('tells whoever asked to join who has to confirm them', async () => {
+    expect(await said(summary({ role: 'pending', latest_version: null }), null)).toBe('Waiting for Researcher A to confirm you');
+    expect(await said(summary({ role: 'pending', proposer_name: null }), null)).toBe('Waiting for whoever created the study to confirm you');
+  });
+
+  it('asks a member to sign the version, and not whoever proposed it', async () => {
+    const unsigned = view([version([at('node-a', 'pending')], { acceptances: [] })]);
+    expect(await said(summary(), unsigned)).toBe('Waiting for you to sign version 1');
+    svc.me = 'a@example.org';
+    expect(await said(summary({ role: 'proposer' }), unsigned)).toBe('Waiting for node-a');
+  });
+
+  describe('with what each node decided', () => {
+    it('says which node refused it or took its approval back, and which ones it waits for', async () => {
+      const { list, sign } = await nodeKeys(['node-a', 'node-b', 'node-c']);
+      const yes = await sign('node-a');
+      const no = await sign('node-b', { action: 'refuse' });
+      const back = [await sign('node-c'), await sign('node-c', { action: 'withdraw', at: '2026-12-24T11:00:00Z' })];
+      const s = summary({ nodes: ['node-a', 'node-b', 'node-c'] });
+      expect(await said(s, view([version([at('node-a', 'approved', [yes]), at('node-b', 'refused', [no]), at('node-c', 'pending')])]), list)).toBe('node-b refused it');
+      expect(await said(s, view([version([at('node-a', 'approved', [yes]), at('node-b', 'pending'), at('node-c', 'withdrawn', back)])]), list)).toBe('node-c took back its approval');
+      expect(await said(s, view([version([at('node-a', 'approved', [yes]), at('node-b', 'refused', [no]), at('node-c', 'withdrawn', back)])]), list)).toBe(
+        'node-b refused it, and node-c took back its approval',
+      );
+      expect(await said(s, view([version([at('node-a', 'approved', [yes]), at('node-b', 'pending'), at('node-c', 'pending')])]), list)).toBe('Waiting for node-b and node-c');
+    });
+
+    it('is ready for a workflow when all accepted, and then says how many accepted', async () => {
+      const { list, sign } = await nodeKeys(['node-a', 'node-b', 'node-c']);
+      const all = view([version(await Promise.all(['node-a', 'node-b', 'node-c'].map(async (n) => at(n, 'approved', [await sign(n)]))))]);
+      expect(await said(summary(), all, list)).toBe('Ready for a workflow');
+      const workflow = { digest: 'sha256:w', study_version: 1, withdrawn: false } as StudyView['workflows'][number];
+      expect(await said(summary(), { ...all, workflows: [workflow] }, list)).toBe('Accepted by all 3 nodes');
+      expect(await said(summary(), { ...all, workflows: [{ ...workflow, withdrawn: true }] }, list)).toBe('Ready for a workflow');
+    });
+
+    it('never counts an approval whose signature is another', async () => {
+      const { list, sign } = await nodeKeys(['node-a']);
+      const good = await sign('node-a');
+      const other = await sign('node-a', { comment: 'something else' });
+      const swapped = { ...good, signature: other.signature };
+      svc.views.set(V.study_id, view([version([at('node-a', 'approved', [swapped])])]));
+      const loaded = await loadStudy(summary(), list);
+      expect(loaded.nodes[0].state).toBe('not verified');
+      expect(news(loaded, NOW)).toEqual({ text: "Not verified. node-a's signature does not match the list of nodes.", tone: 'problem' });
+    });
+
+    it('never counts a signed refusal that the registry calls an approval', async () => {
+      const { list, sign } = await nodeKeys(['node-a']);
+      const no = await sign('node-a', { action: 'refuse' });
+      svc.views.set(V.study_id, view([version([at('node-a', 'approved', [no])])]));
+      const loaded = await loadStudy(summary(), list);
+      expect(loaded.nodes[0].state).toBe('not verified');
+      expect(news(loaded, NOW).tone).toBe('problem');
+    });
+
+    it('trusts no decision with a list of nodes past its date', async () => {
+      const expired = { ...realList(), expired: true };
+      svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])])]));
+      const loaded = await loadStudy(summary(), expired);
+      expect(loaded.nodes[0].state).toBe('not checked');
+      expect(news(loaded, NOW)).toEqual({ text: 'Not checked, because the list of nodes is past its date', tone: 'problem' });
+      // A node that has not decided waits all the same.
+      expect(await said(summary(), view([version([at('node-a', 'pending')])]), expired)).toBe('Waiting for node-a');
+    });
+
+    it('counts an approval only for the version the page shows', async () => {
+      const other = { ...V.version, goal: 'Something else' } as unknown as StudyView['versions'][number]['study_version'];
+      svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]])], { study_version: other })]));
+      expect((await loadStudy(summary(), realList())).nodes[0].state).toBe('not verified');
+    });
+
+    it('shows the day and the comment only of a decision that checks', async () => {
+      const { list, sign } = await nodeKeys(['node-a']);
+      const no = await sign('node-a', { action: 'refuse', comment: 'Only for cancer research' });
+      const refused = view([version([at('node-a', 'refused', [no])])]);
+      svc.views.set(V.study_id, refused);
+      expect((await loadStudy(summary(), list)).nodes[0]).toMatchObject({ comment: 'Only for cancer research', at: no.decision.at });
+      const forged = { ...no, decision: { ...no.decision, comment: 'Write to me at evil.example' } };
+      svc.views.set(V.study_id, view([version([at('node-a', 'refused', [forged])])]));
+      expect((await loadStudy(summary(), list)).nodes[0]).toMatchObject({ state: 'not verified', comment: null, at: null });
+      svc.views.set(V.study_id, refused);
+      expect((await loadStudy(summary(), { ...list, list: { ...list.list, nodes: [] } })).nodes[0]).toMatchObject({ state: 'gone', comment: null, at: null });
+    });
+
+    it('says when a node is no longer in the list of nodes', async () => {
+      svc.views.set(V.study_id, view([version([at('node-a', 'approved', [V.decisions[0]]), at('node-z', 'approved', [V.decisions[0]])])]));
+      const loaded = await loadStudy(summary(), realList());
+      expect(loaded.nodes.map((n) => n.state)).toEqual(['approved', 'gone']);
+      expect(news(loaded, NOW).text).toBe('node-z is no longer in the list of nodes');
+    });
+  });
+});
+
+describe('the list of studies', () => {
+  it('reads fifty studies, a few at a time', async () => {
+    svc.list = Array.from({ length: 50 }, (_, i) => summary({ study_id: `sha256:${i}`, name: `Study ${i}` }));
+    for (let i = 0; i < 50; i++) svc.views.set(`sha256:${i}`, view([version([at('node-a', 'approved', [V.decisions[0]])])]));
+    const { studies } = await loadStudies();
+    expect(studies).toHaveLength(50);
+    expect(studies.map((s) => s.summary.name)).toEqual(Array.from({ length: 50 }, (_, i) => `Study ${i}`));
+    expect(svc.most).toBeLessThanOrEqual(6);
+    expect(svc.most).toBeGreaterThan(1);
+  });
+
+  it('keeps the others when one cannot be read, and forgets one the person is no longer in', async () => {
+    svc.list = ['sha256:1', 'sha256:2', 'sha256:3'].map((study_id) => summary({ study_id }));
+    svc.views.set('sha256:1', view([]));
+    svc.views.set('sha256:2', new ApiError('The studies registry answered 500.', 500));
+    svc.views.set('sha256:3', new NotFound('The studies registry does not have it.', 404));
+    const { studies } = await loadStudies();
+    expect(studies.map((s) => [s.summary.study_id, isRead(s)])).toEqual([['sha256:1', true], ['sha256:2', false]]);
+    await expect(loadStudies('sha256:2')).rejects.toThrow('The studies registry answered 500.');
+    svc.views.set('sha256:1', new ApiError('The studies registry is not answering.'));
+    await expect(loadStudies()).rejects.toThrow(ApiError);
+    svc.views.set('sha256:1', view([]));
+    svc.views.set('sha256:2', new NeedsLogin());
+    await expect(loadStudies()).rejects.toThrow(NeedsLogin);
+  });
+
+  it('calls a study without a name by the start of what it is for', () => {
+    expect(studyName({ name: ' Rare variants ', goal: 'x' })).toBe('Rare variants');
+    expect(studyName({ name: null, goal: 'To count reads' })).toBe('To count reads');
+    expect(studyName({ name: '', goal: 'word '.repeat(800) })).toBe(`${'word '.repeat(24).trim()}…`);
+  });
+
+  it('reads only the study asked for', async () => {
+    svc.list = [summary({ study_id: 'sha256:1' }), summary({ study_id: 'sha256:2' })];
+    svc.views.set('sha256:2', view([]));
+    expect((await loadStudies('sha256:2')).studies.map((s) => s.summary.study_id)).toEqual(['sha256:2']);
+    expect((await loadStudies('not-a-study')).studies).toEqual([]);
+  });
+});
