@@ -1,8 +1,24 @@
 // taken and converted from:
 // https://reactflow.dev/examples/layout/node-collisions
 
-function getBoxesFromNodes(nodes, margin = 0) {
-  const boxes = new Array(nodes.length);
+interface Sized {
+  position: { x: number; y: number };
+  width?: number;
+  height?: number;
+  measured?: { width?: number; height?: number };
+}
+
+interface Box<N> {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  node: N;
+  moved: boolean;
+}
+
+function getBoxesFromNodes<N extends Sized>(nodes: N[], margin = 0) {
+  const boxes = new Array<Box<N>>(nodes.length);
 
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
@@ -20,8 +36,8 @@ function getBoxesFromNodes(nodes, margin = 0) {
   return boxes;
 }
 
-export const resolveCollisions = (
-  nodes,
+export const resolveCollisions = <N extends Sized>(
+  nodes: N[],
   { maxIterations = 50, overlapThreshold = 0.5, margin = 0 } = {}
 ) => {
   const boxes = getBoxesFromNodes(nodes, margin);

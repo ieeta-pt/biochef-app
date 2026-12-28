@@ -34,8 +34,8 @@ module.exports = {
   module: {
     rules: [
       {
-        test: /\.(js|tsx?)$/,
-        exclude: /node_modules|public\/wasm/,
+        test: /\.tsx?$/,
+        exclude: /node_modules/,
         use: {
           loader: 'babel-loader',
           options: {

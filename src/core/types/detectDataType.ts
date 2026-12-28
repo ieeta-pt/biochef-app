@@ -20,7 +20,7 @@ const BINARY_MAGIC = {
   YAK:  [0x59, 0x41, 0x4b, 0x02],   // "YAK\x02" (yak k-mer hash table)
 };
 
-function validateFasta(content) {
+function validateFasta(content: string) {
   const lines = content?.trim().split('\n');
   if (!lines || lines[0][0] !== '>') return false;
 
@@ -28,7 +28,7 @@ function validateFasta(content) {
   return sequence && /^[A-Z*.\-\s]+$/i.test(sequence);
 }
 
-function validateMultiFasta(content) {
+function validateMultiFasta(content: string) {
   if (!content) return false
 
   const headerCount = (content.match(/>/g) || []).length;
@@ -41,7 +41,7 @@ function validateMultiFasta(content) {
   return entries.every(entry => validateFasta('>' + entry.trim()));
 }
 
-function validateEfa(content) {
+function validateEfa(content: string) {
   if (!content) return false;
 
   const sections = content
@@ -58,7 +58,7 @@ function validateEfa(content) {
   });
 }
 
-function validateFastq(content) {
+function validateFastq(content: string) {
   const lines = content?.trim().split('\n');
 
   if (lines.length % 4 !== 0) return false;
@@ -85,45 +85,45 @@ function validateFastq(content) {
   return true;
 }
 
-function validateDNA(content) {
+function validateDNA(content: string) {
   return /^[ACGTN]+$/i.test(content.trim());
 }
 
-function validateRNA(content) {
+function validateRNA(content: string) {
   return /^[ACGUN]+$/i.test(content.trim());
 }
 
-function validateAminoAcids(content) {
+function validateAminoAcids(content: string) {
   return /^[ACDEFGHIKLMNPQRSTUVWY-]+$/i.test(content.trim());
 }
 
-function validatePackagedFastq(content) {
+function validatePackagedFastq(content: string) {
   // ???????
 }
 
-function validateNum(content) {
+function validateNum(content: string) {
   const lines = content.trim().split('\n');
 
   return lines.every(line => /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(line.trim()));
 }
 
-function validateBin(content) {
+function validateBin(content: string) {
   const lines = content.trim().split('\n');
 
   return lines.every(line => /^[01]+$/.test(line.trim()));
 }
 
-function validateBed(content) {
+function validateBed(content: string) {
   if (!content) return false;
   const lines = content.trim().split('\n');
   return lines.every(line => {
     if (line.startsWith('track') || line.startsWith('browser')) return true;
     const fields = line.split('\t');
-    return fields.length >= 3 && !isNaN(fields[1]) && !isNaN(fields[2]);
+    return fields.length >= 3 && !isNaN(Number(fields[1])) && !isNaN(Number(fields[2]));
   });
 }
 
-function validateGff(content) {
+function validateGff(content: string) {
   if (!content) return false;
   const lines = content.trim().split('\n');
   return lines.every(line => {
@@ -132,14 +132,14 @@ function validateGff(content) {
     if (fields.length !== 9) return false;
 
     const [, , , start, end, , strand, phase] = fields;
-    return !isNaN(start) &&
-      !isNaN(end) &&
+    return !isNaN(Number(start)) &&
+      !isNaN(Number(end)) &&
       ['+', '-', '.'].includes(strand) &&
       ['0', '1', '2', '.'].includes(phase);
   });
 }
 
-function validateGtf(content) {
+function validateGtf(content: string) {
   if (!content?.trim()) return false;
 
   for (const line of content.trim().split('\n')) {
@@ -156,7 +156,7 @@ function validateGtf(content) {
   return true;
 }
 
-function validatePaf(content) {
+function validatePaf(content: string) {
   if (!content?.trim()) return false;
 
   for (const line of content.trim().split('\n')) {
@@ -174,7 +174,7 @@ function validatePaf(content) {
   return true;
 }
 
-function validateGaf(content) {
+function validateGaf(content: string) {
   if (!content?.trim()) return false;
 
   for (const line of content.trim().split('\n')) {
@@ -192,7 +192,7 @@ function validateGaf(content) {
   return true;
 }
 
-function validateWig(content) {
+function validateWig(content: string) {
   if (!content?.trim()) return false;
 
   const number = /^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
@@ -231,7 +231,7 @@ function validateWig(content) {
   return hasData;
 }
 
-function validateGfa(content) {
+function validateGfa(content: string) {
   if (!content?.trim()) return false;
 
   let hasSegment = false;
@@ -250,7 +250,7 @@ function validateGfa(content) {
   return hasSegment;
 }
 
-function validateRgfa(content) {
+function validateRgfa(content: string) {
   if (!validateGfa(content)) return false;
 
   // rGFA is GFA whose every segment carries its stable sequence (SN), its
@@ -266,7 +266,7 @@ function validateRgfa(content) {
   return true;
 }
 
-function validateClustal(content) {
+function validateClustal(content: string) {
   if (!content?.trim()) return false;
 
   const lines = content.trim().split('\n');
@@ -290,7 +290,7 @@ function validateClustal(content) {
   return hasSequence;
 }
 
-function validateSnd(content) {
+function validateSnd(content: string) {
   // bhtsne's SND table: optional '#' header, then one row per sample,
   // a name followed by tab-separated numbers, every row the same width
   if (!content?.trim()) return false;
@@ -308,7 +308,7 @@ function validateSnd(content) {
   return width !== null;
 }
 
-function validateScoringMatrix(content) {
+function validateScoringMatrix(content: string) {
   // NCBI/BLAST substitution matrix: '#' comments, a header of residue
   // letters, then one row per letter with that letter and an integer
   // score for every column (NUC.4.2 has more rows than columns)
@@ -335,7 +335,7 @@ function validateScoringMatrix(content) {
   return rows.size > 0;
 }
 
-function validateVcf(content) {
+function validateVcf(content: string) {
   if (!content) return false;
   const lines = content.trim().split(/\r?\n/);
   let headerFound = false;
@@ -372,7 +372,7 @@ function validateVcf(content) {
 // as <NON_REF>, DeepVariant as <*> and bcftools call -g as "."; GATK also
 // declares its block bands in ##GVCFBlock lines. A structural variant's END
 // (ALT <DEL> and the like) is not a block.
-function validateGvcf(content) {
+function validateGvcf(content: string) {
   if (!validateVcf(content)) return false;
   for (const line of content.trim().split(/\r?\n/)) {
     if (line.startsWith('##GVCFBlock')) return true;
@@ -388,13 +388,13 @@ function validateGvcf(content) {
 // view -S, vt subset -s and the like read them. A name cannot hold a tab,
 // which separates the columns of a VCF, and a line opening with '>', '@' or
 // '#' is a FASTA, FASTQ or VCF header, not a name.
-function validateSampleList(content) {
+function validateSampleList(content: string) {
   if (!content?.trim()) return false;
   return content.trim().split(/\r?\n/).every(line =>
     line.trim() && !line.includes('\t') && !'>@#'.includes(line[0]));
 }
 
-function validateList(content) {
+function validateList(content: string) {
   if (!content.trim()) return false;
   const lines = content.split('\n');
   return lines.every(line => {
@@ -404,7 +404,7 @@ function validateList(content) {
   });
 }
 
-function validateSam(content) {
+function validateSam(content: string) {
   if (!content) {
     return false;
   }
@@ -441,7 +441,7 @@ function validateSam(content) {
   return true;
 }
 
-function validateBinWithMagic(content, magic) {
+function validateBinWithMagic(content: Uint8Array, magic: number[]) {
   if (!content) {
     return false;
   }
@@ -469,9 +469,9 @@ const BGZF_INFLATE_LIMIT = 1 << 20;
 // Inflates the BGZF blocks at the start of content, up to about limit bytes.
 // Returns { data, complete }, or null when content does not start with a
 // BGZF block.
-function bgzfInflate(content, limit = BGZF_INFLATE_LIMIT) {
+function bgzfInflate(content: Uint8Array, limit = BGZF_INFLATE_LIMIT) {
   if (!content || content.length < 18) return null;
-  const parts = [];
+  const parts: Uint8Array[] = [];
   let size = 0;
   let pos = 0;
   while (pos < content.length) {
@@ -508,12 +508,12 @@ function bgzfInflate(content, limit = BGZF_INFLATE_LIMIT) {
   return { data, complete: pos === content.length };
 }
 
-function validateBgzfWithMagic(content, magic) {
+function validateBgzfWithMagic(content: Uint8Array, magic: number[]) {
   const inflated = bgzfInflate(content, magic.length);
   return !!inflated && validateBinWithMagic(inflated.data, magic);
 }
 
-function validateBgzfText(content, textValidator) {
+function validateBgzfText(content: Uint8Array, textValidator: (text: string) => unknown) {
   const inflated = bgzfInflate(content);
   if (!inflated || !inflated.data.length) return false;
   let text = new TextDecoder('utf-8').decode(inflated.data);
@@ -521,65 +521,65 @@ function validateBgzfText(content, textValidator) {
   return textValidator(text);
 }
 
-function validateBam(content) {
+function validateBam(content: Uint8Array) {
   return validateBinWithMagic(content, BINARY_MAGIC.BAM) || validateBgzfWithMagic(content, BINARY_MAGIC.BAM)
 }
 
-function validateTbi(content) {
+function validateTbi(content: Uint8Array) {
   return validateBgzfWithMagic(content, BINARY_MAGIC.TBI)
 }
 
-function validateVcfGz(content) {
+function validateVcfGz(content: Uint8Array) {
   return validateBgzfText(content, validateVcf)
 }
 
-function validateGvcfGz(content) {
+function validateGvcfGz(content: Uint8Array) {
   return validateBgzfText(content, validateGvcf)
 }
 
 // Any other BGZF file, such as a bgzipped BED, GFF or SAM. It comes after the
 // specific BGZF types, so that it only takes what they do not.
-function validateBgzf(content) {
+function validateBgzf(content: Uint8Array) {
   return bgzfInflate(content, 1) !== null
 }
 
-function validateCram(content) {
+function validateCram(content: Uint8Array) {
   return validateBinWithMagic(content, BINARY_MAGIC.CRAM)
 }
 
-function validateBigBed(content) {
+function validateBigBed(content: Uint8Array) {
   return validateBinWithMagic(content, BINARY_MAGIC.BIGBED) || validateBinWithMagic(content, BINARY_MAGIC.BIGBED_BE)
 }
 
-function validateBigWig(content) {
+function validateBigWig(content: Uint8Array) {
   return validateBinWithMagic(content, BINARY_MAGIC.BIGWIG) || validateBinWithMagic(content, BINARY_MAGIC.BIGWIG_BE)
 }
 
-function validateFmd(content) {
+function validateFmd(content: Uint8Array) {
   return validateBinWithMagic(content, BINARY_MAGIC.FMD)
 }
 
-function validateYak(content) {
+function validateYak(content: Uint8Array) {
   return validateBinWithMagic(content, BINARY_MAGIC.YAK)
 }
 
-function validateBai(content) {
+function validateBai(content: Uint8Array) {
   return validateBinWithMagic(content, BINARY_MAGIC.BAI)
 }
 
-function validateMmi(content) {
+function validateMmi(content: Uint8Array) {
   return validateBinWithMagic(content, BINARY_MAGIC.MMI)
 }
 
-function validateCsi(content) {
+function validateCsi(content: Uint8Array) {
   return validateBinWithMagic(content, BINARY_MAGIC.CSI) || validateBgzfWithMagic(content, BINARY_MAGIC.CSI)
 }
 
-function validateBcf(content) {
+function validateBcf(content: Uint8Array) {
   return validateBinWithMagic(content, BINARY_MAGIC.BCF) || validateBgzfWithMagic(content, BINARY_MAGIC.BCF)
 }
 
-function validateNewick(content) {
+function validateNewick(content: string) {
   if (typeof content !== 'string') return false;
   if (content.startsWith('\uFEFF')) content = content.slice(1);
   if (!content.replace(/[ \t\r\n]/g, '')) return false;
@@ -642,7 +642,7 @@ function validateNewick(content) {
   return trees > 0 && depth === 0 && !seenNode;
 }
 
-function validateJson(content) {
+function validateJson(content: string) {
   if (!content?.trim()) return false;
 
   try {
@@ -656,14 +656,14 @@ function validateJson(content) {
 // VCF meta-information lines, "##key=value" or "##key=<...>", as bcftools
 // annotate -h adds to a header; without the #CHROM line, which they would
 // follow
-function validateVcfHeader(content) {
+function validateVcfHeader(content: string) {
   if (!content?.trim()) return false;
   return content.trim().split(/\r?\n/).every(line => /^##[A-Za-z0-9_.-]+=./.test(line));
 }
 
 // A genome file: one line per sequence, its name and its length, as UCSC's
 // chrom.sizes and bedtools' -g files are
-function validateChromSizes(content) {
+function validateChromSizes(content: string) {
   if (!content?.trim()) return false;
   return content.trim().split(/\r?\n/).every(line => {
     const fields = line.split('\t');
@@ -671,7 +671,7 @@ function validateChromSizes(content) {
   });
 }
 
-function validateFai(content) {
+function validateFai(content: string) {
   if (!content || !content.trim()) return false;
 
   const lines = content.trim().split(/\r?\n/);
@@ -694,7 +694,10 @@ function validateFai(content) {
   return true;
 }
 
-const validators = {
+// A text type is checked on the text, a binary one on the bytes.
+type Validator = ((content: string) => unknown) | ((content: Uint8Array) => unknown);
+
+const validators: Record<string, Validator> = {
   fasta: validateFasta,
   multiFasta: validateMultiFasta,
   efa: validateEfa,
@@ -747,23 +750,23 @@ const validators = {
 const allTypes = getTypeDefinitions()
   .map(typeDef => ({
     type: typeDef.id,
-    validator: validators[typeDef.validator],
+    validator: typeDef.validator ? validators[typeDef.validator] : undefined,
     onlyWhenExpected: !!typeDef.onlyWhenExpected,
   }))
   .filter(typeDef => typeDef.validator);
 
 export const detectableTypes = allTypes.map(({ type }) => type);
 
-export function detectDataType(dataValue, allowed = []) {
+export function detectDataType(dataValue: unknown, allowed: string[] = []) {
   return matchType(dataValue, { allowed })
 }
 
-export function detectAllDataTypes(dataValue) {
+export function detectAllDataTypes(dataValue: unknown) {
   return matchType(dataValue, { returnAll: true })
 }
 
-function matchType(dataValue, { allowed = [], returnAll = false }) {
-  const results = []
+function matchType(dataValue: unknown, { allowed = [] as string[], returnAll = false }) {
+  const results: { type: string; isAllowed: number }[] = []
 
   if (!isDataValue(dataValue)) {
     return returnAll ? [] : "UNKNOWN"
@@ -774,7 +777,7 @@ function matchType(dataValue, { allowed = [], returnAll = false }) {
     if (isTypeBinary(type) && dataValue.kind !== "binary") continue
     if (!isTypeBinary(type) && dataValue.kind === "binary") continue
 
-    if (!validator(dataValue.data)) continue
+    if (!(validator as (content: string | Uint8Array) => unknown)(dataValue.data)) continue
 
     const isAllowed = allowed.includes(type) ? 1 : 0
     results.push({ type, isAllowed })
@@ -793,7 +796,7 @@ function matchType(dataValue, { allowed = [], returnAll = false }) {
   return results[0].type
 }
 
-export function detectIsBinaryFile(bytes) {
+export function detectIsBinaryFile(bytes: Uint8Array | null | undefined) {
   if (!bytes || !bytes.length) return false;
 
   // Any gzip, BGZF or not, is binary

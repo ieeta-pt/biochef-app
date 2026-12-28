@@ -8,8 +8,6 @@
     "types": ["node"],
     "strict": true,
     "noEmit": true,
-    "allowJs": true,
-    "checkJs": false,
     "isolatedModules": true,
     "skipLibCheck": true
   },
