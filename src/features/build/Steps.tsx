@@ -118,7 +118,6 @@ function StepRow<T extends ToolSummary>({ tool, add, loading, draggable, order }
       {/* The types go to a line of their own when the name needs the room. The description takes the
           width the name leaves, so a long one moves nothing. */}
       <span className="flex max-w-full min-w-0 flex-auto items-center gap-2.5">
-        <span aria-hidden="true" className="box-border size-2.5 shrink-0 rounded-[3px] border-[1.5px] border-solid border-faint" />
         <span className="flex min-w-0 flex-auto flex-col">
           <span className="font-semibold">{tool.name}</span>
           <span className="w-0 min-w-full truncate text-xs leading-4 text-muted">{tool.description}</span>

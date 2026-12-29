@@ -38,3 +38,10 @@ it('finds every step when a block is chosen: the ones that fit first, and the ot
   expect(add).not.toHaveBeenCalled();
   expect(search.value).toBe('');
 });
+
+it('shows each step without a box before it, as nothing is chosen there', () => {
+  render(<StepList tools={[tool('Grep')]} context="Common steps." add={() => undefined} loading={[]} order={[]} />);
+  const row = screen.getByRole('button', { name: /^Grep/ });
+  expect(row.querySelector('[class*="rounded-[3px]"]')).toBeNull();
+  expect(row.querySelectorAll('[aria-hidden="true"]:empty')).toHaveLength(0);
+});
