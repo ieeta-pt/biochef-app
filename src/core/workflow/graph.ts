@@ -1,7 +1,8 @@
 import type { Canvas, CanvasNode } from './types';
 
 // Each workflow on the canvas, its nodes in the order they run: a node comes
-// after every node that feeds it.
+// after every node that feeds it. A loop, which the canvas does not let anyone make, still
+// gives each of its nodes once.
 export function workflows({ nodes, edges }: Canvas): string[][] {
   const neighbours = new Map<string, Set<string>>(nodes.map((node) => [node.id, new Set<string>()]));
   for (const edge of edges) {
@@ -26,7 +27,7 @@ export function workflows({ nodes, edges }: Canvas): string[][] {
       ordered.push(id);
     };
     const sinks = members.filter((id) => !edges.some((edge) => edge.source === id && members.includes(edge.target)));
-    for (const sink of sinks) visit(sink);
+    for (const id of [...sinks, ...members]) visit(id);
     return ordered;
   };
 

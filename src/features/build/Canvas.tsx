@@ -4,7 +4,7 @@ import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import type { ToolSummary } from '../../core/tools';
-import { connectionFits, connectionProblem, lineOf, typesGiven } from '../../core/workflow/connections';
+import { after, connectionFits, connectionProblem, lineOf, loopProblem, typesGiven } from '../../core/workflow/connections';
 import { boundsOf } from '../../core/workflow/graph';
 import type { Names } from '../../core/workflow/names';
 import type { CanvasNode } from '../../core/workflow/types';
@@ -102,7 +102,9 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
   const canvas = asCanvas(nodes, edges);
   const empty = nodes.length === 0;
 
+  // No line makes a loop, which would leave the workflow with no order to run in.
   const isValidConnection: IsValidConnection = (connection) =>
+    !after(canvas, connection.target).has(connection.source) &&
     connectionFits(nodeOf(getNode(connection.source)), connection.sourceHandle, nodeOf(getNode(connection.target)), connection.targetHandle, workflowRules);
 
   const onConnectEnd = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
@@ -113,7 +115,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
       const [source, sourceHandle, target, targetHandle] = forward
         ? [state.fromNode, state.fromHandle.id, state.toNode, state.toHandle.id]
         : [state.toNode, state.toHandle.id, state.fromNode, state.fromHandle.id];
-      const text = connectionProblem(nodeOf(getNode(source.id)), sourceHandle, nodeOf(getNode(target.id)), targetHandle, workflowRules);
+      const text = loopProblem(canvas, source.id, target.id) ?? connectionProblem(nodeOf(getNode(source.id)), sourceHandle, nodeOf(getNode(target.id)), targetHandle, workflowRules);
       if (text) setRefused({ text, at: screenToFlowPosition({ x: point.clientX, y: point.clientY }) });
       return;
     }
@@ -328,14 +330,16 @@ function Reason({ text, at }: { text: string; at: XYPosition }) {
 // While a connection is pulled over a dot that does not take it, why not, beside it.
 function ConnectionReason() {
   const connection = useConnection();
-  const { getNode } = useReactFlow();
+  const { getNode, getNodes, getEdges } = useReactFlow();
   if (!connection.inProgress || connection.isValid !== false || !connection.toHandle || !connection.toNode) return null;
   if (connection.toHandle.type === connection.fromHandle.type) return null;
   const forward = connection.fromHandle.type === 'source';
   const [source, sourceHandle, target, targetHandle] = forward
     ? [connection.fromNode, connection.fromHandle.id, connection.toNode, connection.toHandle.id]
     : [connection.toNode, connection.toHandle.id, connection.fromNode, connection.fromHandle.id];
-  const text = connectionProblem(nodeOf(getNode(source.id)), sourceHandle, nodeOf(getNode(target.id)), targetHandle, workflowRules);
+  const text =
+    loopProblem(asCanvas(getNodes(), getEdges()), source.id, target.id) ??
+    connectionProblem(nodeOf(getNode(source.id)), sourceHandle, nodeOf(getNode(target.id)), targetHandle, workflowRules);
   if (!text) return null;
   return <Reason text={text} at={connection.to} />;
 }

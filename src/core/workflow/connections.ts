@@ -176,8 +176,8 @@ export interface Source {
   label: string;
 }
 
-// The steps that come after a block, so that none of them can feed it.
-function after(canvas: Canvas, id: string): Set<string> {
+// The block and the steps that come after it, so that none of them can feed it.
+export function after(canvas: Pick<Canvas, 'edges'>, id: string): Set<string> {
   const found = new Set<string>([id]);
   const queue = [id];
   while (queue.length > 0) {
@@ -211,6 +211,13 @@ export function sourcesFor(canvas: Canvas, step: string, input: string, rules: R
     }
   }
   return sources;
+}
+
+// Why a line from one block to another would make a loop, or null when it would not.
+export function loopProblem(canvas: Canvas, source: string, target: string): string | null {
+  if (!after(canvas, target).has(source)) return null;
+  const label = (id: string) => canvas.nodes.find((node) => node.id === id)?.data.label ?? id;
+  return source === target ? `${label(source)} cannot feed itself.` : `${label(source)} comes after ${label(target)}, so it cannot feed it.`;
 }
 
 // The edges with one input of a step fed by another output, or by nothing.
