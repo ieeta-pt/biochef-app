@@ -57,6 +57,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/explore/tools" replace />} />
+      <Route path="/explore" element={<Navigate to="/explore/tools" replace />} />
       <Route path="/explore/tools/*" element={<Screen name="Tools"><ExplorePage /></Screen>} />
       <Route path="/explore/data/*" element={<Screen name="Nodes and data"><ExplorePage /></Screen>} />
       <Route path="/explore/tools/:id/try" element={<TryInTheBuilder />} />
