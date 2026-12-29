@@ -80,11 +80,11 @@ describe('a workflow file', () => {
   });
 
   it('names a file only when what it holds goes too', () => {
-    const named = (out: unknown): WorkflowFile => ({ ...canvas, nodes: [{ id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', fileName: 'maria_silva.vcf', readAs: 'VCF', outputs: { out } } }], edges: [] });
+    const named = (out: unknown): WorkflowFile => ({ ...canvas, nodes: [{ id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', fileName: 'maria_silva.vcf', unzippedFrom: 'maria_silva.vcf.gz', readAs: 'VCF', outputs: { out } } }], edges: [] });
     const words = named({ kind: 'text', data: 'chr1' });
     expect(toFile(words, { withData: false, rules: NO_TOOLS })).not.toContain('maria_silva');
     expect(opened(toFile(words, { withData: false, rules: NO_TOOLS })).nodes[0].data).toMatchObject({ readAs: 'VCF' });
-    expect(opened(toFile(words, { withData: true, rules: NO_TOOLS })).nodes[0].data).toMatchObject({ fileName: 'maria_silva.vcf' });
+    expect(opened(toFile(words, { withData: true, rules: NO_TOOLS })).nodes[0].data).toMatchObject({ fileName: 'maria_silva.vcf', unzippedFrom: 'maria_silva.vcf.gz' });
     // A block with nothing in it is no example either.
     const sample = { ...words, nodes: [{ ...words.nodes[0], data: { ...words.nodes[0].data, label: 'Example VCF' } } as InputNode] };
     expect([false, true].map((withData) => opened(toFile(sample, { withData, rules: NO_TOOLS })).nodes[0].data.label)).toEqual(['Input', 'Example VCF']);

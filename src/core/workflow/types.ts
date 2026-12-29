@@ -46,9 +46,11 @@ interface NodeBase {
   selected?: boolean;
 }
 
-// One file of a data block, for one node of a test.
+// One file of a data block, for one node of a test. unzippedFrom is the .gz it came in, unzipped
+// in the browser.
 export interface NodeFile {
   fileName?: string;
+  unzippedFrom?: string;
   out: unknown;
 }
 
@@ -56,7 +58,6 @@ export interface InputNode extends NodeBase {
   type: 'inputWorkflowNode';
   // The name of the file it holds, and the type chosen for it when its content fits more than one.
   // When each file stands for a node, the first is the one it holds and the others are in moreFiles.
-  // unzippedFrom is the .gz the file came in, unzipped in the browser.
   data: { label: string; outputs?: Record<string, unknown>; fileName?: string; readAs?: string; unzippedFrom?: string; moreFiles?: NodeFile[] };
 }
 

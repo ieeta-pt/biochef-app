@@ -26,6 +26,9 @@ describe('detectDataType', () => {
   it('reads a number as a number, and JSON only when it is an object or a list', () => {
     expect(detectAllDataTypes(makeTextDataValue('1'))).not.toContain('JSON');
     expect(detectAllDataTypes(makeTextDataValue('1'))).toContain('NUM');
+    // A list of zeros and ones can be bits too, and is read as numbers first, which many tools take.
+    expect(detectDataType(makeTextDataValue('1'))).toBe('NUM');
+    expect(detectAllDataTypes(makeTextDataValue('0\n1\n0')).slice(0, 2)).toEqual(['NUM', 'BIN']);
     expect(detectAllDataTypes(makeTextDataValue('true'))).not.toContain('JSON');
     expect(detectAllDataTypes(makeTextDataValue('{"a": 1}'))).toContain('JSON');
     expect(detectAllDataTypes(makeTextDataValue('[1, 2]'))).toContain('JSON');

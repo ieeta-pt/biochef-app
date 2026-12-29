@@ -387,7 +387,7 @@ export function useWorkflow(chosen: string | null) {
   // Files for the nodes of a test: each one after those the data block has. The first takes the
   // place of data that is not a file.
   const addNodeFiles = useCallback((into: string, files: ReadFile[]) => {
-    const taken = files.map((file) => ({ fileName: file.name, out: file.value }));
+    const taken = files.map((file) => ({ fileName: file.name, unzippedFrom: file.unzippedFrom, out: file.value }));
     setNodes((previous) =>
       previous.map((node) => {
         const block = node as unknown as CanvasNode;

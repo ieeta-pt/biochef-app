@@ -448,6 +448,17 @@ describe('a file unzipped in the browser', () => {
     act(() => workflow.addFiles([{ name: 'a.fa', size: 8, value: { kind: 'text', data: '>a\nACGT\n' } }], 'i'));
     expect(screen.queryByText(/Unzipped here/)).toBeNull();
   });
+
+  it('says it of the first file of the nodes, and of the next one when that is taken out', () => {
+    open('i');
+    const reads = (name: string, unzippedFrom?: string) => ({ name, size: 16, value: { kind: 'text' as const, data: `@${name}\nACGT\n+\nIIII\n` }, unzippedFrom });
+    act(() => workflow.addNodeFiles('i', [reads('a.fastq', 'a.fastq.gz'), reads('b.fastq'), reads('c.fastq', 'c.fastq.gz')]));
+    expect(screen.getByText('Unzipped here from a.fastq.gz')).toBeTruthy();
+    act(() => workflow.removeNodeFile('i', 0));
+    expect(screen.queryByText(/Unzipped here/)).toBeNull();
+    act(() => workflow.removeNodeFile('i', 0));
+    expect(screen.getByText('Unzipped here from c.fastq.gz')).toBeTruthy();
+  });
 });
 
 describe('a parameter the person has not set', () => {

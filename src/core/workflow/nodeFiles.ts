@@ -16,15 +16,15 @@ const isInput = (node: CanvasNode): node is InputNode => node.type === 'inputWor
 // not come from a file, as an example or typed text, stands for no node, and the first file takes
 // its place.
 export function filesOf(node: InputNode): NodeFile[] {
-  const { fileName, outputs, moreFiles = [] } = node.data;
-  return [...(fileName && outputs?.out !== undefined ? [{ fileName, out: outputs.out }] : []), ...moreFiles];
+  const { fileName, unzippedFrom, outputs, moreFiles = [] } = node.data;
+  return [...(fileName && outputs?.out !== undefined ? [{ fileName, unzippedFrom, out: outputs.out }] : []), ...moreFiles];
 }
 
 // The data of a block that holds these files: the first where a data block keeps its file, so that
 // a builder that knows only one still opens it, and the others apart.
-export function holding(files: NodeFile[]): Pick<InputNode['data'], 'outputs' | 'fileName' | 'moreFiles'> {
+export function holding(files: NodeFile[]): Pick<InputNode['data'], 'outputs' | 'fileName' | 'unzippedFrom' | 'moreFiles'> {
   const [first, ...more] = files;
-  return { outputs: first ? { out: first.out } : {}, fileName: first?.fileName, moreFiles: more.length > 0 ? more : undefined };
+  return { outputs: first ? { out: first.out } : {}, fileName: first?.fileName, unzippedFrom: first?.unzippedFrom, moreFiles: more.length > 0 ? more : undefined };
 }
 
 // What a test with the data in each block runs on: the file of each block, or the first of them
@@ -108,7 +108,7 @@ export function asNode(canvas: Canvas, members: string[], index: number): Canvas
     nodes: canvas.nodes.map((node) => {
       if (!isInput(node) || !members.includes(node.id)) return node;
       const file = filesOf(node)[index];
-      return file ? { ...node, data: { ...node.data, outputs: { out: file.out }, fileName: file.fileName, moreFiles: undefined } } : node;
+      return file ? { ...node, data: { ...node.data, ...holding([file]) } } : node;
     }),
   };
 }
