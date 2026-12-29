@@ -411,3 +411,23 @@ describe('what a workflow lacks, in the panel and at the play', () => {
     expect(screen.getByRole('list', { name: 'Workflows' }).textContent).not.toContain('Ready to test here');
   });
 });
+
+describe('the type of a data block', () => {
+  it('can be any text type a step takes, after the ones its content fits, and the steps read it as that', () => {
+    const before = registry.tools;
+    const samples = { name: 'Samples', repo: 'samples', io: { inputs: [{ name: 'in', types: ['SAMPLE_LIST'] }], outputs: [] }, parameters: [] };
+    registry.tools = [...before, samples] as unknown as Tool[];
+    try {
+      open('i');
+      const select = screen.getByLabelText('Read as');
+      const group = within(select).getByRole('group', { name: 'Other types' });
+      expect(within(group).getAllByRole('option').map((option) => option.textContent)).toContain('SAMPLE_LIST');
+      expect(choices(select).indexOf('SAMPLE_LIST')).toBeGreaterThan(0);
+      pick(select, 'SAMPLE_LIST');
+      expect(workflow.nodes.find((node) => node.id === 'i')?.data.readAs).toBe('SAMPLE_LIST');
+      expect((screen.getByLabelText('Read as') as HTMLSelectElement).value).toBe('SAMPLE_LIST');
+    } finally {
+      registry.tools = before;
+    }
+  });
+});
