@@ -293,25 +293,23 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
 
   // A tool sent from Explore joins once the saved workflow is on the canvas, under the block
   // that came chosen. One sent to try runs on example data, and its panel opens on Output.
-  const adding = useRef(false);
+  // The request already taken, so that each is handled once however often the effect runs.
+  const taken = useRef<ToolToAdd | null>(null);
   const [trying, setTrying] = useState<{ step: string; members: string[] } | null>(null);
   useEffect(() => {
-    if (!toolToAdd || !opened || adding.current) return;
+    if (!toolToAdd || !opened || taken.current === toolToAdd) return;
+    taken.current = toolToAdd;
     const tool = tools.find((candidate) => candidate.id === toolToAdd.id);
     if (!tool) {
       toast({ title: `There is no tool called "${toolToAdd.id}" in the catalogue.`, kind: 'error' });
       onToolAdded();
       return;
     }
-    adding.current = true;
     const earlier = toolToAdd.tryIt ? earlierTry(asCanvas(nodes, edges), names, tool.name) : null;
     const added = earlier ? Promise.resolve(earlier) : toolToAdd.tryIt ? workflow.addTry(tool.name) : Promise.resolve(addTool(tool.name)).then(() => null);
     added
       .then((tried) => tried && setTrying(tried))
-      .finally(() => {
-        adding.current = false;
-        onToolAdded();
-      });
+      .finally(onToolAdded);
   }, [toolToAdd, opened, tools, addTool, onToolAdded, nodes, edges, names, workflow]);
   // Back from the page that runs it, where the person chose this browser, the workflow runs here once.
   const ranHere = useRef(false);
