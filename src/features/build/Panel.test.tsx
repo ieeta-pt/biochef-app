@@ -20,7 +20,6 @@ vi.mock('../../services/registry/catalog', () => ({
   getAllTools: () => registry.tools,
   catalogueTools: () => [],
   toolReferenceOf: (tool: Tool) => tool.repo,
-  toolHasNoInputs: () => false,
 }));
 vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: () => undefined }));
 vi.mock('../../ui/Toasts', () => ({ toast: () => '' }));

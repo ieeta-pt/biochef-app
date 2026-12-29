@@ -14,7 +14,6 @@ vi.mock('../../services/registry/catalog', () => ({
   getTool: (name: string) => tools.find((each) => each.name === name),
   catalogueTools: () => tools.map((each) => ({ name: each.name, repo: each.repo })),
   toolReferenceOf: (each: Tool) => each.repo,
-  toolHasNoInputs: () => false,
 }));
 const draft = vi.hoisted(() => ({ canvas: null as WorkflowFile | null }));
 vi.mock('../../services/drafts', () => ({ loadDraft: async () => (draft.canvas ? { canvas: draft.canvas } : null), saveDraft: () => undefined }));

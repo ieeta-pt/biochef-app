@@ -18,7 +18,6 @@ vi.mock('../../services/registry/catalog', () => ({
   getAllTools: () => registry.tools,
   catalogueTools: () => registry.tools.map((tool) => ({ name: tool.name, repo: tool.repo })),
   toolReferenceOf: (tool: Tool) => tool.repo,
-  toolHasNoInputs: () => false,
 }));
 const drafts = vi.hoisted(() => [] as { testWith?: string }[]);
 vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: (canvas: { testWith?: string }) => drafts.push(canvas) }));
