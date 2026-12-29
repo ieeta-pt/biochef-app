@@ -306,11 +306,17 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
       return;
     }
     const earlier = toolToAdd.tryIt ? earlierTry(asCanvas(nodes, edges), names, tool.name) : null;
-    const added = earlier ? Promise.resolve(earlier) : toolToAdd.tryIt ? workflow.addTry(tool.name) : Promise.resolve(addTool(tool.name)).then(() => null);
+    // It comes into view as one from the list does, and the canvas stays where it is when it is in view.
+    const add = () =>
+      Promise.resolve(addTool(tool.name)).then(() => {
+        showNew(null);
+        return null;
+      });
+    const added = earlier ? Promise.resolve(earlier) : toolToAdd.tryIt ? workflow.addTry(tool.name) : add();
     added
       .then((tried) => tried && setTrying(tried))
       .finally(onToolAdded);
-  }, [toolToAdd, opened, tools, addTool, onToolAdded, nodes, edges, names, workflow]);
+  }, [toolToAdd, opened, tools, addTool, onToolAdded, nodes, edges, names, workflow, showNew]);
   // Back from the page that runs it, where the person chose this browser, the workflow runs here once.
   const ranHere = useRef(false);
   useEffect(() => {
@@ -328,9 +334,9 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
     if (!trying || !trying.members.every((id) => nodes.some((node) => node.id === id))) return;
     setTrying(null);
     showStep(trying.step);
-    bringIntoView(trying.members);
+    showNew(trying.members);
     run(trying.members);
-  }, [trying, nodes, showStep, run, bringIntoView]);
+  }, [trying, nodes, showStep, run, showNew]);
 
   // What can come after the chosen block, or the common steps. The sentence names the first
   // type it gives, and the list takes them all.
