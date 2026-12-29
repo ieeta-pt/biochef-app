@@ -107,3 +107,12 @@ describe('the builder on a server', () => {
     expect(screen.getAllByRole('button', { name: 'Share' }).length).toBeGreaterThan(0);
   });
 });
+
+describe('the name of React Flow', () => {
+  it('is at the top right of the canvas on a computer', async () => {
+    await openAt('/build');
+    const name = document.querySelector('.react-flow__attribution')!;
+    expect(name.className).toContain('top');
+    expect(name.className).toContain('right');
+  });
+});
