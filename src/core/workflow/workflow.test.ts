@@ -234,10 +234,11 @@ describe('invocationsOf', () => {
 });
 
 describe('a data block read as one type', () => {
-  it('gives only that type, when its content fits it', () => {
+  it('gives only that type, when it is text like the data, whether its content fits it or not', () => {
     const both = input('i', ['TSV', 'TEXT']);
     expect(typesGiven(both, rules)).toEqual(['TSV', 'TEXT']);
     expect(typesGiven({ ...both, data: { ...both.data, readAs: 'TEXT' } }, rules)).toEqual(['TEXT']);
-    expect(typesGiven({ ...both, data: { ...both.data, readAs: 'VCF' } }, rules)).toEqual(['TSV', 'TEXT']);
+    expect(typesGiven({ ...both, data: { ...both.data, readAs: 'VCF' } }, rules)).toEqual(['VCF']);
+    expect(typesGiven({ ...both, data: { ...both.data, readAs: 'BAM' } }, rules)).toEqual(['TSV', 'TEXT']);
   });
 });
