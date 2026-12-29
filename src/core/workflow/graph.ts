@@ -48,12 +48,17 @@ export interface Bounds {
   height: number;
 }
 
-// The box around the nodes, with the size each was drawn at.
+// The size of a block, until it is drawn. Its height is that of a name of one line, and a longer
+// name takes two and makes it taller.
+export const BLOCK_WIDTH = 150;
+export const BLOCK_HEIGHT = 62;
+
+// The box around the nodes, with the size each was drawn at, or that of a block when it was not.
 export function boundsOf(nodes: CanvasNode[]): Bounds {
   const minX = Math.min(...nodes.map((node) => node.position.x));
   const minY = Math.min(...nodes.map((node) => node.position.y));
-  const maxX = Math.max(...nodes.map((node) => node.position.x + (node.measured?.width || 0)));
-  const maxY = Math.max(...nodes.map((node) => node.position.y + (node.measured?.height || 0)));
+  const maxX = Math.max(...nodes.map((node) => node.position.x + (node.measured?.width || BLOCK_WIDTH)));
+  const maxY = Math.max(...nodes.map((node) => node.position.y + (node.measured?.height || BLOCK_HEIGHT)));
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
@@ -94,10 +99,10 @@ export function besideWorkflows(canvas: Canvas, block: Bounds, margin: number): 
 }
 
 // A workflow that joins the canvas, moved as a whole to start at `start`, or to the right of each
-// workflow it would fall in. `room` is the size of a block that has not been drawn yet.
-export function placeBeside(canvas: Canvas, incoming: CanvasNode[], start: { x: number; y: number }, room: { width: number; height: number }, margin: number): CanvasNode[] {
+// workflow it would fall in.
+export function placeBeside(canvas: Canvas, incoming: CanvasNode[], start: { x: number; y: number }, margin: number): CanvasNode[] {
   if (incoming.length === 0) return incoming;
   const box = boundsOf(incoming);
-  const at = besideWorkflows(canvas, { ...start, width: box.width + room.width, height: box.height + room.height }, margin);
+  const at = besideWorkflows(canvas, { ...start, width: box.width, height: box.height }, margin);
   return incoming.map((node) => ({ ...node, position: { x: node.position.x - box.x + at.x, y: node.position.y - box.y + at.y } }));
 }

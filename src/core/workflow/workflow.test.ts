@@ -65,10 +65,10 @@ describe('workflows', () => {
 });
 
 describe('boundsOf', () => {
-  it('takes the size each node was drawn at, and none when it was not drawn', () => {
+  it('takes the size each node was drawn at, and that of a block when it was not drawn', () => {
     const a = { ...input('a'), position: { x: 10, y: 20 }, measured: { width: 100, height: 40 } };
     const b = { ...output('b'), position: { x: -30, y: 100 } };
-    expect(boundsOf([a, b])).toEqual({ x: -30, y: 20, width: 140, height: 80 });
+    expect(boundsOf([a, b])).toEqual({ x: -30, y: 20, width: 150, height: 142 });
   });
 });
 
@@ -95,6 +95,11 @@ describe('besideWorkflows', () => {
 
   it('leaves a block where it was asked for when no workflow is there', () => {
     expect(besideWorkflows({ nodes: [drawn(input('a'), 0, 0)], edges: [] }, { ...block, x: 0, y: 400 }, 80)).toEqual({ x: 0, y: 400 });
+  });
+
+  it('puts it beside a block that has not been drawn yet, and not on top of it', () => {
+    const fresh = { ...tool('b', 'B'), position: { x: 0, y: 0 } };
+    expect(besideWorkflows({ nodes: [fresh], edges: [] }, { ...block, x: 0, y: 0 }, 80)).toEqual({ x: 230, y: 0 });
   });
 
   it('puts it to the right of the workflow it would fall in, at the same height', () => {
