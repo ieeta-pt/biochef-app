@@ -102,9 +102,19 @@ export function overall(results: NodeResult[]): StepRun {
   return { failed: true, message: failed.run.message, log: failed.run.log };
 }
 
-// The last line the tool wrote, which is where most say what went wrong, as a sentence.
+// A line that says what went wrong, or how the tool is to be used.
+const SPEAKS_OF_ERROR = /\b(error|fail(s|ed)?|cannot|can't|could not|unable|invalid|must|missing|not found|no such|unknown|unexpected|illegal|denied|abort(s|ed)?)\b|^usage:/i;
+// Words of two letters or more, so that a list of letters, a flag or a number is not a sentence.
+const wordsIn = (line: string) => line.match(/[a-z]{2,}/gi)?.length ?? 0;
+
+// What the tool said went wrong, as a sentence: the last line of three words or more that speaks of
+// an error, or else the last line of three words or more, or else the last line. The last line is
+// often a count of errors, a hint, or the end of a usage.
 function lastWords(run: StepRun | undefined): string {
-  const said = (run?.log.trim() || run?.message.trim() || '').split('\n').pop()!.trim();
+  const lines = (run?.log.trim() || run?.message.trim() || '').split('\n').map((line) => line.trim()).filter(Boolean);
+  const sentences = lines.filter((line) => wordsIn(line) >= 3);
+  const line = sentences.filter((each) => SPEAKS_OF_ERROR.test(each)).pop() ?? sentences.pop() ?? lines.pop() ?? '';
+  const said = line.replace(/[:;,]$/, '');
   return said && !/[.!?]$/.test(said) ? `${said}.` : said;
 }
 
