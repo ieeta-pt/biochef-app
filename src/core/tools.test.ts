@@ -192,8 +192,10 @@ describe('the types of the examples', () => {
       tool('b', { inputTypes: ['VCF', 'FASTA'], outputTypes: ['TEXT'] }),
       tool('c', { inputTypes: ['VCF'], outputTypes: ['SVG'] }),
       tool('d', { inputTypes: ['TEXT'], outputTypes: ['VCF'] }),
+      tool('e', { inputTypes: ['TEXT'], outputTypes: ['SVG'] }),
+      tool('f', { inputTypes: ['TEXT'], outputTypes: ['SVG'] }),
     ];
-    // TEXT 3, VCF 3, FASTA 2, SVG 1 but taken by none, POS in no tool.
+    // TEXT 5, VCF 3, SVG 3 but taken by none, FASTA 2, POS in no tool.
     expect(examplesInOrder(['POS', 'SVG', 'FASTA', 'VCF', 'TEXT'], tools)).toEqual(['TEXT', 'VCF', 'FASTA', 'SVG', 'POS']);
   });
 });
