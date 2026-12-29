@@ -279,7 +279,8 @@ export default function ExplorePage() {
   if (withData) tabs.push({ value: 'data', label: 'Nodes and data', panel: tab === 'data' ? <NodesAndData /> : null });
 
   return (
-    <Page title="Explore" lead="Find the tools and data you can use. Looking around needs no account.">
+    // Without studies there is no account to speak of.
+    <Page title="Explore" lead={`Find the tools and data you can use.${settings().studies ? ' Looking around needs no account.' : ''}`}>
       <Tabs label="Explore" value={tab} onValueChange={(next) => navigate(next === 'data' ? '/explore/data' : '/explore/tools')} tabs={tabs} />
     </Page>
   );

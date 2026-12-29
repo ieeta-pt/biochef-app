@@ -13,7 +13,10 @@ const catalogue = vi.hoisted(() => ({
 vi.mock('../../services/templates', () => ({
   templatesUsing: async (tool: string) => (tool === 'Align (minimap2)' ? [{ file: 'read-mapping.json', name: 'Read mapping', sentence: 'Maps reads.', takes: ['FASTQ', 'FASTA'], group: 'Reads' }] : []),
 }));
-vi.mock('../../services/settings', () => ({ settings: () => ({ registryUrl: 'https://registry.example.org' }) }));
+const server = vi.hoisted(() => ({ studies: false }));
+vi.mock('../../services/settings', () => ({
+  settings: () => ({ registryUrl: 'https://registry.example.org', ...(server.studies && { studies: { studiesUrl: 'https://studies.test', coordinatorUrl: 'https://coordinator.test', loginIssuer: 'https://login.test/', loginClientId: 'biochef-editor' } }) }),
+}));
 vi.mock('../../services/registry/catalog', () => ({
   loadToolIndex: () => catalogue.load(),
   getAllTools: () => catalogue.tools,
@@ -73,6 +76,24 @@ beforeEach(() => {
   window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 });
 afterEach(cleanup);
+
+describe('what Explore says first', () => {
+  it('does not speak of an account on a server without studies', async () => {
+    await open('/explore/tools');
+    expect(screen.getByText('Find the tools and data you can use.')).toBeTruthy();
+    expect(screen.queryByText(/account/i)).toBeNull();
+  });
+
+  it('says looking around needs no account when there are studies', async () => {
+    server.studies = true;
+    try {
+      await open('/explore/tools');
+      expect(screen.getByText('Find the tools and data you can use. Looking around needs no account.')).toBeTruthy();
+    } finally {
+      server.studies = false;
+    }
+  });
+});
 
 describe('the list', () => {
   it('shows ten, the common ones first, and says how many there are', async () => {

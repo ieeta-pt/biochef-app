@@ -230,6 +230,14 @@ describe('the studies', () => {
   });
 });
 
+describe('a server without studies', () => {
+  it('has no account page', async () => {
+    await open('#/account');
+    expect(screen.getByRole('heading', { name: 'This page does not exist' })).toBeTruthy();
+    expect(screen.queryByText(/Sign in/)).toBeNull();
+  });
+});
+
 describe('the account in the bar', () => {
   it('has no Sign in when the server has no studies', async () => {
     await open('#/build');
