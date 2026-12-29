@@ -45,3 +45,16 @@ it('shows each step without a box before it, as nothing is chosen there', () => 
   expect(row.querySelector('[class*="rounded-[3px]"]')).toBeNull();
   expect(row.querySelectorAll('[aria-hidden="true"]:empty')).toHaveLength(0);
 });
+
+it('shows the name on one line, what it does on two, and the types under them, with the whole of it in the title', () => {
+  render(<StepList tools={[tool('Grep')]} context="Common steps." add={() => undefined} loading={[]} order={[]} />);
+  const row = screen.getByRole('button', { name: /^Grep/ });
+  const [name, description, types] = [...row.children] as HTMLElement[];
+  expect(name.textContent).toBe('Grep');
+  expect(name.className).toContain('truncate');
+  expect(description.textContent).toBe('What Grep does');
+  expect(description.className).toContain('line-clamp-2');
+  expect(types.textContent).toContain('FASTA');
+  expect(row.className).toContain('flex-col');
+  expect(row.getAttribute('title')).toBe('What Grep does');
+});
