@@ -13,11 +13,14 @@ import { boundsOf, workflows } from '../../core/workflow/graph';
 import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
+import { startingValues } from '../../core/workflow/parameters';
+import type { Place } from '../../core/workflow/places';
 import type { CanvasNode } from '../../core/workflow/types';
 import { chooseFile, chooseFiles, download, readFiles } from '../../services/files';
 import { openWorkflow } from '../../services/openWorkflow';
 import type { Template } from '../../core/workflow/templates';
 import { loadTemplate } from '../../services/templates';
+import { loadTool } from '../../services/registry/catalog';
 import type { Tool } from '../../services/registry/types';
 import { useCatalogue } from '../../services/useCatalogue';
 import { workflowRules } from '../../services/workflowRules';
@@ -46,6 +49,7 @@ import { StepList } from './StepList';
 import { asCanvas, message, showNotices, untouchedStart, useWorkflow } from './useWorkflow';
 import { useRun } from './useRun';
 import { withJoins } from './join';
+import { WhereItGoes } from './WhereItGoes';
 
 // The two widths where the sides of the editor go over the canvas. Below the phone width they
 // take the whole screen.
@@ -332,11 +336,17 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     return () => void root.removeProperty('--list-width');
   }, [listInView]);
 
-  // A tool sent from Explore joins once the saved workflow is on the canvas, under the block
-  // that came chosen. One sent to try runs on example data, and its panel opens on Output.
-  // The request already taken, so that each is handled once however often the effect runs.
+  // A tool sent from Explore comes once the saved workflow is on the canvas. With somewhere to go
+  // it asks where, and with nowhere it starts a workflow of its own. One sent to try runs on
+  // example data, apart, and its panel opens on Output. The request already taken, so that each
+  // is handled once however often the effect runs.
   const taken = useRef<ToolToAdd | null>(null);
   const [trying, setTrying] = useState<{ step: string; members: string[] } | null>(null);
+  // Where a tool from Explore goes, or a tried step: its name, and the step when it is on the canvas.
+  const [placing, setPlacing] = useState<{ tool: string; step?: string } | null>(null);
+  const [looked, setLooked] = useState<string | null>(null);
+  const { placesOf } = workflow;
+  const newStep = (tool: string) => ({ id: '', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: tool, paramValues: startingValues(undefined) } }) as CanvasNode;
   useEffect(() => {
     if (!toolToAdd || !opened || taken.current === toolToAdd) return;
     taken.current = toolToAdd;
@@ -346,18 +356,54 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       onToolAdded();
       return;
     }
-    const earlier = toolToAdd.tryIt ? earlierTry(asCanvas(nodes, edges), names, tool.name) : null;
-    // It comes into view as one from the list does, and the canvas stays where it is when it is in view.
-    const add = () =>
-      Promise.resolve(addTool(tool.name)).then(() => {
-        showNew(null);
-        return null;
-      });
-    const added = earlier ? Promise.resolve(earlier) : toolToAdd.tryIt ? workflow.addTry(tool.name) : add();
-    added
+    if (!toolToAdd.tryIt) {
+      // It comes into view as one from the list does, and the canvas stays where it is when it is in view.
+      void loadTool(tool.name)
+        .then(() => {
+          if (placesOf(newStep(tool.name)).length > 0) return setPlacing({ tool: tool.name });
+          return Promise.resolve(addTool(tool.name, { alone: true })).then(() => showNew(null));
+        })
+        .finally(onToolAdded);
+      return;
+    }
+    const earlier = earlierTry(asCanvas(nodes, edges), names, tool.name);
+    (earlier ? Promise.resolve(earlier) : workflow.addTry(tool.name))
       .then((tried) => tried && setTrying(tried))
       .finally(onToolAdded);
-  }, [toolToAdd, opened, tools, addTool, onToolAdded, nodes, edges, names, workflow, showNew]);
+  }, [toolToAdd, opened, tools, addTool, onToolAdded, nodes, edges, names, workflow, showNew, placesOf]);
+
+  const stopPlacing = () => {
+    setPlacing(null);
+    setLooked(null);
+  };
+  const place = (where: Place) => {
+    if (!placing) return;
+    stopPlacing();
+    if (placing.step) {
+      workflow.joinTried(placing.step, where);
+      return showNew(null);
+    }
+    void Promise.resolve(addTool(placing.tool, { from: { node: where.node, handle: where.handle } })).then(() => showNew(null));
+  };
+  const placingStep = placing?.step ? (nodes.find((node) => node.id === placing.step) as unknown as CanvasNode | undefined) : undefined;
+  const whereItGoes = placing && (
+    <WhereItGoes
+      tool={placing.tool}
+      phone={phone}
+      look={setLooked}
+      places={placesOf(placingStep ?? newStep(placing.tool))}
+      onNew={
+        placing.step
+          ? undefined
+          : () => {
+              stopPlacing();
+              void Promise.resolve(addTool(placing.tool, { alone: true })).then(() => showNew(null));
+            }
+      }
+      onPlace={place}
+      onClose={stopPlacing}
+    />
+  );
   // Back from the page that runs it, where the person chose this browser, the workflow runs here once.
   const ranHere = useRef(false);
   useEffect(() => {
@@ -721,7 +767,10 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
           stop={stop}
           running={running}
           onDropFiles={(files) => void dropFiles(files)}
+          onJoin={(step) => setPlacing({ tool: (nodes.find((node) => node.id === step)?.data as { label: string }).label, step })}
+          looked={looked}
           overlay={
+            whereItGoes ||
             chooser &&
             (chooser.view === 'templates' ? (
               <Templates

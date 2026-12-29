@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { boundsOf, workflows } from '../../core/workflow/graph';
 import { workflowLacks } from '../../core/workflow/lacks';
 import { nameOf, rename, type Names } from '../../core/workflow/names';
+import { triedStep } from '../../core/workflow/tryTool';
 import type { Canvas } from '../../core/workflow/types';
 import type { Box } from '../../core/workflow/viewport';
 import { workflowRules } from '../../services/workflowRules';
@@ -17,6 +18,10 @@ const PHONE_HEAD = 84;
 const LEAST = 204;
 const PHONE_LEAST = 232;
 const INSET = 10;
+// Room at the foot of a try for the button that takes it into another workflow. On a phone the
+// button is 56 px, 44 px on screen, as the play button is.
+const FOOT = 40;
+const PHONE_FOOT = 64;
 
 // The box a frame draws around the blocks of its workflow, with room for its head.
 export const frameAround = (bounds: Box, phone: boolean): Box => {
@@ -32,11 +37,14 @@ interface FramesProps {
   run: (members: string[]) => void;
   stop: () => void;
   running: string[] | null;
+  // Whether a tried step has a place in another workflow, and what asks where it goes.
+  canJoin: (step: string) => boolean;
+  join: (step: string) => void;
 }
 
 // A frame around each workflow, with its name, which changes there, and a play button when it has
 // steps. Under the name it says that it runs here, or the first thing it lacks.
-export function Frames({ canvas, names, setNames, run, stop, running }: FramesProps) {
+export function Frames({ canvas, names, setNames, run, stop, running, canJoin, join }: FramesProps) {
   const phone = useNarrow();
   return (
     <ViewportPortal>
@@ -46,7 +54,11 @@ export function Frames({ canvas, names, setNames, run, stop, running }: FramesPr
         const runs = nodes.some((node) => node.type === 'workflowNode');
         const lack = runs ? workflowLacks(canvas, members, workflowRules)[0] : undefined;
         const name = nameOf(canvas, members, names);
-        const frame = frameAround(bounds, phone);
+        const tried = triedStep(canvas, members, names);
+        const joins = tried !== null && canJoin(tried);
+        const around = frameAround(bounds, phone);
+        const foot = phone ? PHONE_FOOT : FOOT;
+        const frame = joins ? { ...around, height: around.height + foot } : around;
         const isRunning = running?.includes(members[0]) ?? false;
         return (
           <div key={members[0]}>
@@ -54,6 +66,16 @@ export function Frames({ canvas, names, setNames, run, stop, running }: FramesPr
               className="pointer-events-none absolute box-border rounded-xl border border-solid border-ink/14"
               style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
             />
+            {joins && (
+              <button
+                type="button"
+                onClick={() => join(tried)}
+                className={`pointer-events-auto absolute m-0 box-border min-h-8 cursor-pointer rounded-lg border border-solid border-line bg-white px-3 font-sans text-[13px] leading-[18px] font-medium text-ink hover:bg-hover narrow:min-h-14 narrow:rounded-xl narrow:text-base ${focusRing}`}
+                style={{ left: frame.x + PAD, top: frame.y + frame.height - foot - 4, width: frame.width - PAD * 2 }}
+              >
+                Add to workflow
+              </button>
+            )}
             <div className="pointer-events-auto absolute flex items-center gap-2 whitespace-nowrap" style={{ left: frame.x + INSET, top: frame.y + INSET, maxWidth: frame.width - INSET * 2 }}>
               {runs && isRunning && (
                 <button

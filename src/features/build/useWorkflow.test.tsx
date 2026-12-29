@@ -273,6 +273,23 @@ describe('trying a tool', () => {
     expect(workflow.nodes.map((node) => node.data.label)).toEqual(['Input', 'Example FASTA', 'Example FASTA', 'Align (minimap2)']);
   });
 
+  it('lets go of an example when a line of the person takes its place, and keeps one that gives elsewhere', async () => {
+    act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>a\nACGT' } } }));
+    let tried: Awaited<ReturnType<typeof workflow.addTry>> = null;
+    await act(async () => {
+      const pending = workflow.addTry('Align (minimap2)');
+      await settle();
+      registry.loads.forEach((load) => load(true));
+      tried = await pending;
+    });
+    const [ref, reads] = ['ref', 'reads'].map((input) => workflow.edges.find((edge) => edge.target === tried!.step && edge.targetHandle === input)!.source);
+    act(() => workflow.connect({ source: reads, sourceHandle: 'out', target: tried!.step, targetHandle: 'ref' }));
+    expect(workflow.nodes.map((node) => node.id)).not.toContain(ref);
+    act(() => workflow.connect({ source: 'input-1', sourceHandle: 'out', target: tried!.step, targetHandle: 'reads' }));
+    // The other example still gives to the first input.
+    expect(workflow.nodes.map((node) => node.id)).toContain(reads);
+  });
+
   it('says why when an input has no example, and adds nothing', async () => {
     registry.tools = [{ ...align, io: { inputs: [{ name: 'ref', types: ['MMI'] }], outputs: [] } } as unknown as Tool];
     const before = workflow.nodes.length;
