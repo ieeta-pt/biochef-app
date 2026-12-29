@@ -62,6 +62,10 @@ export function untouchedStart(nodes: Node[]): string | null {
   return only.data.fileName || textIn(only.data.outputs?.out) ? null : only.id;
 }
 
+// Where a new block goes: where it was dropped, under the block it joins, or beside what is there
+// without joining the chosen block.
+type Where = { position?: XYPosition; from?: { node: string; handle: string }; alone?: boolean };
+
 // The canvas, its names and its draft, and the ways to change them. `chosen` is the block the
 // person chose last, kept apart from whether a panel shows it.
 export function useWorkflow(chosen: string | null) {
@@ -184,10 +188,10 @@ export function useWorkflow(chosen: string | null) {
   // A new block goes where it was dropped, or under the one it joins, or in the middle.
   // A data block is never joined to anything by itself.
   const insert = useCallback(
-    (node: CanvasNode, { position, from, choose = true }: { position?: XYPosition; from?: { node: string; handle: string }; choose?: boolean }) => {
+    (node: CanvasNode, { position, from, choose = true, alone: beside = false }: Where & { choose?: boolean }) => {
       setChoice(null);
       const { nodes: current, edges: currentEdges, chosen: chosenId } = latest.current;
-      const sourceId = from?.node ?? (position ? undefined : chosenId ?? undefined);
+      const sourceId = from?.node ?? (position || beside ? undefined : chosenId ?? undefined);
       const source = current.find((candidate) => candidate.id === sourceId) as unknown as CanvasNode | undefined;
       const canvas = asCanvas(current, currentEdges);
       const size = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
@@ -212,7 +216,7 @@ export function useWorkflow(chosen: string | null) {
   const ids = () => latest.current.nodes.map((node) => node.id);
 
   const addTool = useCallback(
-    async (name: string, where: { position?: XYPosition; from?: { node: string; handle: string } } = {}) => {
+    async (name: string, where: Where = {}) => {
       // The blocks that join what the nodes sent are in the lists with the tools, and no registry has them.
       const kind = COMBINE_KINDS.find((each) => COMBINE_NAMES[each] === name);
       if (kind) return insert({ id: newId('join', ids()), type: 'combineNode', position: { x: 0, y: 0 }, data: { label: name, kind } }, where);

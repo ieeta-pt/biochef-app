@@ -146,6 +146,20 @@ describe('adding a step', () => {
     expect(workflow.choice).toBeNull();
   });
 
+  it('puts a step beside what is there without joining the chosen block, when asked to', async () => {
+    act(() => {
+      workflow.onNodesChange([{ type: 'replace', id: 'input-1', item: { ...workflow.nodes[0], data: { label: 'Input', outputs: { out: { kind: 'text', data: '>a\nACGT\n' } } } } }]);
+    });
+    act(() => {
+      workflow.addTool('Align (minimap2)', { alone: true });
+    });
+    await act(async () => registry.loads[0](true));
+    await settle();
+    expect(workflow.nodes.map((node) => node.id)).toEqual(['input-1', 'minimap2.align-1']);
+    expect(workflow.edges).toEqual([]);
+    expect(workflow.choice).toBeNull();
+  });
+
   it('joins two steps to the same block, side by side under it', async () => {
     registry.tools = [info];
     act(() => {

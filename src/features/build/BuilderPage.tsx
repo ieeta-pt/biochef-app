@@ -356,6 +356,20 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   const context = chosenNode && given.length ? `Can come after ${chosenNode.data.label}, they take ${given[0]}` : COMMON_STEPS;
 
   const listedSteps = withJoins(steps, asCanvas(nodes, edges), chosenNode, workflow.testWith, workflowRules);
+  // A search with a block chosen finds every step: the ones that do not take what it gives come
+  // after, and join the canvas beside it, without a line.
+  const fitting = new Set(steps.map((tool) => tool.name));
+  const others = given.length
+    ? {
+        tools: orderTools(tools).filter((tool) => !fitting.has(tool.name)),
+        heading: `These do not take ${given[0]}`,
+        add: (tool: ToolSummary) => {
+          closeStart();
+          Promise.resolve(addTool(tool.name, { alone: true })).then(() => showNew(null));
+          if (listOpen) closeList();
+        },
+      }
+    : undefined;
   const stepsAfter = (id: string, types: string[]) =>
     withJoins(toolsThatFit(tools, types, workflowRules.isBinaryType), asCanvas(nodes, edges), nodes.find((node) => node.id === id) as unknown as CanvasNode | undefined, workflow.testWith, workflowRules);
 
@@ -627,7 +641,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
             onKeyDown={(event) => (phone || !withLeft) && event.key === 'Escape' && closeList()}
             className={`box-border flex w-[280px] shrink-0 flex-col border-0 border-r border-solid border-line bg-white ${phone ? 'fixed inset-0 z-30 w-full border-r-0' : withLeft ? '' : 'absolute inset-y-0 left-0 z-[14] shadow-[6px_0_24px_rgba(23,28,27,.14)]'}`}
           >
-            <StepList tools={listedSteps} context={context} add={add} loading={workflow.loading} order={[...given, ...order]} onClose={withLeft && !phone ? undefined : closeList} />
+            <StepList tools={listedSteps} context={context} add={add} loading={workflow.loading} order={[...given, ...order]} onClose={withLeft && !phone ? undefined : closeList} others={others} />
           </aside>
         )}
 

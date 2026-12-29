@@ -21,3 +21,20 @@ it('empties the search once a step is added, since the list is then another', ()
   expect(search.value).toBe('');
   expect(screen.getByText('Build Tree (FastTree)')).toBeTruthy();
 });
+
+it('finds every step when a block is chosen: the ones that fit first, and the others under what they do not take', () => {
+  const add = vi.fn();
+  const beside = vi.fn();
+  const others = { tools: [tool('Randbase (SEQTK)'), tool('Sort (coreutils)')], heading: 'These do not take TEXT', add: beside };
+  render(<StepList tools={[tool('Grep'), tool('Randomise (gawk)')]} context="Can come after Notes, they take TEXT" add={add} loading={[]} order={[]} others={others} />);
+  // With nothing typed, the list is the steps that fit.
+  expect(screen.queryByText('Randbase (SEQTK)')).toBeNull();
+  const search = screen.getByLabelText<HTMLInputElement>('Find a step');
+  fireEvent.change(search, { target: { value: 'rand' } });
+  const names = screen.getAllByText(/^(Randomise \(gawk\)|These do not take TEXT|Randbase \(SEQTK\))$/).map((each) => each.textContent);
+  expect(names).toEqual(['Randomise (gawk)', 'These do not take TEXT', 'Randbase (SEQTK)']);
+  fireEvent.click(screen.getByText('Randbase (SEQTK)'));
+  expect(beside).toHaveBeenCalledOnce();
+  expect(add).not.toHaveBeenCalled();
+  expect(search.value).toBe('');
+});
