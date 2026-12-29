@@ -320,3 +320,15 @@ describe('data at the start', () => {
     ]);
   });
 });
+
+describe('connect', () => {
+  it('gives an input one line only: a new one takes the place of the old', () => {
+    const data = (id: string) => ({ id, type: 'inputWorkflowNode' as const, position: { x: 0, y: 0 }, data: { label: id } });
+    const step = { id: 'step', type: 'workflowNode' as const, position: { x: 0, y: 0 }, data: { label: 'Align (minimap2)' } };
+    act(() => workflow.show({ nodes: [data('a'), data('b'), data('c'), step], edges: [] }, true));
+    act(() => workflow.connect({ source: 'a', sourceHandle: 'out', target: 'step', targetHandle: 'reads' }));
+    act(() => workflow.connect({ source: 'b', sourceHandle: 'out', target: 'step', targetHandle: 'ref' }));
+    act(() => workflow.connect({ source: 'c', sourceHandle: 'out', target: 'step', targetHandle: 'reads' }));
+    expect(workflow.edges.map((edge) => `${edge.source}>${edge.targetHandle}`)).toEqual(['b>ref', 'c>reads']);
+  });
+});

@@ -167,10 +167,10 @@ export function useWorkflow(chosen: string | null) {
     return { x: middle.x - BLOCK_WIDTH / 2, y: middle.y - BLOCK_HEIGHT / 2 };
   }, [store, screenToFlowPosition]);
 
-  // A block that joins takes from one output only, so a new edge to it takes the place of the old.
+  // An input takes from one place only, so a new edge to it takes the place of the old.
   const connect = useCallback((edge: CanvasEdge) => {
-    const joins = latest.current.nodes.some((node) => node.id === edge.target && node.type === 'combineNode');
-    setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, joins ? previous.filter((other) => other.target !== edge.target) : previous));
+    const sameInput = (other: Edge) => other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null);
+    setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, previous.filter((other) => !sameInput(other))));
   }, []);
 
   // A new block goes where it was dropped, or under the one it joins, or in the middle.
