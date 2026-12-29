@@ -356,7 +356,7 @@ export function useWorkflow(chosen: string | null) {
           type: 'inputWorkflowNode',
           position: besideWorkflows(canvas, { ...centre(), ...size }, FRAME_ROOM),
           selected: choose && index === 0,
-          data: { label: 'Input', fileName: file.name, outputs: { out: file.value } },
+          data: { label: 'Input', fileName: file.name, outputs: { out: file.value }, ...(file.unzippedFrom && { unzippedFrom: file.unzippedFrom }) },
         };
         canvas.nodes.push({ ...node, measured: size });
         return node;
@@ -374,7 +374,7 @@ export function useWorkflow(chosen: string | null) {
       const [first, ...others] = files;
       if (!first) return;
       const block = latest.current.nodes.find((node) => node.id === into) as unknown as CanvasNode | undefined;
-      update(into, { outputs: { out: first.value }, fileName: first.name, readAs: undefined, ...(block && { label: ownName(block.data.label) }) });
+      update(into, { outputs: { out: first.value }, fileName: first.name, readAs: undefined, unzippedFrom: first.unzippedFrom, ...(block && { label: ownName(block.data.label) }) });
       insertFiles(others);
     },
     [insertFiles, update],
@@ -408,7 +408,7 @@ export function useWorkflow(chosen: string | null) {
   // Gives its id.
   const addExample = useCallback(
     (type: string): string => {
-      const data = { label: exampleName(type), outputs: { out: { kind: 'text', data: getTypeExampleInput(type) as string } }, readAs: type, fileName: undefined };
+      const data = { label: exampleName(type), outputs: { out: { kind: 'text', data: getTypeExampleInput(type) as string } }, readAs: type, fileName: undefined, unzippedFrom: undefined };
       const start = untouchedStart(latest.current.nodes);
       if (start) {
         update(start, data);
@@ -429,7 +429,7 @@ export function useWorkflow(chosen: string | null) {
       const [first, ...others] = files;
       if (!first) return [];
       if (!start) return insertFiles(files, true);
-      update(start, { outputs: { out: first.value }, fileName: first.name, readAs: undefined });
+      update(start, { outputs: { out: first.value }, fileName: first.name, readAs: undefined, unzippedFrom: first.unzippedFrom });
       return [start, ...insertFiles(others)];
     },
     [insertFiles, update],

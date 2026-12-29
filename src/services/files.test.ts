@@ -82,3 +82,24 @@ it('asks for any data file, since an iPhone hides the kinds it does not know', a
   expect(asked!.multiple).toBe(true);
   expect(asked!.getAttribute('accept') ?? '').toBe('');
 });
+
+it('unzips a .gz of text it does not know compressed, and leaves one it knows, such as a VCF_GZ', async () => {
+  const { gzipSync, deflateRawSync, crc32 } = await import('node:zlib');
+  const fastq = '@r1\nACGT\n+\nIIII\n';
+  // One BGZF block, as bgzip writes a VCF: a gzip member with the BC field.
+  const vcf = Buffer.from('##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t1\t.\tA\tC\t.\t.\t.\n');
+  const body = deflateRawSync(vcf);
+  const size = 18 + body.length + 8 - 1;
+  const head = Buffer.from([0x1f, 0x8b, 8, 4, 0, 0, 0, 0, 0, 0xff, 6, 0, 0x42, 0x43, 2, 0, size & 0xff, size >> 8]);
+  const tail = Buffer.alloc(8);
+  tail.writeUInt32LE(crc32(vcf), 0);
+  tail.writeUInt32LE(vcf.length, 4);
+  const bgzf = Buffer.concat([head, body, tail]);
+  const { files, problems } = await readFiles([new File([gzipSync(fastq)], 'reads.fastq.gz'), new File([bgzf], 'calls.vcf.gz')]);
+  expect(problems).toEqual([]);
+  expect(files.map((file) => [file.name, file.value.kind, file.unzippedFrom])).toEqual([
+    ['reads.fastq', 'text', 'reads.fastq.gz'],
+    ['calls.vcf.gz', 'binary', undefined],
+  ]);
+  expect(files[0].value.data).toBe(fastq);
+});

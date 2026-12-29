@@ -431,3 +431,13 @@ describe('the type of a data block', () => {
     }
   });
 });
+
+describe('a file unzipped in the browser', () => {
+  it('says the .gz it came in, and stops saying it once the block holds another file', () => {
+    open('i');
+    act(() => workflow.addFiles([{ name: 'reads.fastq', size: 16, value: { kind: 'text', data: '@r1\nACGT\n+\nIIII\n' }, unzippedFrom: 'reads.fastq.gz' }], 'i'));
+    expect(screen.getByText('Unzipped here from reads.fastq.gz')).toBeTruthy();
+    act(() => workflow.addFiles([{ name: 'a.fa', size: 8, value: { kind: 'text', data: '>a\nACGT\n' } }], 'i'));
+    expect(screen.queryByText(/Unzipped here/)).toBeNull();
+  });
+});

@@ -190,6 +190,7 @@ function readNode(value: unknown, references: boolean): CanvasNode | string {
         outputs: readOutputs(data.outputs, references),
         ...(text(data.fileName) ? { fileName: (data.fileName as string).slice(0, NAME_LENGTH) } : {}),
         ...(text(data.readAs) ? { readAs: data.readAs as string } : {}),
+        ...(text(data.unzippedFrom) ? { unzippedFrom: (data.unzippedFrom as string).slice(0, NAME_LENGTH) } : {}),
         ...readMoreFiles(data.moreFiles, references),
       },
     };

@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { makeBinaryDataValue, makeTextDataValue, type DataValue } from '../core/types/dataValue';
-import { detectIsBinaryFile } from '../core/types/detectDataType';
+import { detectAllDataTypes, detectIsBinaryFile } from '../core/types/detectDataType';
+import { gunzip, isGzip, TooLarge } from '../core/gunzip';
 
 // The browser's own windows to choose a file and to save one.
 
@@ -42,6 +43,8 @@ export interface ReadFile {
   name: string;
   size: number;
   value: DataValue;
+  // The .gz it was unzipped from, here in the browser.
+  unzippedFrom?: string;
 }
 
 const ZIP_LIMIT = 500 * 1000 * 1000;
@@ -66,6 +69,19 @@ export async function readFiles(files: File[]): Promise<{ files: ReadFile[]; pro
   const read: ReadFile[] = [];
   const problems: string[] = [];
   const take = (name: string, bytes: Uint8Array) => {
+    // A .gz of a type BioChef does not know compressed, as nearly every FASTQ is, holds text.
+    if (isGzip(bytes) && detectAllDataTypes(makeBinaryDataValue(bytes)).length === 0) {
+      try {
+        const inside = gunzip(bytes, ZIP_LIMIT);
+        if (isText(inside)) {
+          read.push({ name: name.replace(/\.gz$/i, ''), size: inside.length, value: makeTextDataValue(new TextDecoder('utf-8').decode(inside)), unzippedFrom: name });
+          return;
+        }
+      } catch (error) {
+        if (error instanceof TooLarge) return void problems.push(`${name} is larger than 500 MB once unzipped.`);
+        throw error;
+      }
+    }
     const value = valueOf(bytes);
     if (value) read.push({ name, size: bytes.length, value });
     else problems.push(`${name} is not a kind of file BioChef reads.`);

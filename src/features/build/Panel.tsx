@@ -404,6 +404,7 @@ function DataPanel(props: DataProps) {
         <Row name="Type">
           <Types types={given.slice(0, 1)} />
         </Row>
+        {node.data.unzippedFrom && <p className="m-0 mt-1.5 text-[13px] leading-[18px] text-muted">Unzipped here from {node.data.unzippedFrom}</p>}
       </div>
       {(types.length > 1 || others.length > 0) && (
         <div>
@@ -448,7 +449,7 @@ function DataPanel(props: DataProps) {
       )}
       {!node.data.fileName && (text !== null || empty) && (text ?? '').length <= TYPING_LIMIT && (
         <Field label={empty ? 'Or type it here' : example ? 'What it holds' : 'Typed here'}>
-          <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { label: ownName(node.data.label), outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined })} />
+          <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { label: ownName(node.data.label), outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined, unzippedFrom: undefined })} />
         </Field>
       )}
     </div>
