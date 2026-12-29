@@ -168,3 +168,18 @@ describe('the keyboard on the canvas', () => {
     expect(block()).not.toBeNull();
   });
 });
+
+describe('the focus on a phone', () => {
+  it('does not go behind the panel that covers the screen', async () => {
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    onTestFinished(() => void (window.matchMedia = before));
+    await openAt('/build?tool=sort&try=1');
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 300))));
+    const panel = document.querySelector('aside[aria-label="Panel"]');
+    const block = document.querySelector('.react-flow__node-workflowNode');
+    expect(panel).not.toBeNull();
+    expect(block).not.toBeNull();
+    expect(document.activeElement).not.toBe(block);
+  });
+});

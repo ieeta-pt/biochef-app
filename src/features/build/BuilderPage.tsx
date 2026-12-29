@@ -222,17 +222,19 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   );
 
   // The focus goes to the block that was just added, so that Tab goes on from there and not from
-  // the beginning of the page. It is not taken from a field someone is typing in.
+  // the beginning of the page. It is not taken from a field someone is typing in, and on a phone it
+  // does not go behind a panel or the list, which cover the whole screen.
   const focusNew = useCallback(
     (ids: string[] | null) => {
       setTimeout(() => {
         const id = ids ? ids[ids.length - 1] : getNodes().find((node) => node.selected)?.id;
         const typing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
-        if (!id || typing) return;
+        const covered = phone && document.querySelector('aside[aria-label="Panel"], aside[aria-label="Blocks"]');
+        if (!id || typing || covered) return;
         document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
       }, 150);
     },
-    [getNodes],
+    [getNodes, phone],
   );
 
   // What lands out of view brings the canvas with it: these blocks, or the chosen ones.
