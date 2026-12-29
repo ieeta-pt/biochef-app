@@ -84,11 +84,22 @@ export function titleOf(canvas: Canvas, names: Names): string {
   return `${groups.length} workflows`;
 }
 
+// The name of another workflow on the canvas gets a number, as an import does. One the builder
+// gave, such as "Workflow 2", goes to the next free number, "Workflow 3".
 export function rename(canvas: Canvas, ids: string[], names: Names, name: string): Names {
   const trimmed = name.trim();
   const holder = holderOf(canvas, ids, names) ?? topmost(membersOf(canvas, ids))?.id;
   if (!trimmed || !holder) return names;
-  return { ...names, [holder]: trimmed };
+  const taken = workflows(canvas)
+    .filter((group) => !group.includes(holder))
+    .map((group) => nameOf(canvas, group, names));
+  return { ...names, [holder]: distinctName(trimmed, taken) };
+}
+
+function distinctName(name: string, taken: string[]): string {
+  const fresh = /^Workflow (\d+)$/.exec(name);
+  if (!fresh || !taken.includes(name)) return freeName(name, taken);
+  for (let n = Number(fresh[1]) + 1; ; n += 1) if (!taken.includes(`Workflow ${n}`)) return `Workflow ${n}`;
 }
 
 // The name of the file a workflow is exported to: "Allele frequency" gives "allele-frequency.json".

@@ -115,3 +115,17 @@ describe('two blocks with the same name', () => {
     expect(apart(canvas, [item('second'), item('first')], {}).map((each) => each.label)).toEqual(['View (BCFtools), the second', 'View (BCFtools), the first']);
   });
 });
+
+describe('a name another workflow has', () => {
+  const canvas: Canvas = { nodes: [block('a', 0), block('b', 0, 300), block('c', 0, 600)], edges: [] };
+  const names: Names = { a: 'Variants', b: 'Workflow 2', c: 'Workflow 3' };
+
+  it('gets a number, as an import gives', () => {
+    expect(rename(canvas, ['b'], names, 'Variants').b).toBe('Variants 2');
+    expect(rename(canvas, ['a'], names, 'Variants').a).toBe('Variants');
+  });
+
+  it('goes to the next free number when the builder gave it', () => {
+    expect(rename(canvas, ['a'], names, 'Workflow 2').a).toBe('Workflow 4');
+  });
+});
