@@ -512,10 +512,20 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   };
 
   // Data files go into data blocks. What cannot be read is said, one line for each.
-  const takeFiles = async (files: File[]) => {
+  // Let go of on a data block, the first becomes its file. On a step, they are for it, and this gives
+  // why one could not join it.
+  const takeFiles = async (files: File[], block?: string): Promise<string | null> => {
     const { files: read, problems } = await readFiles(files);
     for (const problem of problems) toast({ title: problem, kind: 'error' });
-    showNew(workflow.takeFiles(read));
+    const onto = nodes.find((node) => node.id === block);
+    if (onto?.type === 'inputWorkflowNode') {
+      workflow.addFiles(read, onto.id);
+      return null;
+    }
+    let refused: string | null = null;
+    const say = onto ? (problem: string) => void (refused = problem) : undefined;
+    showNew(workflow.takeFiles(read, onto?.type === 'workflowNode' ? onto.id : undefined, say));
+    return refused;
   };
 
   // An empty data block with its panel open, to type in. On a phone the panel takes the place of
@@ -532,7 +542,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
 
   // A workflow file let go of over the canvas is imported, and other files become data.
   // A JSON file that is a workflow joins as one. Any other file, JSON too, goes into a data block.
-  const dropFiles = async (files: File[]) => {
+  const dropFiles = async (files: File[], block?: string): Promise<string | null> => {
     closeStart();
     const data: File[] = [];
     for (const file of files) {
@@ -540,7 +550,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       if (text !== null && looksLikeWorkflow(text)) await importText(text);
       else data.push(file);
     }
-    if (data.length > 0) await takeFiles(data);
+    return data.length > 0 ? takeFiles(data, block) : null;
   };
 
   const putTemplate = async (template: Template) => {
@@ -766,7 +776,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
           run={run}
           stop={stop}
           running={running}
-          onDropFiles={(files) => void dropFiles(files)}
+          onDropFiles={dropFiles}
           onJoin={(step) => setPlacing({ tool: (nodes.find((node) => node.id === step)?.data as { label: string }).label, step })}
           looked={looked}
           overlay={
