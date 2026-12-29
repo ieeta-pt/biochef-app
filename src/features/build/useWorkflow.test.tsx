@@ -405,8 +405,8 @@ describe('connect', () => {
 });
 
 describe('data for the chosen step', () => {
-  const vcf = (name: string): ReadFile => ({ name, value: { kind: 'text', data: '##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t1\t.\tA\tC\t.\t.\t.\n' } });
-  const fasta = (name: string): ReadFile => ({ name, value: { kind: 'text', data: '>a\nACGT\n' } });
+  const vcf = (name: string): ReadFile => ({ name, size: 90, value: { kind: 'text', data: '##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t1\t.\tA\tC\t.\t.\t.\n' } });
+  const fasta = (name: string): ReadFile => ({ name, size: 8, value: { kind: 'text', data: '>a\nACGT\n' } });
   async function step(tool: Tool) {
     registry.tools = [tool];
     act(() => void workflow.addTool(tool.name, { alone: true }));
