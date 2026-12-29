@@ -255,9 +255,6 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
             <button type="button" className={`${barButton} pointer-events-auto narrow:hidden`} disabled={empty} onClick={() => setAsking(true)}>
               Clear
             </button>
-            <button type="button" className={`${barButton} pointer-events-auto narrow:hidden`} disabled={empty} onClick={() => setAsking(true)}>
-              Start over
-            </button>
           </>
         )}
       </div>

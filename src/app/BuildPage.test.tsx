@@ -116,3 +116,11 @@ describe('the name of React Flow', () => {
     expect(name.className).toContain('right');
   });
 });
+
+describe('the bar over the canvas', () => {
+  it('has one button to clear it', async () => {
+    await openAt('/build');
+    expect(screen.getAllByRole('button', { name: 'Clear' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull();
+  });
+});
