@@ -61,7 +61,7 @@ export function Frames({ canvas, names, setNames, run, stop, running }: FramesPr
                   aria-label={`Stop ${name}`}
                   title={`Stop ${name}`}
                   onClick={stop}
-                  className={`m-0 inline-flex size-7 cursor-pointer items-center justify-center rounded-[7px] narrow:size-14 narrow:rounded-xl border-0 bg-bad p-0 text-white hover:opacity-90 ${focusRing}`}
+                  className={`m-0 inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] narrow:size-14 narrow:rounded-xl border-0 bg-bad p-0 text-white hover:opacity-90 ${focusRing}`}
                 >
                   <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10">
                     <rect width="10" height="10" rx="1.5" fill="currentColor" />
@@ -74,7 +74,7 @@ export function Frames({ canvas, names, setNames, run, stop, running }: FramesPr
                   aria-label={`Run ${name} here`}
                   title={`Run ${name} here`}
                   onClick={() => run(members)}
-                  className={`m-0 inline-flex size-7 cursor-pointer items-center justify-center rounded-[7px] narrow:size-14 narrow:rounded-xl border-0 bg-action p-0 text-white hover:bg-action-dark ${focusRing}`}
+                  className={`m-0 inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[7px] narrow:size-14 narrow:rounded-xl border-0 bg-action p-0 text-white hover:bg-action-dark ${focusRing}`}
                 >
                   <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
                     <path d="M3 1.8v8.4L10 6z" fill="currentColor" />
@@ -97,7 +97,10 @@ export function Frames({ canvas, names, setNames, run, stop, running }: FramesPr
   );
 }
 
-function Name({ name, save }: { name: string; save: (name: string) => void }) {
+// The most letters a name takes when it is typed. A longer one that is already there stays.
+export const NAME_LIMIT = 80;
+
+export function Name({ name, save }: { name: string; save: (name: string) => void }) {
   const [editing, setEditing] = useState<string | null>(null);
   // Escape leaves the name as it was, even if the field then loses its focus.
   const kept = useRef(false);
@@ -126,7 +129,7 @@ function Name({ name, save }: { name: string; save: (name: string) => void }) {
       aria-label="Name of the workflow"
       autoFocus
       value={editing}
-      maxLength={200}
+      maxLength={NAME_LIMIT}
       onChange={(event) => setEditing(event.target.value)}
       onBlur={done}
       onKeyDown={(event) => {
