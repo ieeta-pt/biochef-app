@@ -4,7 +4,7 @@ import { ArrowLeft, Ellipsis, Plus } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import { orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
+import { examplesInOrder, orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, looksLikeWorkflow, toFile, type WorkflowFile } from '../../core/workflow/file';
 import { fileNameOf, nameOf, rename, titleOf } from '../../core/workflow/names';
@@ -30,7 +30,7 @@ import { ShareDialog } from './ShareDialog';
 import { takeForBuilder, waitsForBuilder } from '../../services/forBuilder';
 import { session, takeReturn } from '../../services/login/login';
 import { settings } from '../../services/settings';
-import { Start, type StartView } from './Start';
+import { EXAMPLE_TYPES, Start, type StartView } from './Start';
 import { Templates } from './Templates';
 import { focusRing } from '../../ui/focus';
 import { Menu } from '../../ui/Menu';
@@ -368,6 +368,16 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   const given = chosenNode ? typesGiven(chosenNode, workflowRules) : [];
   const steps = useMemo(() => (given.length ? toolsThatFit(tools, given, workflowRules.isBinaryType) : orderTools(tools)), [tools, given.join('\n')]);
   const order = useMemo(() => typesInCatalogue(tools), [tools]);
+  const examples = useMemo(() => examplesInOrder(EXAMPLE_TYPES, tools), [tools]);
+  // The chosen step, when one of its inputs has nothing yet: its examples come first.
+  const wanted = useMemo(() => {
+    const step = nodes.find((node) => node.id === chosen && node.type === 'workflowNode');
+    const tool = step && workflowRules.toolOf(step.data.label as string);
+    if (!step || !tool) return null;
+    const fed = new Set(edges.filter((edge) => edge.target === step.id).map((edge) => edge.targetHandle));
+    const input = tool.io?.inputs?.find((port) => !fed.has(port.name));
+    return input ? { name: step.data.label as string, types: examples.filter((type) => input.types.includes(type)) } : null;
+  }, [nodes, edges, chosen, examples]);
   const context = chosenNode && given.length ? `Can come after ${chosenNode.data.label}, they take ${given[0]}` : COMMON_STEPS;
 
   const listedSteps = withJoins(steps, asCanvas(nodes, edges), chosenNode, workflow.testWith, workflowRules);
@@ -718,6 +728,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
                   await takeFiles(files);
                 }}
                 onType={typeData}
+                examples={examples}
+                wanted={wanted}
                 onExample={(type) => {
                   showChooser(null);
                   showNew([workflow.addExample(type)]);

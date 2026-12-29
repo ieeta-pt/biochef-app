@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COMMON_TOOLS } from './commonTools';
-import { firstType, groupTools, orderTools, searchTools, toolsThatFit, toolsThatTake, toolsWithType, typesInCatalogue } from './tools';
+import { examplesInOrder, firstType, groupTools, orderTools, searchTools, toolsThatFit, toolsThatTake, toolsWithType, typesInCatalogue } from './tools';
 import { connectionProblem, joinWhenAdded, lineOf, typeOnEdge, typesGiven } from './workflow/connections';
 import type { CanvasNode, Rules } from './workflow/types';
 
@@ -182,5 +182,18 @@ describe('what can come next', () => {
     expect(lineOf(block({ outputs: { out: { kind: 'text', data: '>a' } } }), 'out', step, 'in', rules)).toEqual({ fits: false });
     expect(lineOf(step, 'out', { ...step, id: 'view-2' }, 'in', rules)).toEqual({ fits: true, type: 'VCF' });
     expect(lineOf(undefined, 'out', step, 'in', rules)).toEqual({ fits: false });
+  });
+});
+
+describe('the types of the examples', () => {
+  it('come the most used in the catalogue first, and last the ones no tool takes by name', () => {
+    const tools = [
+      tool('a', { inputTypes: ['FASTA'], outputTypes: ['TEXT'] }),
+      tool('b', { inputTypes: ['VCF', 'FASTA'], outputTypes: ['TEXT'] }),
+      tool('c', { inputTypes: ['VCF'], outputTypes: ['SVG'] }),
+      tool('d', { inputTypes: ['TEXT'], outputTypes: ['VCF'] }),
+    ];
+    // TEXT 3, VCF 3, FASTA 2, SVG 1 but taken by none, POS in no tool.
+    expect(examplesInOrder(['POS', 'SVG', 'FASTA', 'VCF', 'TEXT'], tools)).toEqual(['TEXT', 'VCF', 'FASTA', 'SVG', 'POS']);
   });
 });

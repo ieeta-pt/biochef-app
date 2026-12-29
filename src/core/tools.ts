@@ -71,6 +71,15 @@ export function typesInCatalogue(tools: ToolSummary[]): string[] {
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([type]) => type);
 }
 
+// The types of the editor's examples in the order of typesInCatalogue, the most used first, and at
+// the end the ones no tool takes by name.
+export function examplesInOrder(examples: string[], tools: ToolSummary[]): string[] {
+  const order = typesInCatalogue(tools);
+  const taken = new Set(tools.flatMap((tool) => tool.inputTypes ?? []));
+  const rank = (type: string) => (order.includes(type) ? order.indexOf(type) : order.length);
+  return [...examples].sort((a, b) => Number(!taken.has(a)) - Number(!taken.has(b)) || rank(a) - rank(b));
+}
+
 // The type to show, and how many more there are. The chosen one, if it is there,
 // or else the first that comes in the order given.
 export function firstType(types: string[] = [], chosen: string | null = null, order: string[] = []): { type: string; more: number } | null {
