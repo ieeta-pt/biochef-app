@@ -36,8 +36,9 @@ export const frameAround = (bounds: Box, phone: boolean): Box => {
 export function boxOf(canvas: Canvas, members: string[], phone: boolean, joins = false): Box {
   const bounds = boundsOf(canvas.nodes.filter((node) => members.includes(node.id)));
   const lines = linesSpan(canvas, members, { width: BLOCK_WIDTH, height: BLOCK_HEIGHT });
-  const top = Math.min(bounds.y, lines.top);
-  const bottom = Math.max(bounds.y + bounds.height, lines.bottom);
+  // The span is worked out from 21 points of the curve, which can miss its top by a fraction of a pixel.
+  const top = Math.min(bounds.y, lines.top - 1);
+  const bottom = Math.max(bounds.y + bounds.height, lines.bottom + 1);
   const frame = frameAround({ ...bounds, y: top, height: bottom - top }, phone);
   return joins ? { ...frame, height: frame.height + (phone ? PHONE_FOOT : FOOT) } : frame;
 }
