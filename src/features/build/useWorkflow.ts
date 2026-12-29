@@ -431,6 +431,9 @@ export function useWorkflow(chosen: string | null) {
     setChoice(null);
   }, []);
 
+  // Asks which input of a block takes a line, when more than one could.
+  const askWhich = useCallback((asked: Choice) => setChoice(asked), []);
+
   const choose = useCallback(
     (input: string | null) => {
       const there = (id: string) => latest.current.nodes.some((node) => node.id === id);
@@ -475,5 +478,6 @@ export function useWorkflow(chosen: string | null) {
     addNodeFiles,
     removeNodeFile,
     choose,
+    askWhich,
   };
 }

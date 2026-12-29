@@ -1,10 +1,10 @@
-import { Background, BackgroundVariant, ReactFlow, useConnection, useNodesInitialized, useReactFlow, useStore } from '@xyflow/react';
+import { Background, BackgroundVariant, ReactFlow, useConnection, useEdges, useNodes, useNodesInitialized, useReactFlow, useStore, ViewportPortal } from '@xyflow/react';
 import type { Edge, EdgeTypes, FinalConnectionState, IsValidConnection, Node, NodeTypes, OnSelectionChangeFunc, Viewport, XYPosition } from '@xyflow/react';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
 import type { ToolSummary } from '../../core/tools';
-import { after, connectionFits, connectionProblem, lineOf, loopProblem, typesGiven } from '../../core/workflow/connections';
+import { after, connectionFits, connectionProblem, landOn, lineOf, loopProblem, typesGiven, type Landing } from '../../core/workflow/connections';
 import { boundsOf } from '../../core/workflow/graph';
 import type { Names } from '../../core/workflow/names';
 import type { CanvasNode } from '../../core/workflow/types';
@@ -54,6 +54,7 @@ interface CanvasProps {
     addData: () => void;
     clear: () => void;
     choose: (input: string | null) => void;
+    askWhich: (choice: Choice) => void;
   };
   onSelectionChange: OnSelectionChangeFunc;
   // A block tapped, clicked, or chosen with Enter, which opens its panel where it is not in view.
@@ -69,6 +70,26 @@ interface CanvasProps {
 }
 
 const nodeOf = (node: Node | undefined) => node as unknown as CanvasNode | undefined;
+
+// The block under a point of the canvas, other than the one the line comes from.
+function blockAt(nodes: Node[], point: XYPosition, except: string): Node | undefined {
+  return nodes.find(
+    (node) =>
+      node.id !== except &&
+      point.x >= node.position.x &&
+      point.x <= node.position.x + (node.measured?.width ?? 0) &&
+      point.y >= node.position.y &&
+      point.y <= node.position.y + (node.measured?.height ?? 0),
+  );
+}
+
+// Where a line pulled from an output and let go of at a point lands, if the point is on a block.
+function landingAt(nodes: Node[], edges: Edge[], from: { node: string; handle: string }, point: XYPosition): { target: CanvasNode; landing: Landing } | null {
+  const giver = nodeOf(nodes.find((node) => node.id === from.node));
+  const target = nodeOf(blockAt(nodes, point, from.node));
+  if (!giver || !target) return null;
+  return { target, landing: landOn(asCanvas(nodes, edges), giver, from.handle, target, workflowRules) };
+}
 const REASON_WIDTH = 288;
 // Three or four templates side by side still fit.
 const LEAST_ZOOM = 0.2;
@@ -119,11 +140,21 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
       if (text) setRefused({ text, at: screenToFlowPosition({ x: point.clientX, y: point.clientY }) });
       return;
     }
-    // Let go of an output dot away from any block: the steps that take what it gives.
     if (state.toNode || !state.fromNode || state.fromHandle?.type !== 'source' || !box.current) return;
+    const handle = state.fromHandle.id ?? 'out';
+    const at = screenToFlowPosition({ x: point.clientX, y: point.clientY });
+    // Let go of over a block, away from its dots: the input that takes it.
+    const landed = landingAt(nodes, edges, { node: state.fromNode.id, handle }, at);
+    if (landed) {
+      const { landing, target } = landed;
+      if ('problem' in landing) setRefused({ text: landing.problem, at });
+      else if ('edge' in landing) workflow.connect({ ...landing.edge, sourceHandle: landing.edge.sourceHandle ?? null, targetHandle: landing.edge.targetHandle ?? null });
+      else workflow.askWhich({ source: state.fromNode.id, sourceHandle: handle, target: target.id, tool: target.data.label, inputs: landing.choose.inputs });
+      return;
+    }
+    // Let go of an output dot away from any block: the steps that take what it gives.
     const from = nodeOf(getNode(state.fromNode.id));
     if (!from) return;
-    const handle = state.fromHandle.id ?? 'out';
     const rect = box.current.getBoundingClientRect();
     setPicking({
       node: from.id,
@@ -131,7 +162,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
       types: typesGiven(from, workflowRules, handle),
       left: point.clientX - rect.left,
       top: point.clientY - rect.top,
-      position: screenToFlowPosition({ x: point.clientX, y: point.clientY }),
+      position: at,
     });
   };
 
@@ -245,6 +276,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
         <Frames canvas={canvas} names={names} setNames={setNames} run={run} stop={stop} running={running} />
         <ConnectionReason />
+        <DropTarget />
         {refused && <Reason text={refused.text} at={refused.at} />}
       </ReactFlow>
 
@@ -342,4 +374,24 @@ function ConnectionReason() {
     connectionProblem(nodeOf(getNode(source.id)), sourceHandle, nodeOf(getNode(target.id)), targetHandle, workflowRules);
   if (!text) return null;
   return <Reason text={text} at={connection.to} />;
+}
+
+// While a line is pulled over a block that takes it, away from the dots, a green outline round the block.
+function DropTarget() {
+  const connection = useConnection();
+  const nodes = useNodes();
+  const edges = useEdges();
+  if (!connection.inProgress || connection.toHandle || connection.fromHandle.type !== 'source') return null;
+  const landed = landingAt(nodes, edges, { node: connection.fromNode.id, handle: connection.fromHandle.id ?? 'out' }, connection.to);
+  if (!landed || 'problem' in landed.landing) return null;
+  const node = nodes.find((each) => each.id === landed.target.id)!;
+  return (
+    <ViewportPortal>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute box-border rounded-[12px] border-2 border-solid border-ok"
+        style={{ left: node.position.x - 3, top: node.position.y - 3, width: (node.measured?.width ?? 0) + 6, height: (node.measured?.height ?? 0) + 6 }}
+      />
+    </ViewportPortal>
+  );
 }
