@@ -307,7 +307,8 @@ describe('Test with', () => {
 
   it('gives each file of a data block a node, and the first takes the place of the data it had', () => {
     open('none', [{ source: 'i', sourceHandle: 'out', target: 'j', targetHandle: 'left' }]);
-    expect(screen.getByRole('radio', { name: /Example data/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: /The data in each block/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('Runs once, on Notes.')).toBeTruthy();
     act(() => fireEvent.click(screen.getByRole('radio', { name: /My files, one per node/ })));
     expect(workflow.testWith).toBe('files');
     expect(screen.queryByRole('list', { name: 'Files of Notes' })).toBeNull();
@@ -318,6 +319,7 @@ describe('Test with', () => {
     const input = workflow.nodes.find((node) => node.id === 'i')!.data as { fileName?: string; outputs?: unknown; moreFiles?: { fileName: string }[] };
     expect([input.fileName, input.outputs]).toEqual(['reads_A.fastq', { out: { kind: 'text', data: 'reads_A.fastq\n' } }]);
     expect(input.moreFiles?.map((each) => each.fileName)).toEqual(['reads_B.fastq', 'reads_C.fastq']);
+    expect(screen.getByText('Runs once, on reads_A.fastq, the first of its 3 files.')).toBeTruthy();
 
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Remove reads_A.fastq, Node A' })));
     expect(rows()).toEqual([expect.stringContaining('reads_B.fastqLIST, 14 Bas Node A'), expect.stringContaining('reads_C.fastqLIST, 14 Bas Node B')]);

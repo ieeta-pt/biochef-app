@@ -27,6 +27,17 @@ export function holding(files: NodeFile[]): Pick<InputNode['data'], 'outputs' | 
   return { outputs: first ? { out: first.out } : {}, fileName: first?.fileName, moreFiles: more.length > 0 ? more : undefined };
 }
 
+// What a test with the data in each block runs on: the file of each block, or the first of them
+// when files were added for the nodes, or the block itself when it holds no file.
+export function runsOn(blocks: InputNode[]): string {
+  const each = blocks.map((block) => {
+    const files = filesOf(block);
+    if (files.length > 1) return `${files[0].fileName}, the first of its ${files.length} files`;
+    return block.data.fileName ?? block.data.label;
+  });
+  return each.length === 0 ? 'Runs once, on the data in each block.' : `Runs once, on ${listed(each)}.`;
+}
+
 const dataBlocks = (canvas: Canvas, members: string[]) => canvas.nodes.filter((node): node is InputNode => isInput(node) && members.includes(node.id));
 
 // What to call each data block of a workflow: its label, and when two have the same, also the input

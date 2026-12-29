@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromFile, toFile } from './file';
-import { asNode, badFile, calledIn, fileProblem, filesOf, hasFiles, holding, nodeName, nodesOf } from './nodeFiles';
+import { asNode, badFile, calledIn, fileProblem, filesOf, hasFiles, holding, nodeName, nodesOf, runsOn } from './nodeFiles';
 import type { Canvas, InputNode, NodeFile, Rules } from './types';
 
 const text = (data: string) => ({ kind: 'text', data });
@@ -137,5 +137,15 @@ describe('files, one per node', () => {
     expect(written).not.toContain('nodeRuns');
     expect(written).not.toContain('Running, Node B');
     expect(written).not.toContain('long');
+  });
+});
+
+describe('what a test with the data in each block runs on', () => {
+  it('names the block, its file, or the first of its files', () => {
+    const example: InputNode = { id: 'e', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Example FASTA', outputs: { out: text('>a\nACGT\n') } } };
+    expect(runsOn([example])).toBe('Runs once, on Example FASTA.');
+    expect(runsOn([block('r', 'Reads', [file('um.fa')])])).toBe('Runs once, on um.fa.');
+    expect(runsOn([block('r', 'Reads', [file('um.fa'), file('dois.fa')])])).toBe('Runs once, on um.fa, the first of its 2 files.');
+    expect(runsOn([])).toBe('Runs once, on the data in each block.');
   });
 });
