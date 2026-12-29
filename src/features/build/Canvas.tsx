@@ -56,6 +56,7 @@ interface CanvasProps {
     choose: (input: string | null) => void;
     askWhich: (choice: Choice) => void;
     canJoin: (step: string) => boolean;
+    moveBy: (members: string[], start: Map<string, XYPosition> | null, dx: number, dy: number) => void;
   };
   onSelectionChange: OnSelectionChangeFunc;
   // A block tapped, clicked, or chosen with Enter, which opens its panel where it is not in view.
@@ -321,7 +322,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         deleteKeyCode={['Backspace', 'Delete']}
       >
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
-        <Frames canvas={canvas} names={names} setNames={setNames} run={run} stop={stop} running={running} canJoin={workflow.canJoin} join={onJoin} />
+        <Frames canvas={canvas} names={names} setNames={setNames} run={run} stop={stop} running={running} canJoin={workflow.canJoin} join={onJoin} moveBy={workflow.moveBy} />
         {(looked ?? dragged) && <Outline node={nodes.find((node) => node.id === (looked ?? dragged))} />}
         <ConnectionReason />
         <DropTarget />
