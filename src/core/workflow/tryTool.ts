@@ -48,3 +48,19 @@ export function earlierTry(canvas: Canvas, names: Names, tool: string): { step: 
   }
   return null;
 }
+
+// The step of a workflow that Try it in the browser made, known by its name, as an earlier try is.
+// Renamed, it is a workflow like the others.
+export function triedStep(canvas: Canvas, members: string[], names: Names): string | null {
+  const name = nameOf(canvas, members, names);
+  return canvas.nodes.find((node) => members.includes(node.id) && node.type === 'workflowNode' && tryName(node.data.label) === name)?.id ?? null;
+}
+
+// The examples that feed this step and nothing else, which leave once the step no longer needs them.
+export function examplesOnlyFor(canvas: Canvas, step: string): string[] {
+  const givers = canvas.edges.filter((edge) => edge.target === step).map((edge) => edge.source);
+  return [...new Set(givers)].filter((id) => {
+    const node = canvas.nodes.find((each) => each.id === id);
+    return node?.type === 'inputWorkflowNode' && isExample(node.data.label) && canvas.edges.every((edge) => edge.source !== id || edge.target === step);
+  });
+}
