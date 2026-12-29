@@ -290,6 +290,21 @@ describe('trying a tool', () => {
     expect(workflow.nodes.map((node) => node.id)).toContain(reads);
   });
 
+  it('goes into another workflow without the examples it was tried on, and asks which input when two take it', async () => {
+    act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>a\nACGT' } } }));
+    let tried: Awaited<ReturnType<typeof workflow.addTry>> = null;
+    await act(async () => {
+      const pending = workflow.addTry('Align (minimap2)');
+      await settle();
+      registry.loads.forEach((load) => load(true));
+      tried = await pending;
+    });
+    act(() => workflow.joinTried(tried!.step, { node: 'input-1', handle: 'out' }));
+    expect(workflow.nodes.map((node) => node.data.label)).toEqual(['Input', 'Align (minimap2)']);
+    expect(workflow.edges).toEqual([]);
+    expect(workflow.choice).toMatchObject({ source: 'input-1', target: tried!.step, inputs: ['ref', 'reads'] });
+  });
+
   it('says why when an input has no example, and adds nothing', async () => {
     registry.tools = [{ ...align, io: { inputs: [{ name: 'ref', types: ['MMI'] }], outputs: [] } } as unknown as Tool];
     const before = workflow.nodes.length;
