@@ -59,33 +59,40 @@ function State({ state, progress }: { state: BlockState; progress?: string }) {
 
 const handleStyle = '!size-3 !border !border-solid !border-field !bg-white';
 
-// Ports sit at even intervals along an edge, with their names when there is more than one.
+// Ports sit at even intervals along an edge.
 function Ports({ type, names }: { type: 'source' | 'target'; names: string[] }) {
   const position = type === 'source' ? Position.Bottom : Position.Top;
-  return names.map((name, index) => {
-    const left = `${((index + 1) / (names.length + 1)) * 100}%`;
-    return (
-      <span key={name}>
-        <Handle id={name} type={type} position={position} className={handleStyle} style={{ left }} />
-        {names.length > 1 && (
-          <span aria-hidden="true" className={`pointer-events-none absolute -translate-x-1/2 text-[8px] leading-[10px] text-muted ${type === 'source' ? 'bottom-1' : 'top-1'}`} style={{ left }}>
-            {name}
-          </span>
-        )}
-      </span>
-    );
-  });
+  return names.map((name, index) => <Handle key={name} id={name} type={type} position={position} className={handleStyle} style={{ left: at(index, names.length) }} />);
 }
 
-function Box({ width, selected, state, progress, name, sub, double = false, children }: { width: number; selected: boolean; state: BlockState | null; progress?: string; name: string; sub: string; double?: boolean; children: ReactNode }) {
+const at = (index: number, count: number) => `${((index + 1) / (count + 1)) * 100}%`;
+
+// The names of the ports, when there is more than one, in a row of their own inside the block, each
+// under or over its port and 4 px from the title. The block grows by the row only then.
+function PortNames({ names, side }: { names: string[]; side: 'top' | 'bottom' }) {
+  if (names.length < 2) return null;
+  return (
+    <div aria-hidden="true" data-port-names={side} className={`pointer-events-none relative -mx-3 h-3 ${side === 'top' ? '-mt-1 mb-1' : 'mt-1 -mb-1'}`}>
+      {names.map((name, index) => (
+        <span key={name} className="absolute top-0 -translate-x-1/2 whitespace-nowrap text-[10px] leading-3 text-muted" style={{ left: at(index, names.length) }}>
+          {name}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Box({ width, selected, state, progress, name, sub, double = false, inputs = [], outputs = [], children }: { width: number; selected: boolean; state: BlockState | null; progress?: string; name: string; sub: string; double?: boolean; inputs?: string[]; outputs?: string[]; children: ReactNode }) {
   return (
     <div
       className={`relative box-border rounded-[10px] bg-white px-3 py-3 text-center font-sans ${double ? 'border-[3px] border-double' : 'border border-solid'} ${selected ? 'border-action shadow-[0_0_0_3px_rgba(0,150,136,.18)]' : double ? 'border-faint' : 'border-line'}`}
       style={{ width }}
     >
+      <PortNames names={inputs} side="top" />
       <div className="line-clamp-2 text-[13px] leading-[18px] font-semibold break-words text-ink">{name}</div>
       {/* What it is doing or what it lacks takes the place of the version, where no port is. */}
       {state ? <State state={state} progress={progress} /> : sub && <div className="truncate text-[11px] leading-4 text-muted">{sub}</div>}
+      <PortNames names={outputs} side="bottom" />
       {children}
     </div>
   );
@@ -113,7 +120,7 @@ export function StepBlock({ id, data, selected }: NodeProps) {
   const state = stateOf(node, asCanvas(nodes, edges));
   const progress = state === 'Running' ? (node.data as Shown).progress : undefined;
   return (
-    <Box width={blockWidth(inputs, outputs)} selected={selected} state={state} progress={progress} name={node.data.label} sub={node.data.version ?? ''}>
+    <Box width={blockWidth(inputs, outputs)} selected={selected} state={state} progress={progress} name={node.data.label} sub={node.data.version ?? ''} inputs={inputs.map((port) => port.name)} outputs={outputs.map((port) => port.name)}>
       <Ports type="target" names={inputs.map((port) => port.name)} />
       <Ports type="source" names={outputs.map((port) => port.name)} />
     </Box>

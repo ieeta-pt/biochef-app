@@ -8,7 +8,7 @@ describe('the width of a block', () => {
 
   it('grows so the names of several ports fit', () => {
     const inputs = [{ name: 'reference_genome' }, { name: 'reads' }, { name: 'annotations' }];
-    expect(blockWidth(inputs, [])).toBe(4 * 16 * 5);
+    expect(blockWidth(inputs, [])).toBe(4 * 16 * 6);
     expect(blockWidth([], [{ name: 'a' }, { name: 'b' }])).toBe(150);
   });
 });
