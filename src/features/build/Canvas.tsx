@@ -1,4 +1,4 @@
-import { Background, BackgroundVariant, ReactFlow, useConnection, useEdges, useNodes, useNodesInitialized, useReactFlow, useStore, ViewportPortal } from '@xyflow/react';
+import { Background, BackgroundVariant, ReactFlow, useConnection, useEdges, useNodes, useNodesInitialized, useReactFlow, useStore, useUpdateNodeInternals, ViewportPortal } from '@xyflow/react';
 import type { Edge, EdgeTypes, FinalConnectionState, IsValidConnection, Node, NodeTypes, OnSelectionChangeFunc, Viewport, XYPosition } from '@xyflow/react';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -90,6 +90,17 @@ function landingAt(nodes: Node[], edges: Edge[], from: { node: string; handle: s
   if (!giver || !target) return null;
   return { target, landing: landOn(asCanvas(nodes, edges), giver, from.handle, target, workflowRules) };
 }
+
+// A block that changes while the browser measures it keeps its size and loses the places of its
+// inputs and outputs, and React Flow then draws none of its lines. Those blocks are measured again.
+function useLinesDrawn() {
+  const lost = useStore(({ nodeLookup }) => [...nodeLookup.values()].flatMap((node) => (node.measured.width && !node.internals.handleBounds ? [node.id] : [])).join('\n'));
+  const measure = useUpdateNodeInternals();
+  useEffect(() => {
+    if (lost) measure(lost.split('\n'));
+  }, [lost, measure]);
+}
+
 const REASON_WIDTH = 288;
 // Three or four templates side by side still fit.
 const LEAST_ZOOM = 0.2;
@@ -98,6 +109,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
   const { getNode, screenToFlowPosition, zoomIn, zoomOut, fitView, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
   const phone = useNarrow();
+  useLinesDrawn();
 
   // On a phone the canvas opens where it can be read, at its beginning, once the blocks have a size.
   const measured = useNodesInitialized();
