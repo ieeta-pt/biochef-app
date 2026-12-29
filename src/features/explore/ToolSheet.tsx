@@ -4,6 +4,9 @@ import { Link, useLocation } from 'react-router-dom';
 import { toolsThatFit } from '../../core/tools';
 import type { Template } from '../../core/workflow/templates';
 import { examplesFor } from '../../core/workflow/tryTool';
+import { lacksOf, startingValues } from '../../core/workflow/parameters';
+import { listed } from '../../core/workflow/notices';
+import { NOT_WITH_EXAMPLES } from '../../core/notWithExamples';
 import { getTool, loadTool } from '../../services/registry/catalog';
 import { workflowRules } from '../../services/workflowRules';
 import type { Tool } from '../../services/registry/types';
@@ -234,8 +237,12 @@ function ToolFacts({ tool, tools }: { tool: Tool; tools: Tool[] }) {
   const [bundle, retry] = useBundle(tool.name);
   // An older development index has no versions, and the bundle does.
   const { version } = bundle.state === 'ready' ? bundle.tool : tool;
-  // It can be tried when each of its inputs has example data, which the bundle tells.
-  const tryable = bundle.state === 'ready' && examplesFor(bundle.tool.io?.inputs ?? [], (type) => getTypeExampleInput(type) as string) !== null;
+  // It can be tried when each of its inputs has example data, which the bundle tells, the example
+  // suits it, and it runs with the values it starts with.
+  const ready = bundle.state === 'ready' ? bundle.tool : null;
+  const withExamples = ready !== null && !NOT_WITH_EXAMPLES.has(tool.id ?? '') && examplesFor(ready.io?.inputs ?? [], (type) => getTypeExampleInput(type) as string) !== null;
+  const lacks = ready ? lacksOf(ready, startingValues(ready)).map((lack) => lack.parameter) : [];
+  const tryable = withExamples && lacks.length === 0;
   const id = encodeURIComponent(tool.id ?? '');
   return (
     <>
@@ -262,6 +269,9 @@ function ToolFacts({ tool, tools }: { tool: Tool; tools: Tool[] }) {
           </Link>
         )}
       </div>
+      {withExamples && lacks.length > 0 && (
+        <p className="m-0 mb-4 text-sm leading-5 text-soft">To try it, use it in a workflow and give it a value for {listed(lacks, lacks.length)}.</p>
+      )}
       <Parameters bundle={bundle} retry={retry} />
       <ComesAfter tool={tool} tools={tools} />
       <InTemplates tool={tool} />

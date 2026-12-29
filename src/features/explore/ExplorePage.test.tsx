@@ -255,6 +255,29 @@ describe('the sheet of a tool', () => {
     expect(await screen.findByRole('link', { name: 'Try it in the browser' })).toBeTruthy();
   });
 
+  it('offers to try a tool only when it runs with the values it starts with, and says what to give it', async () => {
+    const tool = TOOLS.find((candidate) => candidate.id === 'minimap2.align')!;
+    const needs = (parameters: object[]) => TOOLS.map((candidate) => (candidate === tool ? { ...tool, parameters } : candidate)) as Tool[];
+    catalogue.tools = needs([{ name: 'format', type: 'string', flag: '-f', required: true }, { name: 'preset', type: 'string', flag: '-x', required: true }]);
+    await open('/explore/tools/minimap2.align');
+    expect(await screen.findByText('To try it, use it in a workflow and give it a value for format and preset.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Try it in the browser' })).toBeNull();
+    cleanup();
+    catalogue.tools = needs([{ name: 'format', type: 'string', flag: '-f', required: true, default: 'sam' }]);
+    await open('/explore/tools/minimap2.align');
+    expect(await screen.findByRole('link', { name: 'Try it in the browser' })).toBeTruthy();
+    expect(screen.queryByText(/To try it/)).toBeNull();
+  });
+
+  it('does not offer to try a tool that the example data does not suit', async () => {
+    catalogue.tools = [...TOOLS, make('coreutils.cut', 'Cut (coreutils)', ['TEXT'], ['TEXT'])];
+    await open('/explore/tools/coreutils.cut');
+    await screen.findByText('1.0-bc.1, signed');
+    expect(screen.getByRole('link', { name: 'Use in a workflow' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Try it in the browser' })).toBeNull();
+    expect(screen.queryByText(/To try it/)).toBeNull();
+  });
+
   it('says when it could not load the parameters', async () => {
     catalogue.bundle = () => Promise.reject(new Error('bundle.json does not match'));
     await open('/explore/tools/minimap2.align');
