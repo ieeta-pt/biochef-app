@@ -47,6 +47,8 @@ const info: Tool = {
 } as unknown as Tool;
 
 let workflow: ReturnType<typeof useWorkflow>;
+// Chooses another block, as a click on the canvas does.
+let chooseBlock: (id: string | null) => void;
 function Harness({ chosen }: { chosen: string | null }) {
   workflow = useWorkflow(chosen);
   return null;
@@ -62,11 +64,17 @@ beforeEach(async () => {
   registry.tools = [align];
   registry.loads = [];
   toasts.length = 0;
-  render(
+  const { rerender } = render(
     <ReactFlowProvider>
       <Harness chosen="input-1" />
     </ReactFlowProvider>,
   );
+  chooseBlock = (id) =>
+    rerender(
+      <ReactFlowProvider>
+        <Harness chosen={id} />
+      </ReactFlowProvider>,
+    );
   await act(async () => {
     await workflow.openDraft();
   });
@@ -393,5 +401,186 @@ describe('connect', () => {
     act(() => workflow.connect({ source: 'b', sourceHandle: 'out', target: 'step', targetHandle: 'ref' }));
     act(() => workflow.connect({ source: 'c', sourceHandle: 'out', target: 'step', targetHandle: 'reads' }));
     expect(workflow.edges.map((edge) => `${edge.source}>${edge.targetHandle}`)).toEqual(['b>ref', 'c>reads']);
+  });
+});
+
+describe('data for the chosen step', () => {
+  const vcf = (name: string): ReadFile => ({ name, value: { kind: 'text', data: '##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t1\t.\tA\tC\t.\t.\t.\n' } });
+  const fasta = (name: string): ReadFile => ({ name, value: { kind: 'text', data: '>a\nACGT\n' } });
+  async function step(tool: Tool) {
+    registry.tools = [tool];
+    act(() => void workflow.addTool(tool.name, { alone: true }));
+    await act(async () => registry.loads.at(-1)!(true));
+    await settle();
+    const id = workflow.nodes.find((node) => node.data.label === tool.name)!.id;
+    chooseBlock(id);
+    return id;
+  }
+  const ends = () => workflow.edges.map((edge) => `${edge.source} ${edge.target} ${edge.targetHandle}`);
+  const above = (data: string, of: string) => {
+    const [a, b] = [data, of].map((id) => workflow.nodes.find((node) => node.id === id)!.position);
+    return a.y < b.y;
+  };
+
+  it('goes above it, joined to the empty input that takes it, and the step stays chosen', async () => {
+    const id = await step(info);
+    let added = '';
+    act(() => void (added = workflow.addExample('FASTA')));
+    expect(ends()).toEqual([`${added} ${id} in`]);
+    expect(above(added, id)).toBe(true);
+    expect(workflow.nodes.find((node) => node.selected)?.id).toBe(id);
+  });
+
+  it('gives a step of two inputs two examples in a row, asking which the first time', async () => {
+    const id = await step(align);
+    let first = '';
+    act(() => void (first = workflow.addExample('FASTA')));
+    expect(workflow.choice).toMatchObject({ source: first, target: id, inputs: ['ref', 'reads'] });
+    act(() => workflow.choose('ref'));
+    let second = '';
+    act(() => void (second = workflow.addExample('FASTA')));
+    expect(ends().sort()).toEqual([`${first} ${id} ref`, `${second} ${id} reads`].sort());
+    expect(workflow.nodes.find((node) => node.selected)?.id).toBe(id);
+  });
+
+  it('stays apart when no empty input takes it, and says why', async () => {
+    await step(info);
+    act(() => void workflow.addExample('VCF'));
+    expect(workflow.edges).toEqual([]);
+    expect(toasts.at(-1)?.title).toMatch(/takes FASTA/);
+  });
+
+  it('joins text still to type to the only empty input, and chooses the text', async () => {
+    const id = await step(info);
+    workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>x\nA' } } });
+    await settle();
+    let added = '';
+    act(() => void (added = workflow.addData()));
+    expect(ends()).toEqual([`${added} ${id} in`]);
+    expect(workflow.nodes.find((node) => node.selected)?.id).toBe(added);
+  });
+
+  it('takes files one by one, one question at a time, and those that also asked stay apart', async () => {
+    const id = await step(align);
+    let blocks: string[] = [];
+    act(() => void (blocks = workflow.takeFiles([fasta('a.fa'), fasta('b.fa'), fasta('c.fa')])));
+    expect(workflow.choice).toMatchObject({ source: blocks[0], target: id });
+    expect(workflow.edges).toEqual([]);
+    expect(blocks.slice(1).every((block) => !above(block, id) || workflow.nodes.find((node) => node.id === block)!.position.x !== workflow.nodes.find((node) => node.id === blocks[0])!.position.x)).toBe(true);
+  });
+
+  it('is as before with nothing chosen, with data chosen, and with a step that lacks nothing', async () => {
+    const id = await step(info);
+    chooseBlock(null);
+    act(() => void workflow.addExample('FASTA'));
+    expect(workflow.edges).toEqual([]);
+    chooseBlock('input-1');
+    act(() => void workflow.addExample('FASTA'));
+    expect(workflow.edges).toEqual([]);
+    chooseBlock(id);
+    act(() => void workflow.addExample('FASTA'));
+    expect(workflow.edges).toHaveLength(1);
+    act(() => void workflow.addExample('FASTA'));
+    expect(workflow.edges).toHaveLength(1);
+  });
+
+  it('leaves the others apart when files go into a data block, even with a step chosen', async () => {
+    await step(info);
+    act(() => workflow.addFiles([fasta('a.fa'), fasta('b.fa')], 'input-1'));
+    expect(workflow.nodes.find((node) => node.id === 'input-1')!.data.fileName).toBe('a.fa');
+    expect(workflow.edges).toEqual([]);
+  });
+
+  it('joins nothing for a tool let go of on an empty spot, even with a step chosen', async () => {
+    const id = await step(info);
+    registry.tools = [info];
+    act(() => void workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>a\nACGT' } } }));
+    chooseBlock('input-1');
+    await act(async () => {
+      const pending = workflow.addTool('Info (GTO)', { position: { x: 900, y: 900 } });
+      await settle();
+      registry.loads.forEach((load) => load(true));
+      await pending;
+    });
+    const added = workflow.nodes.find((node) => node.data.label === 'Info (GTO)' && node.id !== id)!;
+    expect(added.position).toEqual({ x: 900, y: 900 });
+    expect(workflow.edges).toEqual([]);
+  });
+
+  it('takes the place of what an input had when let go of on the step, and of nothing otherwise', async () => {
+    const id = await step(info);
+    act(() => void workflow.takeFiles([fasta('a.fa')]));
+    const [first] = workflow.edges;
+    act(() => void workflow.takeFiles([fasta('b.fa')], id));
+    expect(workflow.edges).toHaveLength(1);
+    expect(workflow.edges[0].source).not.toBe(first.source);
+    const said: string[] = [];
+    act(() => void workflow.takeFiles([vcf('c.vcf')], id, (problem) => said.push(problem)));
+    expect(workflow.edges).toHaveLength(1);
+    expect(said[0]).toMatch(/takes FASTA/);
+  });
+});
+
+describe('a tool let go of on the canvas', () => {
+  async function drop(name: string, where: Parameters<typeof workflow.addTool>[1]) {
+    let said: string | null = null;
+    await act(async () => {
+      const pending = workflow.addTool(name, where);
+      await settle();
+      registry.loads.forEach((load) => load(true));
+      said = await pending;
+    });
+    await settle();
+    return said;
+  }
+
+  it('goes after the block it falls on, under it and joined', async () => {
+    registry.tools = [info];
+    act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>a\nACGT' } } }));
+    expect(await drop('Info (GTO)', { onto: 'input-1' })).toBeNull();
+    const step = workflow.nodes.find((node) => node.data.label === 'Info (GTO)')!;
+    expect(workflow.edges.map((edge) => `${edge.source} ${edge.target}`)).toEqual([`input-1 ${step.id}`]);
+    expect(step.position.y).toBeGreaterThan(workflow.nodes.find((node) => node.id === 'input-1')!.position.y);
+  });
+
+  it('goes apart when it does not take what the block gives, and says why', async () => {
+    registry.tools = [info];
+    act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n' } } }));
+    expect(await drop('Info (GTO)', { onto: 'input-1' })).toMatch(/takes FASTA/);
+    expect(workflow.edges).toEqual([]);
+    expect(workflow.nodes).toHaveLength(2);
+  });
+
+  it('goes between the two ends of a line, and all after it go down, none on another', async () => {
+    const mask = { ...info, id: 'mask', name: 'Mask', io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [{ name: 'out', types: ['FASTA'] }] } } as unknown as Tool;
+    registry.tools = [mask];
+    act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>a\nACGT' } } }));
+    for (let n = 0; n < 5; n += 1) {
+      const last = workflow.nodes.at(-1)!.id;
+      await drop('Mask', { onto: last });
+    }
+    const chain = workflow.nodes.map((node) => node.id);
+    const before = Object.fromEntries(workflow.nodes.map((node) => [node.id, node.position.y]));
+    const middle = workflow.edges.find((edge) => edge.source === chain[2])!;
+    expect(await drop('Mask', { into: middle.id })).toBeNull();
+    const added = workflow.nodes.find((node) => !chain.includes(node.id))!;
+    expect(workflow.edges.map((edge) => `${edge.source} ${edge.target}`)).toEqual(expect.arrayContaining([`${chain[2]} ${added.id}`, `${added.id} ${chain[3]}`]));
+    expect(workflow.edges.some((edge) => edge.source === chain[2] && edge.target === chain[3])).toBe(false);
+    for (const id of chain.slice(3)) expect(workflow.nodes.find((node) => node.id === id)!.position.y).toBeGreaterThan(before[id]);
+    for (const id of chain.slice(0, 3)) expect(workflow.nodes.find((node) => node.id === id)!.position.y).toBe(before[id]);
+    const boxes = workflow.nodes.map((node) => ({ ...node.position, w: 150, h: 62 }));
+    const overlaps = boxes.filter((a, i) => boxes.some((b, j) => i !== j && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
+    expect(overlaps).toEqual([]);
+  });
+
+  it('goes apart when it cannot give the block after the line what it takes, and says why', async () => {
+    const vcfTool = { ...info, id: 'v', name: 'Calls', io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [{ name: 'out', types: ['VCF'] }] } } as unknown as Tool;
+    registry.tools = [info, vcfTool];
+    act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>a\nACGT' } } }));
+    await drop('Info (GTO)', { onto: 'input-1' });
+    const [line] = workflow.edges;
+    const said = await drop('Calls', { into: line.id });
+    expect(said).toMatch(/takes FASTA/);
+    expect(workflow.edges).toEqual([line]);
   });
 });

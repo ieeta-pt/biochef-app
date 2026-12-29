@@ -3,15 +3,15 @@ import type { Edge, EdgeChange, Node, NodeChange, Viewport, XYPosition } from '@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { COMBINE_KINDS, COMBINE_NAMES } from '../../core/combine';
 import { resolveCollisions } from '../../core/workflow/collisions';
-import { besideWorkflows, BLOCK_HEIGHT, BLOCK_WIDTH, placeBeside, placeUnder, UNDER, workflows } from '../../core/workflow/graph';
-import { connectInput, joinWhenAdded } from '../../core/workflow/connections';
+import { BESIDE, besideWorkflows, BLOCK_HEIGHT, BLOCK_WIDTH, placeBeside, placeUnder, UNDER, workflows } from '../../core/workflow/graph';
+import { after, connectInput, connectionFits, connectionProblem, handlesOf, joinWhenAdded, landOn, type Landing } from '../../core/workflow/connections';
 import { placesFor, type Place } from '../../core/workflow/places';
 import { MOST_NODES, type WorkflowFile } from '../../core/workflow/file';
 import { filesOf, holding, type TestWith } from '../../core/workflow/nodeFiles';
 import { freshIds, newId } from '../../core/workflow/ids';
 import { freeName, settleNames, type Names } from '../../core/workflow/names';
 import type { Notice } from '../../core/workflow/notices';
-import { startingValues } from '../../core/workflow/parameters';
+import { needsFile, startingValues } from '../../core/workflow/parameters';
 import { setResult } from '../../core/workflow/results';
 import { exampleName, examplesFor, examplesOnlyFor, ownName, triedStep, tryName } from '../../core/workflow/tryTool';
 import type { Canvas, CanvasEdge, CanvasNode } from '../../core/workflow/types';
@@ -225,12 +225,18 @@ export function useWorkflow(chosen: string | null) {
 
   const ids = () => latest.current.nodes.map((node) => node.id);
 
+  // A tool let go of on a block goes after it, under it and joined. On a line it goes between the
+  // two ends, and the second and all after it go down as far as it takes. When it does not fit it
+  // goes apart, and this gives why.
   const addTool = useCallback(
-    async (name: string, where: Where = {}) => {
+    async (name: string, where: Where & { onto?: string; into?: string } = {}): Promise<string | null> => {
       // The blocks that join what the nodes sent are in the lists with the tools, and no registry has them.
       const kind = COMBINE_KINDS.find((each) => COMBINE_NAMES[each] === name);
-      if (kind) return insert({ id: newId('join', ids()), type: 'combineNode', position: { x: 0, y: 0 }, data: { label: name, kind } }, where);
-      if (adding.current.has(name)) return;
+      if (kind) {
+        insert({ id: newId('join', ids()), type: 'combineNode', position: { x: 0, y: 0 }, data: { label: name, kind } }, where);
+        return null;
+      }
+      if (adding.current.has(name)) return null;
       adding.current.add(name);
       setLoading([...adding.current]);
       try {
@@ -243,15 +249,47 @@ export function useWorkflow(chosen: string | null) {
           position: { x: 0, y: 0 },
           data: { label: tool.name, outputs: {}, repo: toolReferenceOf(tool), version: tool.version, paramValues: startingValues(tool) },
         } as CanvasNode;
-        insert(node, where);
+        const canvas = asCanvas(latest.current.nodes, latest.current.edges);
+        const line = where.into ? canvas.edges.find((edge) => edge.id === where.into) : undefined;
+        const over = canvas.nodes.find((each) => each.id === (line?.source ?? where.onto));
+        if (!over) {
+          insert(node, where);
+          return null;
+        }
+        const joining = joinWhenAdded(over, node, canvas.edges, workflowRules, line?.sourceHandle ?? undefined);
+        const next = line && canvas.nodes.find((each) => each.id === line.target);
+        const gives = next && handlesOf(node, workflowRules)[1].find((output) => connectionFits(node, output, next, line.targetHandle, workflowRules));
+        if (!joining || (next && !gives)) {
+          insert(node, { alone: true });
+          const withIt = { nodes: [...canvas.nodes, node], edges: [] };
+          const landing = !joining
+            ? landOn(withIt, over, line?.sourceHandle ?? handlesOf(over, workflowRules)[1][0] ?? 'out', node, workflowRules)
+            : landOn(withIt, node, handlesOf(node, workflowRules)[1][0] ?? 'out', next!, workflowRules);
+          return 'problem' in landing ? landing.problem : `${node.data.label} does not fit there.`;
+        }
+        const handle = 'edge' in joining ? joining.edge.sourceHandle! : joining.choose.sourceHandle;
+        if (!next || !line) {
+          insert(node, { from: { node: over.id, handle } });
+          return null;
+        }
+        const top = over.position.y + (over.measured?.height ?? BLOCK_HEIGHT) + UNDER;
+        const down = Math.max(0, top + BLOCK_HEIGHT + UNDER - next.position.y);
+        const later = after(canvas, next.id);
+        setEdges((previous) => previous.filter((edge) => edge.id !== line.id));
+        setNodes((previous) => previous.map((each) => (later.has(each.id) ? { ...each, position: { x: each.position.x, y: each.position.y + down } } : each)));
+        insert(node, { position: { x: over.position.x, y: top } });
+        connect({ source: node.id, sourceHandle: gives!, target: next.id, targetHandle: line.targetHandle ?? null });
+        if ('edge' in joining) connect(joining.edge);
+        else setChoice({ source: over.id, sourceHandle: handle, target: node.id, tool: node.data.label, inputs: joining.choose.inputs });
       } catch (error) {
         toast({ title: `${name} could not be added.`, body: message(error), kind: 'error' });
       } finally {
         adding.current.delete(name);
         setLoading([...adding.current]);
       }
+      return null;
     },
-    [insert],
+    [insert, connect],
   );
 
   // A tool with example data in each of its inputs, beside what is on the canvas, in a workflow
@@ -327,14 +365,89 @@ export function useWorkflow(chosen: string | null) {
     [centre, setViewport],
   );
 
+  // The step that new data is for: the chosen one, when one of its inputs is empty.
+  const stepToFeed = () => {
+    const step = latest.current.nodes.find((node) => node.id === latest.current.chosen) as unknown as CanvasNode | undefined;
+    if (step?.type !== 'workflowNode') return null;
+    const [inputs] = handlesOf(step, workflowRules);
+    return inputs.some((input) => !latest.current.edges.some((edge) => edge.target === step.id && (edge.targetHandle ?? undefined) === input)) ? step.id : null;
+  };
+
+  // New data blocks. For a step: above it, joined to the empty input that takes each, asking which
+  // when more than one does, one question at a time. Let go of on the step (`over`), data can take
+  // the place of what an input had. What cannot join stays apart, as all of it does without a step.
+  // Gives why the first that could not join did not.
+  const putData = useCallback(
+    (data: CanvasNode[], step: string | null, { over = false, choose = true }: { over?: boolean; choose?: boolean } = {}): string | null => {
+      const canvas = asCanvas([...latest.current.nodes], [...latest.current.edges]);
+      const target = canvas.nodes.find((node) => node.id === step);
+      const size = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
+      const joined: CanvasEdge[] = [];
+      let asked = false;
+      let problem: string | null = null;
+      const placed = data.map((node) => {
+        let landing: Landing | null = null;
+        if (target) {
+          const [inputs] = handlesOf(target, workflowRules);
+          const fed = (input: string | null | undefined) => canvas.edges.some((edge) => edge.target === target.id && (edge.targetHandle ?? undefined) === (input ?? undefined));
+          const empty = inputs.filter((input): input is string => input !== undefined && !fed(input));
+          // Text still to type has no type yet: the only empty input, or the person chooses.
+          if (needsFile(node)) landing = empty.length === 0 ? null : empty.length === 1 ? { edge: { source: node.id, sourceHandle: 'out', target: target.id, targetHandle: empty[0] } } : { choose: { sourceHandle: 'out', inputs: empty } };
+          else if (over || empty.length > 0) {
+            landing = landOn(canvas, node, 'out', target, workflowRules);
+            if (!over && 'edge' in landing && fed(landing.edge.targetHandle)) landing = { problem: connectionProblem(node, 'out', target, empty[0], workflowRules) ?? `${target.data.label} does not take what this gives.` };
+          }
+        }
+        if (landing && 'problem' in landing) problem ??= landing.problem;
+        const joins = landing !== null && !('problem' in landing) && !('choose' in landing && asked);
+        let at = besideWorkflows(canvas, { ...centre(), ...size }, FRAME_ROOM);
+        if (joins && target) {
+          at = { x: target.position.x, y: target.position.y - size.height - UNDER };
+          for (let tries = 0; tries <= canvas.nodes.length; tries += 1) {
+            const inTheWay = canvas.nodes.find((other) => { const w = other.measured?.width ?? size.width, h = other.measured?.height ?? size.height; return at.x < other.position.x + w && other.position.x < at.x + size.width && at.y < other.position.y + h && other.position.y < at.y + size.height; });
+            if (!inTheWay) break;
+            at = { x: inTheWay.position.x + (inTheWay.measured?.width ?? size.width) + BESIDE, y: at.y };
+          }
+        }
+        const block = { ...node, position: at } as CanvasNode;
+        canvas.nodes.push({ ...block, measured: size });
+        if (joins && landing && 'edge' in landing) {
+          joined.push(landing.edge);
+          canvas.edges.push(landing.edge);
+        } else if (joins && landing && 'choose' in landing && target) {
+          asked = true;
+          setChoice({ source: node.id, sourceHandle: 'out', target: target.id, tool: target.data.label, inputs: landing.choose.inputs });
+        }
+        return block;
+      });
+      if (!asked) setChoice(null);
+      // The step stays chosen, for its next input. Text to type is chosen itself, to be typed.
+      const typing = data.some(needsFile);
+      const chosenId = !choose ? null : target && !typing ? target.id : placed[0]?.id;
+      setNodes((previous) => [...previous.map((node) => (choose ? { ...node, selected: node.id === chosenId } : node)), ...asNodes(placed.map((node) => ({ ...node, selected: choose && node.id === chosenId })))]);
+      if (joined.length > 0) setEdges((previous) => joined.reduce((all, edge) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, all.filter((other) => !(other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null)))), previous));
+      return problem;
+    },
+    [centre],
+  );
+
+  const fileBlocks = (files: ReadFile[]): CanvasNode[] => {
+    const taken = ids();
+    return files.map((file) => {
+      const id = newId('input', taken);
+      taken.push(id);
+      return { id, type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', fileName: file.name, outputs: { out: file.value }, ...(file.unzippedFrom && { unzippedFrom: file.unzippedFrom }) } };
+    });
+  };
+
   // An empty data block, to type or paste what goes in it. Gives its id.
   const addData = useCallback((): string => {
     const start = untouchedStart(latest.current.nodes);
     if (start) return start;
     const id = newId('input', ids());
-    insert({ id, type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input' } }, {});
+    putData([{ id, type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input' } }], stepToFeed());
     return id;
-  }, [insert]);
+  }, [putData]);
 
   // Changes to one block, as the panel and a run make them.
   const update = useCallback((id: string, patch: Record<string, unknown>) => {
@@ -358,30 +471,6 @@ export function useWorkflow(chosen: string | null) {
     return null;
   }, []);
 
-  // Each file in a data block of its own, one beside the other, and the first one chosen when
-  // `choose` says so. Gives their ids.
-  const insertFiles = useCallback(
-    (files: ReadFile[], choose = false): string[] => {
-      const size = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
-      const canvas = asCanvas([...latest.current.nodes], latest.current.edges);
-      const added = files.map((file, index): CanvasNode => {
-        const node: CanvasNode = {
-          id: newId('input', canvas.nodes.map((other) => other.id)),
-          type: 'inputWorkflowNode',
-          position: besideWorkflows(canvas, { ...centre(), ...size }, FRAME_ROOM),
-          selected: choose && index === 0,
-          data: { label: 'Input', fileName: file.name, outputs: { out: file.value }, ...(file.unzippedFrom && { unzippedFrom: file.unzippedFrom }) },
-        };
-        canvas.nodes.push({ ...node, measured: size });
-        return node;
-      });
-      setChoice(null);
-      setNodes((previous) => [...(choose ? previous.map((node) => ({ ...node, selected: false })) : previous), ...asNodes(added)]);
-      return added.map((node) => node.id);
-    },
-    [centre],
-  );
-
   // The first file goes into the data block, and each of the others into a new one.
   const addFiles = useCallback(
     (files: ReadFile[], into: string) => {
@@ -389,9 +478,9 @@ export function useWorkflow(chosen: string | null) {
       if (!first) return;
       const block = latest.current.nodes.find((node) => node.id === into) as unknown as CanvasNode | undefined;
       update(into, { outputs: { out: first.value }, fileName: first.name, readAs: undefined, unzippedFrom: first.unzippedFrom, ...(block && { label: ownName(block.data.label) }) });
-      insertFiles(others);
+      putData(fileBlocks(others), null, { choose: false });
     },
-    [insertFiles, update],
+    [putData, update],
   );
 
   // Files for the nodes of a test: each one after those the data block has. The first takes the
@@ -429,24 +518,33 @@ export function useWorkflow(chosen: string | null) {
         return start;
       }
       const id = newId('input', ids());
-      insert({ id, type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data }, {});
+      const problem = putData([{ id, type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data }], stepToFeed());
+      if (problem) toast({ title: problem, kind: 'error' });
       return id;
     },
-    [insert, update],
+    [putData, update],
   );
 
   // Files chosen at the start: each in a data block of its own, the first into an empty block that
-  // is alone. Gives the ids of their blocks.
+  // is alone. With a step chosen, or let go of on one (`over`), they are for that step. Says why one
+  // could not join. Gives the ids of their blocks.
   const takeFiles = useCallback(
-    (files: ReadFile[]): string[] => {
+    (files: ReadFile[], over?: string, say: (problem: string) => void = (problem) => toast({ title: problem, kind: 'error' })): string[] => {
       const start = untouchedStart(latest.current.nodes);
       const [first, ...others] = files;
       if (!first) return [];
-      if (!start) return insertFiles(files, true);
+      if (!start) {
+        const blocks = fileBlocks(files);
+        const problem = putData(blocks, over ?? stepToFeed(), { over: over !== undefined });
+        if (problem) say(problem);
+        return blocks.map((node) => node.id);
+      }
       update(start, { outputs: { out: first.value }, fileName: first.name, readAs: undefined, unzippedFrom: first.unzippedFrom });
-      return [start, ...insertFiles(others)];
+      const blocks = fileBlocks(others);
+      putData(blocks, null, { choose: false });
+      return [start, ...blocks.map((node) => node.id)];
     },
-    [insertFiles, update],
+    [putData, update],
   );
 
   const clear = useCallback(() => {
