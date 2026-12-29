@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, onTestFinished, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowFile } from '../core/workflow/file';
 import type { Tool } from '../services/registry/types';
 import { loadSettings } from '../services/settings';
@@ -122,5 +122,18 @@ describe('the bar over the canvas', () => {
     await openAt('/build');
     expect(screen.getAllByRole('button', { name: 'Clear' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull();
+  });
+});
+
+describe('the notices in the builder', () => {
+  it('stand to the right of the list of steps on a computer, and where they were once the builder is gone', async () => {
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    onTestFinished(() => void (window.matchMedia = before));
+    await openAt('/build');
+    expect(screen.getByRole('complementary', { name: 'Blocks' })).toBeTruthy();
+    expect(document.documentElement.style.getPropertyValue('--list-width')).toBe('280px');
+    cleanup();
+    expect(document.documentElement.style.getPropertyValue('--list-width')).toBe('');
   });
 });

@@ -51,6 +51,8 @@ import { withJoins } from './join';
 // take the whole screen.
 const NO_LEFT = 1100;
 const NO_RIGHT = 900;
+// The width of the list of steps on a computer.
+const LIST_WIDTH = 280;
 // Below this one the name of the workflow has no room beside every button.
 const FEW_BUTTONS = 960;
 
@@ -302,6 +304,16 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     root.setProperty('--dock-height', 'calc(73px + env(safe-area-inset-bottom))');
     return () => void root.removeProperty('--dock-height');
   }, [phone]);
+
+  // On a computer the toasts stand over the canvas, to the right of the list of steps when it is in
+  // view, so they do not cover its end.
+  const listInView = !phone && (withLeft || listOpen);
+  useLayoutEffect(() => {
+    if (!listInView) return;
+    const root = document.documentElement.style;
+    root.setProperty('--list-width', `${LIST_WIDTH}px`);
+    return () => void root.removeProperty('--list-width');
+  }, [listInView]);
 
   // A tool sent from Explore joins once the saved workflow is on the canvas, under the block
   // that came chosen. One sent to try runs on example data, and its panel opens on Output.
@@ -656,7 +668,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
           <aside
             aria-label="Blocks"
             onKeyDown={(event) => (phone || !withLeft) && event.key === 'Escape' && closeList()}
-            className={`box-border flex w-[280px] shrink-0 flex-col border-0 border-r border-solid border-line bg-white ${phone ? 'fixed inset-0 z-30 w-full border-r-0' : withLeft ? '' : 'absolute inset-y-0 left-0 z-[14] shadow-[6px_0_24px_rgba(23,28,27,.14)]'}`}
+            style={phone ? undefined : { width: LIST_WIDTH }}
+            className={`box-border flex shrink-0 flex-col border-0 border-r border-solid border-line bg-white ${phone ? 'fixed inset-0 z-30 w-full border-r-0' : withLeft ? '' : 'absolute inset-y-0 left-0 z-[14] shadow-[6px_0_24px_rgba(23,28,27,.14)]'}`}
           >
             <StepList tools={listedSteps} context={context} add={add} loading={workflow.loading} order={[...given, ...order]} onClose={withLeft && !phone ? undefined : closeList} others={others} />
           </aside>
