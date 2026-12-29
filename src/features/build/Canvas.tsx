@@ -285,6 +285,8 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         // React Flow asks that its name stays in view. On a computer it goes to the top right,
         // out of the way of the buttons at the bottom.
         attributionPosition={phone ? 'bottom-right' : 'top-right'}
+        // Delete takes away the chosen block or line, as Backspace does. In a field neither does.
+        deleteKeyCode={['Backspace', 'Delete']}
       >
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
         <Frames canvas={canvas} names={names} setNames={setNames} run={run} stop={stop} running={running} />

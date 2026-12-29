@@ -221,9 +221,24 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     [phone, bringIntoView, fitView],
   );
 
+  // The focus goes to the block that was just added, so that Tab goes on from there and not from
+  // the beginning of the page. It is not taken from a field someone is typing in.
+  const focusNew = useCallback(
+    (ids: string[] | null) => {
+      setTimeout(() => {
+        const id = ids ? ids[ids.length - 1] : getNodes().find((node) => node.selected)?.id;
+        const typing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+        if (!id || typing) return;
+        document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      }, 150);
+    },
+    [getNodes],
+  );
+
   // What lands out of view brings the canvas with it: these blocks, or the chosen ones.
   const showNew = useCallback(
     (ids: string[] | null) => {
+      focusNew(ids);
       if (phone) return bringIntoView(ids);
       setTimeout(() => {
         const added = getNodes().filter((node) => (ids ? ids.includes(node.id) : node.selected));
@@ -239,7 +254,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         void setCenter(x + width / 2, y + height / 2, { zoom: getViewport().zoom, duration: 300 });
       }, 150);
     },
-    [phone, bringIntoView, getNodes, fitView, setCenter, getViewport],
+    [phone, bringIntoView, focusNew, getNodes, fitView, setCenter, getViewport],
   );
 
   // A failed step, chosen with its Output open.

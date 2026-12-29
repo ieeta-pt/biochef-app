@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, onTestFinished, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -135,5 +135,36 @@ describe('the notices in the builder', () => {
     expect(document.documentElement.style.getPropertyValue('--list-width')).toBe('280px');
     cleanup();
     expect(document.documentElement.style.getPropertyValue('--list-width')).toBe('');
+  });
+});
+
+describe('the keyboard on the canvas', () => {
+  const block = () => document.querySelector<HTMLElement>('.react-flow__node[data-id]');
+  const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+
+  it('has the focus on a step that just joined, and Delete takes it away', async () => {
+    await openAt('/build?tool=sort');
+    await wait(300);
+    expect(block()?.textContent).toContain('Sort');
+    expect(document.activeElement).toBe(block());
+    act(() => void fireEvent.click(block()!));
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: 'Delete', code: 'Delete' }));
+    await wait(50);
+    expect(block()).toBeNull();
+  });
+
+  it('takes no block away with Delete or Backspace from a field', async () => {
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    onTestFinished(() => void (window.matchMedia = before));
+    await openAt('/build?tool=sort');
+    await wait(300);
+    act(() => void fireEvent.click(block()!));
+    const field = screen.getByPlaceholderText('Find a step');
+    field.focus();
+    act(() => void fireEvent.keyDown(field, { key: 'Delete', code: 'Delete' }));
+    act(() => void fireEvent.keyDown(field, { key: 'Backspace', code: 'Backspace' }));
+    await wait(50);
+    expect(block()).not.toBeNull();
   });
 });
