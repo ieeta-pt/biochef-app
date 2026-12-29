@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { invocationsOf } from './invocations';
-import { hasValue, lacksOf, leftOut, NEEDED, NUMBER, reconcileParameters, setParameter, shownParameters, startingValues, WHOLE_NUMBER, workflowLacks } from './parameters';
+import { hasValue, lacksOf, leftOut, NEEDED, NUMBER, reconcileParameters, setParameter, shownParameters, startingValues, WHOLE_NUMBER } from './parameters';
+import { workflowLacks } from './lacks';
 import type { Canvas, Rules, ToolNode, ToolParameter, ToolShape } from './types';
 
 const parameters: ToolParameter[] = [
@@ -69,10 +70,14 @@ describe('what a step lacks', () => {
       ],
       edges: [{ source: 'i', sourceHandle: 'out', target: 'g', targetHandle: 'in' }],
     };
-    expect(workflowLacks(canvas, ['i', 'g'], rules)).toEqual(['Input needs a file', 'grep needs a value for pattern']);
-    expect(invocationsOf(canvas, ['i', 'g'], rules)).toEqual({ reason: 'grep needs a value for pattern.' });
-    const filled = { ...canvas, nodes: [canvas.nodes[0], { ...canvas.nodes[1], data: { label: 'grep', paramValues: { pattern: set('a') } } } as ToolNode] };
-    expect(invocationsOf(filled, ['i', 'g'], rules)).toEqual({ reason: 'Input needs a file.' });
+    expect(workflowLacks(canvas, ['i', 'g'], rules)).toEqual([
+      { node: 'i', kind: 'Needs a file', text: 'Input needs a file.' },
+      { node: 'g', kind: 'Needs a value', text: 'grep needs a value for pattern.' },
+    ]);
+    // The play says the first, in the order the blocks run, with the step it is about.
+    expect(invocationsOf(canvas, ['i', 'g'], rules)).toEqual({ reason: 'Input needs a file.', step: 'i' });
+    const filled = { ...canvas, nodes: [{ ...canvas.nodes[0], data: { label: 'Input', outputs: { out: { kind: 'text', data: 'a' } } } }, canvas.nodes[1]] as Canvas['nodes'] };
+    expect(invocationsOf(filled, ['i', 'g'], rules)).toEqual({ reason: 'grep needs a value for pattern.', step: 'g' });
   });
 });
 
@@ -85,9 +90,16 @@ describe('what a workflow lacks', () => {
   it('says which input of a step nothing goes into', () => {
     const data = { id: 'i', type: 'inputWorkflowNode' as const, position: { x: 0, y: 0 }, data: { label: 'Input', outputs: { out: { kind: 'text', data: 'x' } } } };
     const canvas: Canvas = { nodes: [data, step('two')], edges: [{ source: 'i', sourceHandle: 'out', target: 's', targetHandle: 'query' }] };
-    expect(workflowLacks(canvas, ['i', 's'], shapes)).toEqual(['two has nothing in target']);
-    expect(workflowLacks({ nodes: [step('one')], edges: [] }, ['s'], shapes)).toEqual(['one has nothing to read']);
+    expect(workflowLacks(canvas, ['i', 's'], shapes)).toEqual([{ node: 's', kind: 'Needs data', text: 'two has nothing in target.' }]);
+    expect(workflowLacks({ nodes: [step('one')], edges: [] }, ['s'], shapes)).toEqual([{ node: 's', kind: 'Needs data', text: 'one has nothing to read.' }]);
     expect(workflowLacks({ nodes: [step('random')], edges: [] }, ['s'], shapes)).toEqual([]);
+  });
+
+  it('says that a line does not fit, with the name of the file and the type it gives', () => {
+    const csv = { id: 'i', type: 'inputWorkflowNode' as const, position: { x: 0, y: 0 }, data: { label: 'Input', fileName: 't.csv', outputs: { out: { kind: 'text', data: 'x' } } } };
+    const canvas: Canvas = { nodes: [csv, step('one')], edges: [{ source: 'i', sourceHandle: 'out', target: 's', targetHandle: 'in' }] };
+    const lacks = workflowLacks(canvas, ['i', 's'], { ...shapes, detectTypes: () => ['LIST'] });
+    expect(lacks).toEqual([{ node: 's', kind: 'Needs data', text: 'one takes FASTA, and t.csv gives LIST.' }]);
   });
 });
 

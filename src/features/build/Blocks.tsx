@@ -3,32 +3,34 @@ import type { EdgeTypes, NodeProps, NodeTypes } from '@xyflow/react';
 import { AlertTriangle, Check, CircleAlert, Ellipsis, FileQuestion, Loader } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
 import { blockWidth } from '../../core/workflow/blockWidth';
-import { lacksOf, needsFile } from '../../core/workflow/parameters';
+import { workflowLacks } from '../../core/workflow/lacks';
+import { needsFile } from '../../core/workflow/parameters';
 import type { StepRun } from '../../core/workflow/run';
 import { isExample } from '../../core/workflow/tryTool';
-import type { CanvasNode, CombineNode, InputNode, ToolNode } from '../../core/workflow/types';
+import type { Canvas, CanvasNode, CombineNode, InputNode, ToolNode } from '../../core/workflow/types';
 import { workflowRules } from '../../services/workflowRules';
 import { WorkflowEdge } from './Edge';
 import { joiningOf } from './join';
 import { asCanvas } from './useWorkflow';
 
-export type BlockState = 'Needs a file' | 'Needs a value' | 'Running' | 'Done' | 'Failed' | 'Waiting' | 'Not joined';
+export type BlockState = 'Needs a file' | 'Needs data' | 'Needs a value' | 'Running' | 'Done' | 'Failed' | 'Waiting' | 'Not joined';
 
 type Shown = { isRunning?: boolean; run?: StepRun; progress?: string };
 
-// What a block says of itself, in words, so that it reads without its colour.
-export function stateOf(node: CanvasNode): BlockState | null {
+// What a block says of itself, in words, so that it reads without its colour. What a step lacks
+// is the first thing the panel says of it, with the lines on the canvas.
+export function stateOf(node: CanvasNode, canvas: Canvas = { nodes: [node], edges: [] }): BlockState | null {
   if (needsFile(node)) return 'Needs a file';
   if (node.type !== 'workflowNode') return null;
   const shown = node.data as ToolNode['data'] & Shown;
   if (shown.isRunning) return 'Running';
   if (shown.run) return shown.run.failed ? 'Failed' : 'Done';
-  if (lacksOf(workflowRules.toolOf(node.data.label), node.data.paramValues).length > 0) return 'Needs a value';
-  return null;
+  return workflowLacks(canvas, [node.id], workflowRules)[0]?.kind ?? null;
 }
 
 const STATE_LOOK: Record<BlockState, { className: string; icon: ReactNode }> = {
   'Needs a file': { className: 'bg-warn-bg text-warn', icon: <FileQuestion aria-hidden="true" size={11} /> },
+  'Needs data': { className: 'bg-warn-bg text-warn', icon: <AlertTriangle aria-hidden="true" size={11} /> },
   'Needs a value': { className: 'bg-warn-bg text-warn', icon: <AlertTriangle aria-hidden="true" size={11} /> },
   Running: { className: 'bg-tint text-deep', icon: <Loader aria-hidden="true" size={11} className="animate-spin" /> },
   Done: { className: 'bg-ok-bg text-ok', icon: <Check aria-hidden="true" size={11} strokeWidth={3} /> },
@@ -101,12 +103,14 @@ export function DataBlock({ data, selected }: NodeProps) {
   );
 }
 
-export function StepBlock({ data, selected }: NodeProps) {
-  const node = { type: 'workflowNode', data } as unknown as ToolNode;
+export function StepBlock({ id, data, selected }: NodeProps) {
+  const node = { id, type: 'workflowNode', data } as unknown as ToolNode;
+  const nodes = useNodes();
+  const edges = useEdges();
   const tool = workflowRules.toolOf(node.data.label);
   const inputs = tool?.io?.inputs ?? [];
   const outputs = tool?.io?.outputs ?? [];
-  const state = stateOf(node);
+  const state = stateOf(node, asCanvas(nodes, edges));
   const progress = state === 'Running' ? (node.data as Shown).progress : undefined;
   return (
     <Box width={blockWidth(inputs, outputs)} selected={selected} state={state} progress={progress} name={node.data.label} sub={node.data.version ?? ''}>

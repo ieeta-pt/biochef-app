@@ -113,14 +113,6 @@ export function cutLooseEdges(canvas: Canvas, rules: Pick<Rules, 'toolOf'>): { e
   return { edges, cut };
 }
 
-// Every edge between two nodes of the workflow fits.
-export function workflowFits(canvas: Canvas, members: string[], rules: Rules): boolean {
-  const nodeOf = (id: string) => canvas.nodes.find((node) => node.id === id);
-  return canvas.edges
-    .filter((edge) => members.includes(edge.source) && members.includes(edge.target))
-    .every((edge) => connectionFits(nodeOf(edge.source), edge.sourceHandle, nodeOf(edge.target), edge.targetHandle, rules));
-}
-
 // How a node added after a chosen one joins it: by itself when one input fits, or by asking which
 // when several do, since the first would be a guess and a wrong edge is easy to miss. An output
 // that feeds nothing comes first, and one in use can feed one more step. `sourceHandle` keeps it

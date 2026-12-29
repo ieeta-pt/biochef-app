@@ -1,10 +1,11 @@
 import { ViewportPortal } from '@xyflow/react';
 import { useRef, useState } from 'react';
 import { boundsOf, workflows } from '../../core/workflow/graph';
+import { workflowLacks } from '../../core/workflow/lacks';
 import { nameOf, rename, type Names } from '../../core/workflow/names';
 import type { Canvas } from '../../core/workflow/types';
 import type { Box } from '../../core/workflow/viewport';
-import { toolHasNoInputs } from '../../services/registry/catalog';
+import { workflowRules } from '../../services/workflowRules';
 import { focusRing } from '../../ui/focus';
 import { useNarrow } from '../../ui/screen';
 
@@ -33,7 +34,8 @@ interface FramesProps {
   running: string[] | null;
 }
 
-// A frame around each workflow, with its name, which changes there, and a play button when it can run here.
+// A frame around each workflow, with its name, which changes there, and a play button when it has
+// steps. Under the name it says that it runs here, or the first thing it lacks.
 export function Frames({ canvas, names, setNames, run, stop, running }: FramesProps) {
   const phone = useNarrow();
   return (
@@ -41,9 +43,8 @@ export function Frames({ canvas, names, setNames, run, stop, running }: FramesPr
       {workflows(canvas).map((members) => {
         const nodes = canvas.nodes.filter((node) => members.includes(node.id));
         const bounds = boundsOf(nodes);
-        const runs =
-          nodes.some((node) => node.type === 'workflowNode') &&
-          nodes.some((node) => node.type === 'inputWorkflowNode' || (node.type === 'workflowNode' && toolHasNoInputs(node.data.label)));
+        const runs = nodes.some((node) => node.type === 'workflowNode');
+        const lack = runs ? workflowLacks(canvas, members, workflowRules)[0] : undefined;
         const name = nameOf(canvas, members, names);
         const frame = frameAround(bounds, phone);
         const isRunning = running?.includes(members[0]) ?? false;
@@ -82,7 +83,11 @@ export function Frames({ canvas, names, setNames, run, stop, running }: FramesPr
               )}
               <span className="flex min-w-0 flex-col">
                 <Name name={name} save={(next) => setNames(rename(canvas, members, names, next))} />
-                {runs && <span className="text-xs leading-4 text-muted">{isRunning ? 'Running. Stop ends it now.' : 'Runs here, in your browser'}</span>}
+                {runs && (
+                  <span className={`text-xs leading-4 ${lack && !isRunning ? 'font-semibold text-warn' : 'text-muted'}`}>
+                    {isRunning ? 'Running. Stop ends it now.' : lack ? lack.kind : 'Runs here, in your browser'}
+                  </span>
+                )}
               </span>
             </div>
           </div>

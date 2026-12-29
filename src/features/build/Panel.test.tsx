@@ -3,7 +3,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { ReactFlowProvider } from '@xyflow/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { workflows } from '../../core/workflow/graph';
+import { runEachNode } from '../../core/workflow/nodeRuns';
 import type { CanvasNode } from '../../core/workflow/types';
+import { workflowRules } from '../../services/workflowRules';
 import type { Tool } from '../../services/registry/types';
 import { stateOf } from './Blocks';
 import { Failure, Panel } from './Panel';
@@ -166,8 +169,11 @@ describe('the panel of a step', () => {
   });
 
   it('says the state of a block in words', () => {
-    expect(stateOf(nodes[1])).toBe('Needs a value');
-    expect(stateOf(nodes[2])).toBeNull();
+    const fed = (id: string) => ({ nodes, edges: [{ source: 'i', sourceHandle: 'out', target: id, targetHandle: 'in' }] });
+    expect(stateOf(nodes[1])).toBe('Needs data');
+    expect(stateOf(nodes[1], fed('s'))).toBe('Needs a value');
+    expect(stateOf(nodes[2], fed('t'))).toBeNull();
+    expect(stateOf(nodes[2], { nodes: [nodes[0], nodes[2]], edges: [{ source: 'i', sourceHandle: 'out', target: 't', targetHandle: 'in' }] })).toBeNull();
     expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, isRunning: true } } as unknown as CanvasNode)).toBe('Running');
     expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, run: { failed: true, message: 'x', log: '' } } } as unknown as CanvasNode)).toBe('Failed');
     expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, run: { failed: false, message: '', log: '' } } } as unknown as CanvasNode)).toBe('Done');
@@ -363,5 +369,34 @@ describe('Output of each node', () => {
     expect(within(b).getByText('no INFO/AN in the file')).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Node A, test_A.vcf' }).textContent).toContain('a');
     expect(screen.getByRole('region', { name: 'Node C, test_C.vcf' }).textContent).not.toContain('It failed');
+  });
+});
+
+describe('what a workflow lacks, in the panel and at the play', () => {
+  const line = (source: string, target: string, targetHandle = 'in') => ({ source, sourceHandle: 'out', target, targetHandle });
+  const empty: CanvasNode = { id: 'e', type: 'inputWorkflowNode', position: at, data: { label: 'Empty' } };
+  const count: CanvasNode = { id: 'c', type: 'workflowNode', position: at, data: { label: 'Count', paramValues: {} } };
+  const cases: [string, CanvasNode[], ReturnType<typeof line>[]][] = [
+    ['a step with nothing to read', [nodes[2]], []],
+    ['a value missing', [nodes[0], nodes[1]], [line('i', 's')]],
+    ['one input of two empty', [nodes[0], nodes[3]], [line('i', 'j', 'left')]],
+    ['a data block with no file', [empty, nodes[2]], [line('e', 't')]],
+    ['a line that does not fit', [nodes[0], count], [line('i', 'c')]],
+  ];
+
+  it.each(cases)('says the same of %s', async (_, shown, edges) => {
+    registry.tools = [...registry.tools.filter((tool) => tool.name !== 'Count'), { name: 'Count', repo: 'count', io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [] }, parameters: [] } as unknown as Tool];
+    render(
+      <ReactFlowProvider>
+        <Harness chosen="" />
+      </ReactFlowProvider>,
+    );
+    act(() => workflow.show({ nodes: shown, edges }, true));
+    const said = within(screen.getByRole('list', { name: 'Workflows' })).getAllByRole('listitem').slice(1).map((item) => item.textContent);
+    expect(said.length).toBeGreaterThan(0);
+    const canvas = { nodes: shown, edges };
+    const tested = await runEachNode({ canvas, members: workflows(canvas)[0], rules: workflowRules, perNode: false, runOne: async () => undefined, ends: () => false, starting: () => undefined, finished: () => undefined });
+    expect('reason' in tested && tested.reason).toBe(said[0]);
+    expect(screen.getByRole('list', { name: 'Workflows' }).textContent).not.toContain('Ready to test here');
   });
 });

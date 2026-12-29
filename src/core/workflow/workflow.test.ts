@@ -183,10 +183,10 @@ describe('invocationsOf', () => {
       tool('m', 'minimap2', { paramValues: { preset: { enabled: true, value: 'map-ont' }, secondary: { enabled: true, value: '' } } }),
       tool('s', 'sort'),
     ];
-    const edges = [edge('i', 'out', 'm', 'reference'), edge('m', 'sam', 's', 'in')];
+    const edges = [edge('i', 'out', 'm', 'reference'), edge('i', 'out', 'm', 'reads'), edge('m', 'sam', 's', 'in')];
     expect(run(nodes, edges)).toEqual({
       invocations: [
-        { toolName: 'minimap2', uniqueId: 'm', toolArguments: ['-x', 'map-ont', '--secondary=no'], inputs: { reference: { mode: 'text', value: fasta.data.outputs!.out } } },
+        { toolName: 'minimap2', uniqueId: 'm', toolArguments: ['-x', 'map-ont', '--secondary=no'], inputs: { reference: { mode: 'text', value: fasta.data.outputs!.out }, reads: { mode: 'text', value: fasta.data.outputs!.out } } },
         { toolName: 'sort', uniqueId: 's', toolArguments: [], inputs: { in: { mode: 'output', value: ['m', 'sam'] } } },
       ],
     });
@@ -206,7 +206,7 @@ describe('invocationsOf', () => {
 
   it('says why when a required parameter is missing', () => {
     const nodes: CanvasNode[] = [input('i', ['TEXT']), tool('g', 'grep', { paramValues: { pattern: { enabled: true, value: '' } } })];
-    expect(run(nodes, [edge('i', 'out', 'g', 'in')])).toEqual({ reason: 'grep needs a value for pattern.' });
+    expect(run(nodes, [edge('i', 'out', 'g', 'in')])).toEqual({ reason: 'grep needs a value for pattern.', step: 'g' });
   });
 
   it('says why when the workflow has no tools', () => {
@@ -214,12 +214,17 @@ describe('invocationsOf', () => {
   });
 
   it('says why when an edge does not fit', () => {
-    expect(run([input('i', ['VCF']), tool('f', 'fastaonly')], [edge('i', 'out', 'f', 'in')])).toEqual({ reason: 'Please fix the workflow connections before running' });
+    expect(run([input('i', ['VCF']), tool('f', 'fastaonly')], [edge('i', 'out', 'f', 'in')])).toEqual({ reason: 'fastaonly takes FASTA, and Input gives VCF.', step: 'f' });
+  });
+
+  it('runs nothing while an input of a step has nothing in it, and says which', () => {
+    const nodes: CanvasNode[] = [input('i'), tool('m', 'minimap2')];
+    expect(run(nodes, [edge('i', 'out', 'm', 'reference')])).toEqual({ reason: 'minimap2 has nothing in reads.', step: 'm' });
   });
 
   it('says why when a tool is not loaded', () => {
     const nodes: CanvasNode[] = [tool('x', 'missing')];
-    expect(invocationsOf({ nodes, edges: [] }, ['x'], rules)).toEqual({ reason: 'Cannot run workflow because tool "missing" is not loaded' });
+    expect(invocationsOf({ nodes, edges: [] }, ['x'], rules)).toEqual({ reason: 'missing is not loaded.', step: 'x' });
   });
 });
 

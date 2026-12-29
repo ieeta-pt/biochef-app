@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { sourcesFor } from '../../core/workflow/connections';
 import { workflows } from '../../core/workflow/graph';
 import { nameOf, type Names } from '../../core/workflow/names';
-import { hasValue, lacksOf, setParameter, shownParameters, workflowLacks, type Values } from '../../core/workflow/parameters';
+import { workflowLacks } from '../../core/workflow/lacks';
+import { hasValue, lacksOf, setParameter, shownParameters, type Values } from '../../core/workflow/parameters';
 import { fileNameOf, kindOf, type ResultKind } from '../../core/result';
 import { resultsOf } from '../../core/workflow/results';
 import { bytesOf, firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
@@ -119,7 +120,7 @@ function CanvasPanel({ nodes, edges, names, phone, workflow }: PanelProps) {
                   {lacks.length > 0 && (
                     <ul className="m-0 mt-1 list-disc pl-5 text-[13px] leading-[18px] text-soft">
                       {lacks.map((lack) => (
-                        <li key={lack}>{lack}</li>
+                        <li key={lack.text}>{lack.text}</li>
                       ))}
                     </ul>
                   )}

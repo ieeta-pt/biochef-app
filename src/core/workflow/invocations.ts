@@ -1,5 +1,4 @@
-import { workflowFits } from './connections';
-import { lacksOf, needsFile } from './parameters';
+import { workflowLacks } from './lacks';
 import type { Canvas, Rules } from './types';
 
 export interface ToolInvocationInput {
@@ -14,7 +13,8 @@ export interface ToolInvocation {
   inputs: Record<string, ToolInvocationInput>;
 }
 
-export type Invocations = { invocations: ToolInvocation[] } | { reason: string };
+// Why it cannot run says the step it is about, when it is about one.
+export type Invocations = { invocations: ToolInvocation[] } | { reason: string; step?: string };
 
 // A flag that ends in "=" takes its value in the same word, as --format= in lastz.
 export function parameterArguments(flag: string | undefined, value: string): string[] {
@@ -22,9 +22,11 @@ export function parameterArguments(flag: string | undefined, value: string): str
   return flag.endsWith('=') ? [flag + value] : [flag, value];
 }
 
-// What runTools runs for one workflow, in its order, or why it cannot run.
+// What runTools runs for one workflow, in its order, or why it cannot run: the first thing the
+// panel says it lacks.
 export function invocationsOf(canvas: Canvas, members: string[], rules: Rules): Invocations {
-  if (!workflowFits(canvas, members, rules)) return { reason: 'Please fix the workflow connections before running' };
+  const lack = workflowLacks(canvas, members, rules)[0];
+  if (lack) return { reason: lack.text, step: lack.node };
 
   const nodeOf = (id: string) => canvas.nodes.find((node) => node.id === id);
   const invocations: ToolInvocation[] = [];
@@ -32,16 +34,12 @@ export function invocationsOf(canvas: Canvas, members: string[], rules: Rules): 
     const node = nodeOf(id);
     if (!node) throw new Error('invalid node when trying to run workflow');
     if (node.type !== 'workflowNode') continue;
-    const tool = rules.toolOf(node.data.label);
-    if (!tool) return { reason: `Cannot run workflow because tool "${node.data.label}" is not loaded` };
-    const lack = lacksOf(tool, node.data.paramValues)[0];
-    if (lack) return { reason: `${node.data.label} needs a value for ${lack.parameter}.` };
+    const tool = rules.toolOf(node.data.label)!;
 
     const inputs: Record<string, ToolInvocationInput> = {};
     for (const edge of canvas.edges) {
       if (edge.target !== id) continue;
       const source = nodeOf(edge.source)!;
-      if (needsFile(source)) return { reason: `${source.data.label} needs a file.` };
       inputs[String(edge.targetHandle)] = source.type === 'inputWorkflowNode'
         ? { mode: 'text', value: source.data.outputs?.out }
         : { mode: 'output', value: [edge.source, edge.sourceHandle] };

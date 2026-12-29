@@ -45,7 +45,7 @@ export interface Ran {
 }
 
 // Why nothing ran, with what is behind it when there is more to say, or how it went.
-export type Tested = { reason: string; why?: string } | Ran;
+export type Tested = { reason: string; why?: string; step?: string } | Ran;
 
 // Runs a workflow once for each node, one node after the other, each on its own files. A node that
 // fails does not stop the others. What can stop them all is an error that `ends` says ends it.
@@ -58,7 +58,7 @@ export async function runEachNode({ canvas, members, rules, perNode, runOne, end
   const plans: ToolInvocation[][] = [];
   for (let index = 0; index < count; index += 1) {
     const plan = invocationsOf(perNode ? asNode(canvas, members, index) : canvas, members, rules);
-    if ('reason' in plan) return { reason: plan.reason };
+    if ('reason' in plan) return plan;
     plans.push(plan.invocations);
   }
 

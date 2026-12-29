@@ -86,7 +86,8 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
         setRunning(null);
       }
       if ('reason' in tested) {
-        toast({ title: tested.reason, body: tested.why, kind: 'error' });
+        const { step } = tested;
+        toast({ title: tested.reason, body: tested.why, kind: 'error', actions: step ? [{ label: 'Show the step', onClick: () => showStep(step) }] : undefined });
         return;
       }
       const again = () => run(members);

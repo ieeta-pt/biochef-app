@@ -102,25 +102,3 @@ const hasData = (value: unknown) => {
 };
 
 export const needsFile = (node: CanvasNode) => node.type === 'inputWorkflowNode' && !hasData(node.data.outputs?.out);
-
-// Why a workflow cannot run yet, one line for each block that lacks something.
-export function workflowLacks(canvas: Canvas, members: string[], rules: Pick<Rules, 'toolOf'>): string[] {
-  const lacks: string[] = [];
-  for (const node of canvas.nodes) {
-    if (!members.includes(node.id)) continue;
-    if (needsFile(node)) lacks.push(`${node.data.label} needs a file`);
-    if (node.type !== 'workflowNode') continue;
-    const tool = rules.toolOf(node.data.label);
-    if (!tool) {
-      lacks.push(`${node.data.label} is not loaded`);
-      continue;
-    }
-    const inputs = tool.io?.inputs ?? [];
-    for (const input of inputs) {
-      if (canvas.edges.some((edge) => edge.target === node.id && edge.targetHandle === input.name)) continue;
-      lacks.push(inputs.length > 1 ? `${node.data.label} has nothing in ${input.name}` : `${node.data.label} has nothing to read`);
-    }
-    for (const lack of lacksOf(tool, node.data.paramValues)) lacks.push(`${node.data.label} needs a value for ${lack.parameter}`);
-  }
-  return lacks;
-}
