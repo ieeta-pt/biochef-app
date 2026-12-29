@@ -95,7 +95,9 @@ describe('Comes from', () => {
     open('j');
     const [left, right] = screen.getAllByLabelText('Comes from');
     pick(left, 'Notes');
-    pick(screen.getAllByLabelText('Comes from')[1] ?? right, 'Sort');
+    // The two Sort blocks are in workflows of their own, and each says which.
+    expect(choices(screen.getAllByLabelText('Comes from')[1] ?? right)).toEqual(['Nothing yet', 'Notes', 'Sort, in Workflow 3', 'Sort, in Workflow 4']);
+    pick(screen.getAllByLabelText('Comes from')[1] ?? right, 'Sort, in Workflow 3');
     expect(into('j').sort()).toEqual(['i>left', 's>right']);
     expect(screen.getByRole('region', { name: 'Left' })).toBeTruthy();
   });

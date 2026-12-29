@@ -96,3 +96,24 @@ export function fileNameOf(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return `${slug || 'workflow'}.json`;
 }
+
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+const ordinal = (n: number) => ORDINALS[n] ?? `number ${n + 1}`;
+
+// Labels that two blocks share, each with what tells it apart: the workflow it is in, when each is
+// in another, or else the order in which it runs. Labels no other has stay as they are.
+export function apart<T extends { node: string; label: string }>(canvas: Canvas, items: T[], names: Names): T[] {
+  const all = workflows(canvas);
+  const runOrder = all.flat();
+  const workflowOf = (id: string) => all.find((ids) => ids.includes(id)) ?? [id];
+  const groups = new Map<string, T[]>();
+  for (const item of items) groups.set(item.label, [...(groups.get(item.label) ?? []), item]);
+  return items.map((item) => {
+    const same = groups.get(item.label)!;
+    if (same.length < 2) return item;
+    const where = same.map((each) => nameOf(canvas, workflowOf(each.node), names));
+    if (new Set(where).size === same.length) return { ...item, label: `${item.label}, in ${where[same.indexOf(item)]}` };
+    const ranked = [...same].sort((a, b) => runOrder.indexOf(a.node) - runOrder.indexOf(b.node));
+    return { ...item, label: `${item.label}, the ${ordinal(ranked.indexOf(item))}` };
+  });
+}

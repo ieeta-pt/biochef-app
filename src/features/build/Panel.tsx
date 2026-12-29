@@ -3,7 +3,7 @@ import { Play } from 'lucide-react';
 import { useState } from 'react';
 import { sourcesFor, typesOfData } from '../../core/workflow/connections';
 import { workflows } from '../../core/workflow/graph';
-import { nameOf, type Names } from '../../core/workflow/names';
+import { apart, nameOf, type Names } from '../../core/workflow/names';
 import { workflowLacks } from '../../core/workflow/lacks';
 import { hasValue, lacksOf, setParameter, shownParameters, type Values } from '../../core/workflow/parameters';
 import { fileNameOf, kindOf, type ResultKind } from '../../core/result';
@@ -178,7 +178,7 @@ function StepPanel(props: StepProps) {
 const NOTHING = '';
 const sourceLabel = (node: CanvasNode) => (node.type === 'inputWorkflowNode' && node.data.fileName ? `${node.data.label}, ${node.data.fileName}` : node.data.label);
 
-function InputTab({ node, nodes, edges, workflow }: StepProps) {
+function InputTab({ node, nodes, edges, names, workflow }: StepProps) {
   const canvas = asCanvas(nodes, edges);
   const inputs = workflowRules.toolOf(node.data.label)?.io?.inputs ?? [];
   if (inputs.length === 0) return <p className="m-0 text-sm leading-5 text-muted">This step takes nothing in.</p>;
@@ -186,7 +186,7 @@ function InputTab({ node, nodes, edges, workflow }: StepProps) {
     <div className="flex flex-col gap-5">
       {inputs.map((input) => {
         const edge = canvas.edges.find((candidate) => candidate.target === node.id && candidate.targetHandle === input.name);
-        const fitting = sourcesFor(canvas, node.id, input.name, workflowRules);
+        const fitting = apart(canvas, sourcesFor(canvas, node.id, input.name, workflowRules), names);
         const current = edge ? `${edge.source}\n${edge.sourceHandle ?? 'out'}` : NOTHING;
         // The block it comes from stays in the list when it does not fit, so that it can be seen.
         const from = edge && !fitting.some((source) => `${source.node}\n${source.handle}` === current) ? canvas.nodes.find((candidate) => candidate.id === edge.source) : undefined;
