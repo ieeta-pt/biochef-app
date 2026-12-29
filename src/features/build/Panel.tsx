@@ -224,6 +224,11 @@ function InputTab({ node, nodes, edges, names, workflow }: StepProps) {
   );
 }
 
+// What an empty field says: that it is needed, or the value the recipe runs with until the person
+// changes it, which does not go into the command, or that it is not set.
+const placeholderOf = (parameter: ToolParameter) =>
+  parameter.required ? 'Needed' : hasValue(parameter.default) ? `${String(parameter.default)} unless you change it` : 'Not set';
+
 function ParametersTab({ node, workflow, recipe }: StepProps & { recipe: string }) {
   const tool = workflowRules.toolOf(node.data.label);
   const values: Values = node.data.paramValues ?? {};
@@ -248,7 +253,7 @@ function ParametersTab({ node, workflow, recipe }: StepProps & { recipe: string 
           <Field key={parameter.name} label={label} error={lack?.text}>
             <Input
               value={text}
-              placeholder={parameter.required ? 'Needed' : 'Not set'}
+              placeholder={placeholderOf(parameter)}
               inputMode={parameter.type === 'integer' ? 'numeric' : parameter.type === 'float' ? 'decimal' : undefined}
               onChange={(event) => change(parameter, event.target.value)}
             />

@@ -445,3 +445,21 @@ describe('a file unzipped in the browser', () => {
     expect(screen.queryByText(/Unzipped here/)).toBeNull();
   });
 });
+
+describe('a parameter the person has not set', () => {
+  it('says the value the recipe runs with, and is not set until changed', () => {
+    const before = registry.tools;
+    const trim = { name: 'Trim', repo: 'trim', io: { inputs: text(['TEXT']), outputs: [] }, parameters: [{ name: 'quality', type: 'integer', flag: '-q', default: 0 }, { name: 'adapter', type: 'string', flag: '-a' }] };
+    registry.tools = [...before, trim] as unknown as Tool[];
+    try {
+      open('trim');
+      act(() => workflow.show({ nodes: [...nodes, { id: 'trim', type: 'workflowNode', position: at, data: { label: 'Trim', paramValues: {} } }], edges: [] }, true));
+      fireEvent.click(screen.getByRole('tab', { name: 'Parameters' }));
+      expect(screen.getByPlaceholderText('0 unless you change it')).toBeTruthy();
+      expect(screen.getByPlaceholderText('Not set')).toBeTruthy();
+      expect(workflow.nodes.find((node) => node.id === 'trim')?.data.paramValues).toEqual({});
+    } finally {
+      registry.tools = before;
+    }
+  });
+});
