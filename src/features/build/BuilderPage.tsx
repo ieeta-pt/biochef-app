@@ -95,6 +95,9 @@ interface BuilderPageProps {
   // /build?tool=<id> asks for this tool on the canvas, once.
   toolToAdd: ToolToAdd | null;
   onToolAdded: () => void;
+  // /build?template=<file> asks for the templates with this one chosen, once.
+  templateToShow?: string | null;
+  onTemplateShown?: () => void;
 }
 
 function Centred({ children }: { children: ReactNode }) {
@@ -111,7 +114,7 @@ export default function BuilderPage(props: BuilderPageProps) {
   return <Builder {...props} tools={catalogue.tools} />;
 }
 
-function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: Tool[] }) {
+function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShown, tools }: BuilderPageProps & { tools: Tool[] }) {
   const phone = useNarrow();
   const withLeft = useWideEnough(NO_LEFT + 1);
   const withRight = useWideEnough(NO_RIGHT + 1);
@@ -256,8 +259,14 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   useEffect(() => {
     if (!opened || asked.current) return;
     asked.current = true;
-    if (!toolToAdd && !waitsForBuilder() && (nodes.length === 0 || untouchedStart(nodes))) openStart();
-  }, [opened, toolToAdd, nodes, openStart]);
+    if (!toolToAdd && !templateToShow && !waitsForBuilder() && (nodes.length === 0 || untouchedStart(nodes))) openStart();
+  }, [opened, toolToAdd, templateToShow, nodes, openStart]);
+  // A template sent from Explore opens chosen in the templates, over the canvas as it was.
+  useEffect(() => {
+    if (!opened || !templateToShow) return;
+    showChooser({ view: 'templates', template: templateToShow });
+    onTemplateShown?.();
+  }, [opened, templateToShow, showChooser, onTemplateShown]);
 
   // Where the panel goes over the canvas, only a click or Enter on a block opens it. A block that
   // comes chosen, such as a new step, leaves the canvas in view.

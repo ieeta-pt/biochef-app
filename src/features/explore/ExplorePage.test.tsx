@@ -227,8 +227,16 @@ describe('the sheet of a tool', () => {
     const toggle = await screen.findByRole('button', { name: /In templates/ });
     await waitFor(() => expect(toggle.textContent).toBe('In templates 1'));
     fireEvent.click(toggle);
-    expect(within(toggle.closest('section')!).getByText('Read mapping')).toBeTruthy();
+    expect(within(toggle.closest('section')!).getByRole('link', { name: 'Read mapping' }).getAttribute('href')).toBe('/build?template=read-mapping.json');
     expect(within(toggle.closest('section')!).getByText('takes FASTQ and FASTA')).toBeTruthy();
+  });
+
+  it('names the tab after the tool it has open, and gives the tab back when it closes', async () => {
+    document.title = 'Tools · BioChef';
+    await open('/explore/tools/minimap2.align');
+    expect(document.title).toBe('Align (minimap2) · BioChef');
+    fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Close' }));
+    expect(document.title).toBe('Tools · BioChef');
   });
 
   it('says no template uses a tool that none has', async () => {

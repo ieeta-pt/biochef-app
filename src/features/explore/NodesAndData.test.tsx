@@ -240,6 +240,7 @@ describe('one dataset', () => {
   it('says who published it, where its type comes from, how it may be used, and the tools that take it', async () => {
     await open('/explore/data/silo-a/silo-a-exomes');
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Exome variants, adults');
+    expect(document.title).toBe('Exome variants, adults · BioChef');
     expect(screen.getByText('Whole exomes of adults')).toBeTruthy();
     expect(screen.getByText('silo-a published this description. The data stays in the node.')).toBeTruthy();
     expect(screen.getByText('silo-a gave this type.')).toBeTruthy();

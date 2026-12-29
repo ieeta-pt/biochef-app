@@ -14,6 +14,7 @@ import { templatesUsing } from '../../services/templates';
 import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
 import { Spinner } from '../../ui/Spinner';
+import { usePageTitle } from '../../ui/pageTitle';
 import { TypeTag } from '../../ui/TypeTag';
 import { getTypeExampleInput } from '../../core/types/typeDefinitions';
 
@@ -176,7 +177,9 @@ function InTemplates({ tool }: { tool: Tool }) {
           <ul className="m-0 list-none p-0 pb-2">
             {found.map((template) => (
               <li key={template.file} className="flex items-baseline gap-2 border-0 border-t border-solid border-line-soft py-1.5 text-sm leading-5">
-                <span className="font-medium">{template.name}</span>
+                <Link to={`/build?template=${encodeURIComponent(template.file)}`} className={`rounded-sm font-medium text-action-dark underline-offset-3 hover:underline ${focusRing}`}>
+                  {template.name}
+                </Link>
                 <span className="ml-auto text-muted">takes {template.takes.join(' and ')}</span>
               </li>
             ))}
@@ -200,6 +203,7 @@ interface ToolSheetProps {
 export function ToolSheet({ id, tool, tools, onClose, floating }: ToolSheetProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [id]);
+  usePageTitle(tool?.name);
 
   return (
     <aside

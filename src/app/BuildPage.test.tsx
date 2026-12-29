@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowFile } from '../core/workflow/file';
 import type { Tool } from '../services/registry/types';
@@ -23,8 +23,21 @@ vi.mock('../services/drafts', () => ({
   loadDraft: async () => null,
   saveDraft: (canvas: WorkflowFile) => drafts.saved.push(canvas),
 }));
+const template = { file: 'read-mapping.json', name: 'Read mapping', sentence: 'Maps reads.', takes: ['FASTQ'], group: 'Reads' };
+vi.mock('../services/templates', () => ({
+  loadTemplates: async () => [template],
+  loadTemplate: async () => ({ nodes: [], edges: [] }),
+  templatesUsing: async () => [template],
+}));
 const toasts = vi.hoisted(() => [] as string[]);
 vi.mock('../ui/Toasts', () => ({ toast: (notice: { title: string }) => toasts.push(notice.title), closeToast: () => undefined }));
+
+let where = '';
+function Where() {
+  const location = useLocation();
+  where = location.pathname + location.search;
+  return null;
+}
 
 async function openAt(address: string) {
   render(
@@ -33,6 +46,7 @@ async function openAt(address: string) {
         <Routes>
           <Route path="/build" element={<BuildPage />} />
         </Routes>
+        <Where />
       </MemoryRouter>
     </StrictMode>,
   );
@@ -67,5 +81,15 @@ describe('a tool sent from Explore, with the page mounted twice', () => {
   it('says once that a tool is not in the catalogue', async () => {
     await openAt('/build?tool=nowhere');
     expect(toasts.filter((title) => title.includes('nowhere'))).toEqual(['There is no tool called "nowhere" in the catalogue.']);
+  });
+});
+
+describe('a template sent from Explore', () => {
+  it('opens chosen in the templates, puts nothing on the canvas, and leaves the address', async () => {
+    await openAt('/build?template=read-mapping.json');
+    expect(where).toBe('/build');
+    expect(screen.getByRole('heading', { name: 'Read mapping' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Put it on the canvas' })).toBeTruthy();
+    expect(drafts.saved.every((canvas) => canvas.nodes.length === 0)).toBe(true);
   });
 });
