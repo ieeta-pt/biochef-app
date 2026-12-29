@@ -480,8 +480,21 @@ describe('data for the chosen step', () => {
     chooseBlock(id);
     act(() => void workflow.addExample('FASTA'));
     expect(workflow.edges).toHaveLength(1);
-    act(() => void workflow.addExample('FASTA'));
+    let last = '';
+    act(() => void (last = workflow.addExample('FASTA')));
     expect(workflow.edges).toHaveLength(1);
+    expect(workflow.nodes.find((node) => node.selected)?.id).toBe(last);
+  });
+
+  it('never takes the place of an input that has data, when only that one takes it', async () => {
+    const two = { ...info, id: 'two', name: 'Two', io: { inputs: [{ name: 'seq', types: ['FASTA'] }, { name: 'calls', types: ['VCF'] }], outputs: [{ name: 'out', types: ['TEXT'] }] } } as unknown as Tool;
+    const id = await step(two);
+    act(() => void workflow.addExample('FASTA'));
+    const [first] = workflow.edges;
+    act(() => void workflow.addExample('FASTA'));
+    expect(workflow.edges).toEqual([first]);
+    expect(toasts.at(-1)?.title).toMatch(/VCF/);
+    expect(first.target).toBe(id);
   });
 
   it('leaves the others apart when files go into a data block, even with a step chosen', async () => {
