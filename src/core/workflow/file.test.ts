@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   fromFile,
   hasInputData,
+  looksLikeWorkflow,
   matchTools,
   missingTool,
   NOT_A_WORKFLOW,
@@ -200,5 +201,15 @@ describe('the tools of a file and the catalogue', () => {
     const { canvas: matched } = matchTools(canvas, [{ name: 'bcftools view', repo: 'biochef-dev-plugins-bcftools.view' }]);
     expect(matched.nodes[1].data).toMatchObject({ repo: 'biochef-dev-plugins-bcftools.view' });
     expect(matched.nodes[1].data).not.toHaveProperty('version');
+  });
+});
+
+describe('a JSON file let go of on the canvas', () => {
+  it('is a workflow when it has nodes, or names them and does not read, and data otherwise', () => {
+    expect(looksLikeWorkflow('{"nodes": [], "edges": []}')).toBe(true);
+    expect(looksLikeWorkflow('{"nodes": [{"id": "a"')).toBe(true);
+    expect(looksLikeWorkflow('{"a": 1}')).toBe(false);
+    expect(looksLikeWorkflow('[{"nodes": 1}]')).toBe(false);
+    expect(looksLikeWorkflow('{"a": ')).toBe(false);
   });
 });

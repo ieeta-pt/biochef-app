@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
-import { fromFile, inputsWithData, toFile, type WorkflowFile } from '../../core/workflow/file';
+import { fromFile, inputsWithData, looksLikeWorkflow, toFile, type WorkflowFile } from '../../core/workflow/file';
 import { fileNameOf, rename, titleOf } from '../../core/workflow/names';
 import { boundsOf } from '../../core/workflow/graph';
 import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
@@ -429,11 +429,15 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   };
 
   // A workflow file let go of over the canvas is imported, and other files become data.
+  // A JSON file that is a workflow joins as one. Any other file, JSON too, goes into a data block.
   const dropFiles = async (files: File[]) => {
-    const isJson = (file: File) => file.name.toLowerCase().endsWith('.json');
     closeStart();
-    for (const file of files.filter(isJson)) await importText(await file.text());
-    const data = files.filter((file) => !isJson(file));
+    const data: File[] = [];
+    for (const file of files) {
+      const text = file.name.toLowerCase().endsWith('.json') ? await file.text() : null;
+      if (text !== null && looksLikeWorkflow(text)) await importText(text);
+      else data.push(file);
+    }
     if (data.length > 0) await takeFiles(data);
   };
 

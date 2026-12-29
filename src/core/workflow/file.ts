@@ -267,6 +267,18 @@ function readEdge(value: unknown, ids: Set<string>): CanvasEdge | undefined {
 
 // A file can come from anyone, so only the known fields, with the right types, are kept.
 // References to data kept in the browser only make sense in a draft of this browser.
+// Whether a JSON file is meant as a workflow of BioChef: an object with its nodes, or text that
+// names them and does not read, so that a broken workflow still says what is wrong with it.
+// Any other JSON is data.
+export function looksLikeWorkflow(fileText: string): boolean {
+  try {
+    const raw: unknown = JSON.parse(fileText);
+    return isPlain(raw) && 'nodes' in raw;
+  } catch {
+    return /"nodes"\s*:/.test(fileText);
+  }
+}
+
 export function fromFile(fileText: string, { references = false }: { references?: boolean } = {}): Read {
   let raw: unknown;
   try {
