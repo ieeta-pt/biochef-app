@@ -7,8 +7,9 @@ import type { ReactNode } from 'react';
 import { orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, looksLikeWorkflow, toFile, type WorkflowFile } from '../../core/workflow/file';
-import { fileNameOf, rename, titleOf } from '../../core/workflow/names';
-import { boundsOf } from '../../core/workflow/graph';
+import { fileNameOf, nameOf, rename, titleOf } from '../../core/workflow/names';
+import { oneWorkflow } from '../../core/workflow/studyForm';
+import { boundsOf, workflows } from '../../core/workflow/graph';
 import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
@@ -22,7 +23,7 @@ import { useCatalogue } from '../../services/useCatalogue';
 import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
-import { ExportDialog } from './ExportDialog';
+import { ExportDialog, type ExportPart } from './ExportDialog';
 import { SHARE, sharedCanvas } from '../../services/share';
 import { goToRun, runInLabel } from './runIn';
 import { ShareDialog } from './ShareDialog';
@@ -463,9 +464,25 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     }
   };
 
-  const exportWorkflow = (fileName: string, withData: boolean) => {
+  const exportWorkflow = (fileName: string, withData: boolean, members: string[] | null) => {
     setExporting(false);
-    download(fileName, toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names, testWith: workflow.testWith }, { withData, rules: workflowRules }));
+    const whole = { ...asCanvas(nodes, edges), names };
+    const canvas = members ? oneWorkflow(whole, members) : whole;
+    download(fileName, toFile({ ...canvas, viewport: getViewport(), testWith: workflow.testWith }, { withData, rules: workflowRules }));
+  };
+  // Each workflow, and all of them in one file, when there is more than one. It opens with the one
+  // of the chosen block, or with all of them when no block is chosen.
+  const exportParts = (): { parts: ExportPart[]; start: number } => {
+    const canvas = asCanvas(nodes, edges);
+    const all = workflows(canvas);
+    const whole: ExportPart = { title, fileName: fileNameOf(title), blocks: nodes.length, withText: inputsWithData(canvas), members: null };
+    if (all.length < 2) return { parts: [whole], start: 0 };
+    const each = all.map((ids): ExportPart => {
+      const called = nameOf(canvas, ids, names);
+      return { title: called, fileName: fileNameOf(called), blocks: ids.length, withText: inputsWithData(oneWorkflow({ ...canvas, names }, ids)), members: ids };
+    });
+    const at = chosen ? all.findIndex((ids) => ids.includes(chosen)) : -1;
+    return { parts: [...each, whole], start: at >= 0 ? at : each.length };
   };
   const askOrExport = () => setExporting(true);
 
@@ -613,15 +630,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
           </>
         }
       />
-      <ExportDialog
-        open={exporting}
-        onOpenChange={setExporting}
-        title={title}
-        fileName={fileNameOf(title)}
-        blocks={nodes.length}
-        withText={inputsWithData(asCanvas(nodes, edges))}
-        onExport={exportWorkflow}
-      />
+      <ExportDialog open={exporting} onOpenChange={setExporting} {...exportParts()} onExport={exportWorkflow} />
       <ShareDialog
         open={sharing}
         onClose={closeShare}

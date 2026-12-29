@@ -3,47 +3,78 @@ import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
 import { Input } from '../../ui/Input';
 
-interface ExportDialogProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+// One workflow of the canvas, or all of them when `members` is null.
+export interface ExportPart {
   title: string;
   // The name the file gets unless it is changed.
   fileName: string;
   blocks: number;
   // How many data blocks hold text that could go in the file.
   withText: number;
-  onExport: (fileName: string, withData: boolean) => void;
+  members: string[] | null;
+}
+
+interface ExportDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  // Each workflow and then all of them, or only the one there is.
+  parts: ExportPart[];
+  // The one it opens with: the workflow of the chosen block.
+  start: number;
+  onExport: (fileName: string, withData: boolean, members: string[] | null) => void;
 }
 
 const option = 'flex cursor-pointer items-start gap-2.5 rounded-[10px] border border-solid px-3.5 py-2.5 has-checked:border-action has-checked:bg-tint border-line has-focus-visible:outline-2 has-focus-visible:outline-action';
 
-// What goes in the exported file and its name. The input data stays out unless asked for.
-export function ExportDialog({ open, onOpenChange, title, fileName, blocks, withText, onExport }: ExportDialogProps) {
-  const [name, setName] = useState(fileName);
+// What goes in the exported file and its name: which workflow, when there is more than one, and the
+// input data, which stays out unless asked for.
+export function ExportDialog({ open, onOpenChange, parts, start, onExport }: ExportDialogProps) {
+  const [picked, setPicked] = useState(start);
+  const part = parts[Math.min(picked, parts.length - 1)] ?? parts[0];
+  const [name, setName] = useState(part?.fileName ?? '');
   const [withData, setWithData] = useState(false);
   useEffect(() => {
+    if (open) setPicked(start);
+  }, [open, start]);
+  useEffect(() => {
     if (!open) return;
-    setName(fileName);
+    setName(part?.fileName ?? '');
     setWithData(false);
-  }, [open, fileName]);
-  const file = name.trim() || fileName;
+  }, [open, part?.fileName]);
+  if (!part) return null;
+  const file = name.trim() || part.fileName;
+  const { blocks, withText } = part;
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`Export “${title}”`}
+      title={`Export “${part.title}”`}
       description={`A JSON file that opens the same in another BioChef editor, with its ${blocks === 1 ? 'block' : `${blocks} blocks`}, their parameters and the version of each tool.`}
       actions={
         <>
           <DialogClose>
             <Button>Cancel</Button>
           </DialogClose>
-          <Button variant="primary" onClick={() => onExport(file.endsWith('.json') ? file : `${file}.json`, withData)}>
+          <Button variant="primary" onClick={() => onExport(file.endsWith('.json') ? file : `${file}.json`, withData, part.members)}>
             Export
           </Button>
         </>
       }
     >
+      {parts.length > 1 && (
+        <fieldset className="m-0 mb-3 flex flex-col gap-2 border-0 p-0">
+          <legend className="mb-2 p-0 text-sm leading-5 font-semibold">Which workflow</legend>
+          {parts.map((each, index) => (
+            <label key={each.members?.[0] ?? 'all'} className={option}>
+              <input type="radio" name="export-workflow" checked={each === part} onChange={() => setPicked(index)} className="mt-1 accent-action" />
+              <span className="flex min-w-0 flex-col">
+                <b className="text-[15px] leading-[22px] font-semibold break-words">{each.members ? each.title : 'All of them, in one file'}</b>
+                <span className="text-[13px] leading-[18px] text-soft">{each.blocks === 1 ? '1 block' : `${each.blocks} blocks`}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       {withText > 0 && (
         <fieldset className="m-0 mb-3 flex flex-col gap-2 border-0 p-0">
           <legend className="mb-2 p-0 text-sm leading-5 font-semibold">The input data</legend>
