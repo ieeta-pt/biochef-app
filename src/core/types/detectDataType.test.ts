@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeTextDataValue } from './dataValue';
-import { detectableTypes, detectDataType } from './detectDataType';
+import { detectableTypes, detectAllDataTypes, detectDataType } from './detectDataType';
 import { getTypeExampleInput } from './typeDefinitions';
 
 // The example of PackagedFASTQ is not one its own check accepts (#154)
@@ -21,5 +21,13 @@ describe('detectDataType', () => {
     const gff = (start: string) => makeTextDataValue(`chr1\tsource\tgene\t${start}\t200\t.\t+\t.\tID=g1`);
     expect(detectDataType(gff('100'), ['GFF'])).toBe('GFF');
     expect(detectDataType(gff('one'), ['GFF'])).not.toBe('GFF');
+  });
+
+  it('reads a number as a number, and JSON only when it is an object or a list', () => {
+    expect(detectAllDataTypes(makeTextDataValue('1'))).not.toContain('JSON');
+    expect(detectAllDataTypes(makeTextDataValue('1'))).toContain('NUM');
+    expect(detectAllDataTypes(makeTextDataValue('true'))).not.toContain('JSON');
+    expect(detectAllDataTypes(makeTextDataValue('{"a": 1}'))).toContain('JSON');
+    expect(detectAllDataTypes(makeTextDataValue('[1, 2]'))).toContain('JSON');
   });
 });

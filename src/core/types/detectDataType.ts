@@ -642,12 +642,14 @@ function validateNewick(content: string) {
   return trees > 0 && depth === 0 && !seenNode;
 }
 
+// Only an object or a list: 1, "a" and true are valid JSON too, and they are a number, a word
+// and a value of their own.
 function validateJson(content: string) {
   if (!content?.trim()) return false;
 
   try {
-    JSON.parse(content);
-    return true;
+    const parsed: unknown = JSON.parse(content);
+    return typeof parsed === 'object' && parsed !== null;
   } catch {
     return false;
   }
