@@ -103,16 +103,22 @@ export function useWorkflow(chosen: string | null) {
     [setViewport],
   );
 
+  // Each opening has a turn. One that is no longer the last, as when the page mounts twice,
+  // shows nothing and says nothing, so it cannot open the draft over what joined since.
+  const turn = useRef(0);
   const openDraft = useCallback(
     async (without: string[] = []) => {
+      const mine = ++turn.current;
       setNotLoaded([]);
       const draft = await loadDraft();
+      if (mine !== turn.current) return;
       if (draft && 'error' in draft) {
         toast({ title: 'The workflow saved in this browser could not be opened.', body: draft.error, kind: 'error' });
       }
       let canvas: WorkflowFile = { nodes: [], edges: [] };
       if (draft && 'canvas' in draft) {
         const result = await openWorkflow(draft.canvas, without);
+        if (mine !== turn.current) return;
         // The canvas stays closed, because opening it would save the draft without those steps.
         if ('notLoaded' in result) {
           setNotLoaded([...without, ...result.notLoaded]);
