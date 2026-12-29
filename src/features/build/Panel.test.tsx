@@ -29,7 +29,8 @@ vi.mock('../../services/files', async (original) => ({ ...(await original<object
 const text = (types: string[]) => [{ name: 'in', types }];
 const sort = { name: 'Sort', repo: 'sort', io: { inputs: text(['TEXT']), outputs: [{ name: 'out', types: ['TEXT'] }] }, parameters: [{ name: 'key', type: 'string', required: true, flag: '-k' }, { name: 'lines', type: 'integer', flag: '-n' }] };
 const join = { name: 'Join', repo: 'join', io: { inputs: [{ name: 'left', types: ['TEXT'] }, { name: 'right', types: ['TEXT'] }], outputs: [{ name: 'out', types: ['TEXT'] }] }, parameters: [] };
-registry.tools = [sort, join] as unknown as Tool[];
+const count = { name: 'Count', repo: 'count', io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [] }, parameters: [] };
+registry.tools = [sort, join, count] as unknown as Tool[];
 
 const at = { x: 0, y: 0 };
 const nodes: CanvasNode[] = [
@@ -97,6 +98,18 @@ describe('Comes from', () => {
     pick(screen.getAllByLabelText('Comes from')[1] ?? right, 'Sort');
     expect(into('j').sort()).toEqual(['i>left', 's>right']);
     expect(screen.getByRole('region', { name: 'Left' })).toBeTruthy();
+  });
+
+  it('shows the block it comes from when that does not fit, and says so', () => {
+    const view = render(
+      <ReactFlowProvider>
+        <Harness chosen="c" />
+      </ReactFlowProvider>,
+    );
+    act(() => workflow.show({ nodes: [nodes[0], { id: 'c', type: 'workflowNode', position: at, data: { label: 'Count', paramValues: {} } }], edges: [{ source: 'i', sourceHandle: 'out', target: 'c', targetHandle: 'in' }] }, true));
+    const select = within(view.container).getByLabelText('Comes from') as HTMLSelectElement;
+    expect(choices(select)).toEqual(['Nothing yet', 'Notes, does not fit']);
+    expect(select.options[select.selectedIndex].text).toBe('Notes, does not fit');
   });
 
   it('never offers a block that comes after the step', () => {
@@ -384,7 +397,6 @@ describe('what a workflow lacks, in the panel and at the play', () => {
   ];
 
   it.each(cases)('says the same of %s', async (_, shown, edges) => {
-    registry.tools = [...registry.tools.filter((tool) => tool.name !== 'Count'), { name: 'Count', repo: 'count', io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [] }, parameters: [] } as unknown as Tool];
     render(
       <ReactFlowProvider>
         <Harness chosen="" />

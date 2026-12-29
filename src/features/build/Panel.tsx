@@ -176,6 +176,7 @@ function StepPanel(props: StepProps) {
 }
 
 const NOTHING = '';
+const sourceLabel = (node: CanvasNode) => (node.type === 'inputWorkflowNode' && node.data.fileName ? `${node.data.label}, ${node.data.fileName}` : node.data.label);
 
 function InputTab({ node, nodes, edges, workflow }: StepProps) {
   const canvas = asCanvas(nodes, edges);
@@ -185,8 +186,11 @@ function InputTab({ node, nodes, edges, workflow }: StepProps) {
     <div className="flex flex-col gap-5">
       {inputs.map((input) => {
         const edge = canvas.edges.find((candidate) => candidate.target === node.id && candidate.targetHandle === input.name);
-        const sources = sourcesFor(canvas, node.id, input.name, workflowRules);
+        const fitting = sourcesFor(canvas, node.id, input.name, workflowRules);
         const current = edge ? `${edge.source}\n${edge.sourceHandle ?? 'out'}` : NOTHING;
+        // The block it comes from stays in the list when it does not fit, so that it can be seen.
+        const from = edge && !fitting.some((source) => `${source.node}\n${source.handle}` === current) ? canvas.nodes.find((candidate) => candidate.id === edge.source) : undefined;
+        const sources = from ? [{ node: from.id, handle: edge!.sourceHandle ?? 'out', label: `${sourceLabel(from)}, does not fit` }, ...fitting] : fitting;
         const id = `from-${node.id}-${input.name}`;
         return (
           <section key={input.name} aria-label={readable(input.name)}>
