@@ -28,6 +28,11 @@ export function toast({ title, body, kind = 'info', action, actions }: ToastOpti
   });
 }
 
+// Takes a notice away, as its close button does.
+export function closeToast(id: string): void {
+  manager.close(id);
+}
+
 const actionStyle = `m-0 inline-flex min-h-8 cursor-pointer items-center self-start border-0 bg-transparent p-0 font-sans text-[15px] font-semibold text-toast-accent underline-offset-3 hover:underline ${focusRingOnDark}`;
 
 function ToastList() {
