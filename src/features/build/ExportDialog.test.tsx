@@ -30,3 +30,11 @@ it('does not ask when the canvas has one workflow', () => {
   render(<ExportDialog open onOpenChange={() => undefined} parts={[parts[2]]} start={0} onExport={() => undefined} />);
   expect(screen.queryByText('Which workflow')).toBeNull();
 });
+
+it.each([
+  [1, 'with its block, its parameters and the version of each tool.'],
+  [3, 'with its 3 blocks, their parameters and the version of each tool.'],
+])('says what goes in the file of a workflow with %i blocks', (blocks, words) => {
+  render(<ExportDialog open onOpenChange={() => undefined} parts={[{ ...parts[1], blocks }]} start={0} onExport={() => undefined} />);
+  expect(screen.getByRole('dialog').textContent).toContain(words);
+});

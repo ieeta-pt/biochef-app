@@ -78,8 +78,8 @@ export async function readFiles(files: File[]): Promise<{ files: ReadFile[]; pro
           return;
         }
       } catch (error) {
-        if (error instanceof TooLarge) return void problems.push(`${name} is larger than 500 MB once unzipped.`);
-        throw error;
+        problems.push(`${name} ${error instanceof TooLarge ? 'is larger than 500 MB once unzipped.' : `could not be read. ${(error as Error).message}`}`);
+        return;
       }
     }
     const value = valueOf(bytes);

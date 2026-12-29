@@ -103,3 +103,15 @@ it('unzips a .gz of text it does not know compressed, and leaves one it knows, s
   ]);
   expect(files[0].value.data).toBe(fastq);
 });
+
+it('says which .gz did not come whole, and goes on with the others', async () => {
+  const { gzipSync } = await import('node:zlib');
+  const { default: JSZip } = await import('jszip');
+  const reads = (letter: string) => Array.from({ length: 5000 }, (_, index) => `@${letter}${index}\nACGT\n+\nIIII\n`).join('');
+  const zip = new JSZip();
+  zip.file('a.fastq.gz', gzipSync(reads('a')).subarray(0, 5000));
+  zip.file('b.fastq.gz', gzipSync(reads('b')));
+  const { files, problems } = await readFiles([new File([await zip.generateAsync({ type: 'arraybuffer' })], 'run.zip')]);
+  expect(files.map((file) => [file.name, file.value.data === reads('b')])).toEqual([['b.fastq', true]]);
+  expect(problems).toEqual(['a.fastq.gz could not be read. It ends in the middle, as when a download stops halfway.']);
+});

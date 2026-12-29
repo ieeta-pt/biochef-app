@@ -3,7 +3,7 @@ declare module 'pako' {
   export function inflateRaw(data: Uint8Array): Uint8Array;
   export class Inflate {
     err: number;
-    msg: string;
+    ended: boolean;
     strm: { next_in: number };
     onData: (chunk: Uint8Array) => void;
     onEnd: (status: number) => void;

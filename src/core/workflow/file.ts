@@ -3,7 +3,7 @@ import type { Names } from './names';
 import type { TestWith } from './nodeFiles';
 import { withResultNodes } from './results';
 import { ownName } from './tryTool';
-import type { Canvas, CanvasEdge, CanvasNode, CombineNode, ParameterValue, Position, Rules } from './types';
+import type { Canvas, CanvasEdge, CanvasNode, CombineNode, NodeFile, ParameterValue, Position, Rules } from './types';
 
 export interface Viewport {
   x: number;
@@ -61,8 +61,8 @@ const EMPTY_RUN = { outputs: {}, output: {}, toolMessages: {}, isRunning: false,
 
 // What a node keeps when it is written down: no run results, no messages, and of the
 // input data only what keepValue returns. The files a data block holds for the other nodes are
-// asked for as "more0", "more1" and on. The name of a file goes only with what it holds, because
-// a name can say whose data it is.
+// asked for as "more0", "more1" and on. The name of a file, and of the .gz it came in, goes only
+// with what it holds, because a name can say whose data it is.
 export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, node: string, key: string) => unknown): CanvasNode[] {
   return nodes.map((node) => {
     const outputs: Plain = {};
@@ -79,11 +79,12 @@ export function writtenNodes(nodes: CanvasNode[], keepValue: (value: unknown, no
     if (node.type === 'inputWorkflowNode') {
       const more = (node.data.moreFiles ?? []).flatMap((file, index) => {
         const value = keepValue(file.out, node.id, `more${index}`);
-        return value === undefined ? [] : [{ ...(file.fileName ? { fileName: file.fileName } : {}), out: value }];
+        return value === undefined ? [] : [{ ...file, out: value }];
       });
       if (more.length > 0) data.moreFiles = more;
       if (Object.keys(outputs).length === 0) {
         delete data.fileName;
+        delete data.unzippedFrom;
         data.label = ownName(node.data.label);
       }
     }
@@ -164,13 +165,23 @@ function readOutputs(value: unknown, references: boolean): Plain {
 // A data block holds at most this many files, one for each node.
 export const MOST_NODES = 100;
 
-function readMoreFiles(value: unknown, references: boolean): { moreFiles?: { fileName?: string; out: unknown }[] } {
+// The name of a file and of the .gz it came in, cut to a length a panel can show.
+function readFileNames(file: Plain): Pick<NodeFile, 'fileName' | 'unzippedFrom'> {
+  const names: Pick<NodeFile, 'fileName' | 'unzippedFrom'> = {};
+  for (const key of ['fileName', 'unzippedFrom'] as const) {
+    const name = text(file[key]);
+    if (name) names[key] = name.slice(0, NAME_LENGTH);
+  }
+  return names;
+}
+
+function readMoreFiles(value: unknown, references: boolean): { moreFiles?: NodeFile[] } {
   if (!Array.isArray(value)) return {};
   const more = value.slice(0, MOST_NODES - 1).flatMap((file) => {
     if (!isPlain(file)) return [];
     const out = readOutputs({ out: file.out }, references).out;
     if (out === undefined) return [];
-    return [{ ...(text(file.fileName) ? { fileName: (file.fileName as string).slice(0, NAME_LENGTH) } : {}), out }];
+    return [{ ...readFileNames(file), out }];
   });
   return more.length > 0 ? { moreFiles: more } : {};
 }
@@ -188,9 +199,8 @@ function readNode(value: unknown, references: boolean): CanvasNode | string {
       data: {
         label: text(data.label) ?? 'Input',
         outputs: readOutputs(data.outputs, references),
-        ...(text(data.fileName) ? { fileName: (data.fileName as string).slice(0, NAME_LENGTH) } : {}),
+        ...readFileNames(data),
         ...(text(data.readAs) ? { readAs: data.readAs as string } : {}),
-        ...(text(data.unzippedFrom) ? { unzippedFrom: (data.unzippedFrom as string).slice(0, NAME_LENGTH) } : {}),
         ...readMoreFiles(data.moreFiles, references),
       },
     };
@@ -266,8 +276,6 @@ function readEdge(value: unknown, ids: Set<string>): CanvasEdge | undefined {
   return { id, type: 'workflowEdge', source, sourceHandle, target, targetHandle };
 }
 
-// A file can come from anyone, so only the known fields, with the right types, are kept.
-// References to data kept in the browser only make sense in a draft of this browser.
 // Whether a JSON file is meant as a workflow of BioChef: an object with its nodes, or text that
 // names them and does not read, so that a broken workflow still says what is wrong with it.
 // Any other JSON is data.
@@ -280,6 +288,8 @@ export function looksLikeWorkflow(fileText: string): boolean {
   }
 }
 
+// A file can come from anyone, so only the known fields, with the right types, are kept.
+// References to data kept in the browser only make sense in a draft of this browser.
 export function fromFile(fileText: string, { references = false }: { references?: boolean } = {}): Read {
   let raw: unknown;
   try {

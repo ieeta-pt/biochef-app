@@ -49,7 +49,7 @@ export function ExportDialog({ open, onOpenChange, parts, start, onExport }: Exp
       open={open}
       onOpenChange={onOpenChange}
       title={`Export “${part.title}”`}
-      description={`A JSON file that opens the same in another BioChef editor, with its ${blocks === 1 ? 'block' : `${blocks} blocks`}, their parameters and the version of each tool.`}
+      description={`A JSON file that opens the same in another BioChef editor, with its ${blocks === 1 ? 'block, its' : `${blocks} blocks, their`} parameters and the version of each tool.`}
       actions={
         <>
           <DialogClose>
