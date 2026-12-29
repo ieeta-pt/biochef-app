@@ -117,6 +117,8 @@ export default function BuilderPage(props: BuilderPageProps) {
 
 function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShown, tools }: BuilderPageProps & { tools: Tool[] }) {
   const phone = useNarrow();
+  // A server without studies has nothing to share with, and nothing to sign in to.
+  const withStudies = Boolean(settings().studies);
   const withLeft = useWideEnough(NO_LEFT + 1);
   const withRight = useWideEnough(NO_RIGHT + 1);
   const roomy = useWideEnough(FEW_BUTTONS + 1);
@@ -508,7 +510,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   useEffect(() => {
     if (!opened || resumed.current) return;
     resumed.current = true;
-    if (takeReturn(SHARE)) openShare();
+    if (takeReturn(SHARE) && withStudies) openShare();
   });
   const canvasTypes = [...new Set(nodes.flatMap((node) => {
     const canvasNode = node as unknown as CanvasNode;
@@ -523,7 +525,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
 
   const title = titleOf(asCanvas(nodes, edges), names);
   // Running in a study needs an account, and studies in the settings.
-  const runLabel = runInLabel({ studies: Boolean(settings().studies), signedIn: session() !== null });
+  const runLabel = runInLabel({ studies: withStudies, signedIn: session() !== null });
   const runIn = runLabel && {
     label: runLabel,
     go: () =>
@@ -533,7 +535,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   const files = [
     { label: 'Import', onClick: importWorkflow },
     { label: 'Export', onClick: askOrExport, disabled: nodes.length === 0 },
-    { label: 'Share', onClick: openShare },
+    ...(withStudies ? [{ label: 'Share', onClick: openShare }] : []),
   ];
   const more = (look: string) => (
     <button type="button" aria-label="More" className={`m-0 inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-solid bg-white text-ink hover:bg-hover data-popup-open:bg-hover ${look} ${focusRing}`}>
@@ -599,7 +601,11 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
             <>
               <Button onClick={importWorkflow}>Import</Button>
               <Button disabled={nodes.length === 0} onClick={askOrExport}>Export</Button>
-              <Button aria-haspopup="dialog" aria-expanded={sharing} onClick={openShare}>Share</Button>
+              {withStudies && (
+                <Button aria-haspopup="dialog" aria-expanded={sharing} onClick={openShare}>
+                  Share
+                </Button>
+              )}
             </>
           ) : (
             <Menu trigger={more('size-11 border-line')} items={files} />
@@ -631,6 +637,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         }
       />
       <ExportDialog open={exporting} onOpenChange={setExporting} {...exportParts()} onExport={exportWorkflow} />
+      {withStudies && (
       <ShareDialog
         open={sharing}
         onClose={closeShare}
@@ -642,6 +649,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         }}
         onNamed={(members, name) => workflow.setNames(rename(asCanvas(nodes, edges), members, names, name))}
       />
+      )}
 
       <div className="relative flex min-h-0 flex-1">
         {((withLeft && !phone) || listOpen) && (

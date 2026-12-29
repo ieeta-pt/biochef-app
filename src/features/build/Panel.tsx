@@ -15,6 +15,7 @@ import { isExample, ownName } from '../../core/workflow/tryTool';
 import type { CanvasNode, InputNode, ToolNode, ToolParameter, ToolPort } from '../../core/workflow/types';
 import { chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
 import { getAllTools, getTool } from '../../services/registry/catalog';
+import { settings } from '../../services/settings';
 import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Checkbox } from '../../ui/Checkbox';
@@ -331,11 +332,14 @@ function OutputTab({ node, nodes, edges, workflow }: StepProps) {
           <Row name="Gives">
             <Types types={output.types} />
           </Row>
-          <Checkbox
-            label="Send this back from the nodes"
-            checked={coming.includes(output.name)}
-            onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
-          />
+          {/* Without studies no node runs it, so nothing comes back from one. */}
+          {settings().studies && (
+            <Checkbox
+              label="Send this back from the nodes"
+              checked={coming.includes(output.name)}
+              onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
+            />
+          )}
           {!perNode && shown.run && !shown.run.failed && <OutputView step={node.data.label} output={output} value={shown.outputs?.[output.name]} many={outputs.length > 1} />}
         </section>
       ))}

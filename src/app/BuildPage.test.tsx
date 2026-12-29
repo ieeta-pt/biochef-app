@@ -93,3 +93,17 @@ describe('a template sent from Explore', () => {
     expect(drafts.saved.every((canvas) => canvas.nodes.length === 0)).toBe(true);
   });
 });
+
+describe('the builder on a server', () => {
+  it('has no Share without studies, and has it with them', async () => {
+    await openAt('/build');
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+    cleanup();
+    const studies = { studiesUrl: 'https://studies.test', coordinatorUrl: 'https://coordinator.test', loginIssuer: 'https://login.test/', loginClientId: 'biochef-editor' };
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ registryUrl: 'https://registry.test', ...studies })));
+    await loadSettings();
+    vi.unstubAllGlobals();
+    await openAt('/build');
+    expect(screen.getAllByRole('button', { name: 'Share' }).length).toBeGreaterThan(0);
+  });
+});

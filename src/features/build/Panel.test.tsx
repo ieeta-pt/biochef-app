@@ -23,6 +23,10 @@ vi.mock('../../services/registry/catalog', () => ({
 }));
 vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: () => undefined }));
 vi.mock('../../ui/Toasts', () => ({ toast: () => '' }));
+const server = vi.hoisted(() => ({ studies: true }));
+vi.mock('../../services/settings', () => ({
+  settings: () => ({ registryUrl: 'https://registry.test', ...(server.studies && { studies: { studiesUrl: 'https://studies.test', coordinatorUrl: 'https://coordinator.test', loginIssuer: 'https://login.test/', loginClientId: 'biochef-editor' } }) }),
+}));
 const saved = vi.hoisted(() => ({ files: [] as unknown[][] }));
 vi.mock('../../services/files', async (original) => ({ ...(await original<object>()), download: (...file: unknown[]) => saved.files.push(file) }));
 
@@ -460,6 +464,20 @@ describe('a parameter the person has not set', () => {
       expect(workflow.nodes.find((node) => node.id === 'trim')?.data.paramValues).toEqual({});
     } finally {
       registry.tools = before;
+    }
+  });
+});
+
+describe('a server without studies', () => {
+  it('does not offer to send a result back from the nodes', () => {
+    server.studies = false;
+    try {
+      open('s');
+      act(() => fireEvent.click(screen.getByRole('tab', { name: 'Output' })));
+      expect(screen.getByText('Test its workflow to see what this step gives.')).toBeTruthy();
+      expect(screen.queryByRole('checkbox', { name: 'Send this back from the nodes' })).toBeNull();
+    } finally {
+      server.studies = true;
     }
   });
 });
