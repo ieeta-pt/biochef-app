@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const reads = vi.hoisted(() => ({ count: 0 }));
 vi.mock('./registry/catalog', () => ({ getTool: () => undefined }));
-vi.mock('../utils/detectDataType', () => ({
+vi.mock('../core/types/detectDataType', () => ({
   detectAllDataTypes: () => {
     reads.count += 1;
     return ['FASTQ'];

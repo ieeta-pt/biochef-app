@@ -1,7 +1,7 @@
 import type { Rules } from '../core/workflow/types';
 import { getTool } from './registry/catalog';
-import { detectAllDataTypes } from '../utils/detectDataType';
-import { isTypeBinary } from '../utils/typeDefinitions';
+import { detectAllDataTypes } from '../core/types/detectDataType';
+import { isTypeBinary } from '../core/types/typeDefinitions';
 
 // A value on the canvas never changes in place, so its types are read once. The canvas asks for
 // them each time it is drawn, and reading a file of 20 MB takes more than a second.

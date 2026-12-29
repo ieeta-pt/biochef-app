@@ -12,7 +12,7 @@ import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
 import { Spinner } from '../../ui/Spinner';
 import { TypeTag } from '../../ui/TypeTag';
-import { getTypeExampleInput } from '../../utils/typeDefinitions';
+import { getTypeExampleInput } from '../../core/types/typeDefinitions';
 
 type Bundle = { state: 'loading' } | { state: 'ready'; tool: Tool } | { state: 'failed'; reason: string };
 

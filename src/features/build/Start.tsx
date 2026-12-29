@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
 import { TypeTag } from '../../ui/TypeTag';
-import { getAllTypeExampleInputs } from '../../utils/typeDefinitions';
+import { getAllTypeExampleInputs } from '../../core/types/typeDefinitions';
 
 export type StartView = 'start' | 'examples';
 

@@ -172,7 +172,7 @@ export function EndStudy({ study, onEnded }: { study: Study; onEnded: () => void
               <Radio name="end-runs" checked={stop} onChange={() => setStop(true)} label={stopThem(going.length)} />
             </fieldset>
           )}
-          <ul className="m-0 flex flex-col gap-1 pl-5 text-[15px] leading-[22px] text-soft">
+          <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[15px] leading-[22px] text-soft">
             {endWords(day).map((line) => <li key={line}>{line}</li>)}
           </ul>
           <WrongLine wrong={wrong} />
@@ -224,7 +224,7 @@ export function LeaveStudy({ study }: { study: Study }) {
       )}
       {asking && (
         <div ref={question} tabIndex={-1} className={asked} role="group" aria-label="Leave the study">
-          <ul className="m-0 flex flex-col gap-1 pl-5 text-[15px] leading-[22px] text-soft">
+          <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-[15px] leading-[22px] text-soft">
             {words.map((line) => <li key={line}>{line}</li>)}
           </ul>
           <WrongLine wrong={wrong} />

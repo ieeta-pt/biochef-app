@@ -1,4 +1,4 @@
-import logger from "../../utils/logger";
+import logger from "../../core/logger";
 import { verifySha256Digest } from "./artifactIntegrity";
 import { settings } from "../settings";
 import {
@@ -15,7 +15,7 @@ import {
   getAuthorizationAndBaseUrl,
   type Registry,
 } from "./client";
-import type { Tool, ToolBundle, ToolInput, ToolOutput, ToolParameter } from "./types";
+import type { Tool, ToolBundle, ToolParameter } from "./types";
 import { toolReference, type CatalogueTool } from "../../core/workflow/file";
 
 const toolMap = new Map<string, Tool>();
@@ -67,22 +67,6 @@ export function toolReferenceOf(tool: Tool): string {
 
 export function catalogueTools(): CatalogueTool[] {
   return getAllTools().map((tool) => ({ name: tool.name, repo: tool.repo, version: tool.version, digest: digestOf(tool) }));
-}
-
-export function getToolsByCategory(): Record<string, Tool[]> {
-  const categorizedTools: Record<string, Tool[]> = {};
-
-  toolMap.forEach((tool) => {
-    const category = tool.category || 'Uncategorized';
-
-    if (!categorizedTools[category]) {
-      categorizedTools[category] = [];
-    }
-
-    categorizedTools[category].push(tool);
-  });
-
-  return categorizedTools;
 }
 
 function isLoopbackRegistry(registryUrl: string): boolean {
@@ -275,30 +259,9 @@ export async function loadTool(toolName: string): Promise<boolean | undefined> {
   return true
 }
 
-export function getToolInputByName(toolName: string, inputName: string): ToolInput["types"] | null {
-  const tool = getTool(toolName)
-  if (!tool) return null
-
-  return getTool(toolName)?.io?.inputs?.find(i => i.name == inputName)?.types || null;
-}
-
-export function getToolOutputByName(toolName: string, outputName: string): ToolOutput["types"] | null {
-  const tool = getTool(toolName)
-  if (!tool) return null
-
-  return getTool(toolName)?.io?.outputs?.find(o => o.name == outputName)?.types || null;
-}
-
 export function toolHasNoInputs(toolName: string): boolean {
   const tool = getTool(toolName);
   if (!tool) return true;
 
   return !tool.io?.inputs || tool.io.inputs.length === 0;
-}
-
-export function getToolRuntimes(toolName: string): string[] | undefined {
-  const tool = getTool(toolName);
-  if (!tool) return;
-
-  return tool.runtime?.modes
 }

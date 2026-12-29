@@ -11,7 +11,7 @@ import { RequiresAccount } from './NeedsAccount';
 
 const ExplorePage = lazy(() => import('../features/explore/ExplorePage'));
 const BuildPage = lazy(() => import('./BuildPage'));
-const AboutPage = lazy(() => import('../pages/AboutPage'));
+const AboutPage = lazy(() => import('./About'));
 const AccountPage = lazy(() => import('../features/account/AccountPage'));
 const StudiesPage = lazy(() => import('../features/studies/StudiesPage'));
 const StudyPage = lazy(() => import('../features/studies/StudyPage'));

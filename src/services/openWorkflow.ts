@@ -4,7 +4,7 @@ import { openingNotices, type Notice } from '../core/workflow/notices';
 import { reconcileParameters } from '../core/workflow/parameters';
 import { settleResults } from '../core/workflow/results';
 import type { CanvasNode } from '../core/workflow/types';
-import logger from '../utils/logger';
+import logger from '../core/logger';
 import { catalogueTools, loadTool } from './registry/catalog';
 import { workflowRules } from './workflowRules';
 

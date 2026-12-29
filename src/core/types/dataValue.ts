@@ -21,9 +21,3 @@ export function makeReferenceDataValue(data: string): ReferenceDataValue {
 export function isDataValue(value: unknown): value is DataValue {
   return typeof value === 'object' && value !== null && 'kind' in value && 'data' in value;
 }
-
-export function dataValueToString(value: unknown): string {
-  if (!isDataValue(value)) return '';
-  if (value.kind === 'binary') return `[binary ${value.data.length ?? 0} bytes]`;
-  return value.kind === 'text' ? value.data : '';
-}

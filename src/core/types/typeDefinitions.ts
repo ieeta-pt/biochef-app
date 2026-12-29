@@ -1,4 +1,16 @@
-export const typeDefinitions = [
+export interface TypeDefinition {
+  id: string;
+  validator?: string;
+  defaultExtension: string;
+  scriptExtension?: string;
+  uploadExtensions?: string[];
+  edgeColor: string;
+  example?: string;
+  format?: 'binary';
+  onlyWhenExpected?: boolean;
+}
+
+export const typeDefinitions: TypeDefinition[] = [
   // Narrower formats first: detection takes the first type that matches, and the
   // generic ones (BED, SND, NUM, LIST, TEXT) match much else. Binary types are
   // matched only against binary data, so their place among the text ones does
@@ -595,7 +607,7 @@ export function getTypeDefinitions() {
   return typeDefinitions;
 }
 
-export function getTypeDefinition(typeId) {
+export function getTypeDefinition(typeId: string) {
   return typeDefinitions.find(typeDef => typeDef.id === typeId);
 }
 
@@ -607,15 +619,15 @@ export function getBinaryUploadExtensions() {
   return [...new Set(typeDefinitions.flatMap(typeDef => typeDef.format === "binary" ? (typeDef.uploadExtensions || []) : []))];
 }
 
-export function getDefaultExtension(typeId) {
+export function getDefaultExtension(typeId: string) {
   return getTypeDefinition(typeId)?.defaultExtension || '.txt';
 }
 
-export function getScriptExtension(typeId) {
+export function getScriptExtension(typeId: string) {
   return getTypeDefinition(typeId)?.scriptExtension || getDefaultExtension(typeId).replace(/^\./, '');
 }
 
-export function getTypeExampleInput(typeId) {
+export function getTypeExampleInput(typeId: string) {
   return getTypeDefinition(typeId)?.example || '';
 }
 
@@ -633,10 +645,10 @@ export function getDefaultEdgeColor() {
   return defaultEdgeColor;
 }
 
-export function getEdgeColor(typeId) {
+export function getEdgeColor(typeId: string) {
   return getTypeDefinition(typeId)?.edgeColor || defaultEdgeColor;
 }
 
-export function isTypeBinary(typeId) {
+export function isTypeBinary(typeId: string) {
   return getTypeDefinition(typeId)?.format == "binary"
 }

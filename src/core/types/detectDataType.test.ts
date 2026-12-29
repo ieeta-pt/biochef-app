@@ -14,4 +14,12 @@ describe('detectDataType', () => {
   it('does not take a FASTA as a VCF, even where a VCF is expected', () => {
     expect(detectDataType(makeTextDataValue(getTypeExampleInput('FASTA')), ['VCF'])).not.toBe('VCF');
   });
+
+  it('takes a BED or a GFF only with numbers where the positions are', () => {
+    expect(detectDataType(makeTextDataValue('chr1\t10\t20'), ['BED'])).toBe('BED');
+    expect(detectDataType(makeTextDataValue('chr1\tten\t20'), ['BED'])).not.toBe('BED');
+    const gff = (start: string) => makeTextDataValue(`chr1\tsource\tgene\t${start}\t200\t.\t+\t.\tID=g1`);
+    expect(detectDataType(gff('100'), ['GFF'])).toBe('GFF');
+    expect(detectDataType(gff('one'), ['GFF'])).not.toBe('GFF');
+  });
 });
