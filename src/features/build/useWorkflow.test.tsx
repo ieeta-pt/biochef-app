@@ -3,8 +3,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowFile } from '../../core/workflow/file';
+import type { Canvas } from '../../core/workflow/types';
 import type { ReadFile } from '../../services/files';
 import type { Tool } from '../../services/registry/types';
+import { boxOf } from './Frames';
 import { StepPicker } from './StepPicker';
 import { useWorkflow } from './useWorkflow';
 
@@ -617,31 +619,31 @@ describe('the boxes of workflows', () => {
     await settle();
     return workflow.nodes.map((node) => node.id);
   }
-  const boxes = () => {
+  // How far apart the boxes of the two workflows are: the larger of the gaps across and down.
+  const apart = () => {
     const ids = workflow.nodes.map((node) => node.id);
-    return [ids.slice(0, 2), ids.slice(2)].map((members) => {
-      const all = members.map((id) => at(id));
-      return { left: Math.min(...all.map((p) => p.x)), right: Math.max(...all.map((p) => p.x)) + 150 };
-    });
+    const canvas = { nodes: workflow.nodes, edges: workflow.edges } as unknown as Canvas;
+    const [one, other] = [ids.slice(0, 2), ids.slice(2)].map((members) => boxOf(canvas, members, false));
+    return Math.max(other.x - (one.x + one.width), one.x - (other.x + other.width), other.y - (one.y + one.height), one.y - (other.y + other.height));
   };
 
-  it('moves the one that is run into aside, whole, and leaves where it was put the one that was moved', async () => {
+  it('moves the one that is run into aside, whole, 16 px away, and leaves where it was put the one that was moved', async () => {
     const [a, b, c, d] = await two();
     measure();
     await settle();
-    const shape = () => [Math.round(at(d).x - at(c).x), Math.round(at(d).y - at(c).y)];
-    const before = shape();
-    const onto = { x: at(c).x - 40, y: at(c).y };
-    drag(b, onto, true);
+    const shape = (x: string, y: string) => [Math.round(at(y).x - at(x).x), Math.round(at(y).y - at(x).y)];
+    const [stays, theirs] = [at(d), shape(a, b)];
+    const onto = { x: at(b).x + 40, y: at(b).y - 30 };
+    drag(c, onto, true);
     await settle();
     // Nothing goes away while the block is held.
-    expect(at(c).x).toBe(onto.x + 40);
-    drag(b, onto, false);
+    expect(apart()).toBeLessThan(0);
+    drag(c, onto, false);
     await settle();
-    expect(at(b)).toEqual(onto);
-    expect(shape()).toEqual(before);
-    const [one, other] = boxes();
-    expect(Math.abs(other.left - one.right) >= 2 * 24 + 16 - 1 || Math.abs(one.left - other.right) >= 2 * 24 + 16 - 1).toBe(true);
+    expect(at(c)).toEqual(onto);
+    expect(at(d)).toEqual(stays);
+    expect(shape(a, b)).toEqual(theirs);
+    expect(Math.round(apart())).toBe(16);
   });
 
   it('waits until every block has its size', async () => {
