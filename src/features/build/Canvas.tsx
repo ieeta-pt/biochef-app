@@ -120,6 +120,15 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
     return () => clearTimeout(timer);
   }, [refused]);
 
+  // Escape answers the question of which input takes a line by leaving it unconnected.
+  const { choose } = workflow;
+  useEffect(() => {
+    if (!choice) return;
+    const away = (event: KeyboardEvent) => event.key === 'Escape' && choose(null);
+    document.addEventListener('keydown', away);
+    return () => document.removeEventListener('keydown', away);
+  }, [choice, choose]);
+
   const canvas = asCanvas(nodes, edges);
   const empty = nodes.length === 0;
 
@@ -206,18 +215,22 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
       }}
       onDragOver={(event) => (event.dataTransfer.types.includes(TOOL_DRAG_TYPE) || (onDropFiles && event.dataTransfer.types.includes('Files'))) && event.preventDefault()} onDrop={onDrop}>
       <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
-        {choice ? (
-          <Asking label={`Which input of ${choice.tool} takes it?`}>
-            {choice.inputs.map((input, index) => (
-              <button key={input} type="button" autoFocus={index === 0} className={barButton} onClick={() => workflow.choose(input)}>
-                {input}
+        {/* The question stays above the buttons of the canvas, which go on working under it. */}
+        {choice && (
+          <div className="basis-full">
+            <Asking label={`Which input of ${choice.tool} takes it?`}>
+              {choice.inputs.map((input, index) => (
+                <button key={input} type="button" autoFocus={index === 0} className={barButton} onClick={() => workflow.choose(input)}>
+                  {input}
+                </button>
+              ))}
+              <button type="button" className={barButton} onClick={() => workflow.choose(null)}>
+                Leave it unconnected
               </button>
-            ))}
-            <button type="button" className={barButton} onClick={() => workflow.choose(null)}>
-              Leave it unconnected
-            </button>
-          </Asking>
-        ) : asking ? (
+            </Asking>
+          </div>
+        )}
+        {asking ? (
           <Asking label="Take every block off the canvas? You can’t undo it." danger>
             <button
               type="button"

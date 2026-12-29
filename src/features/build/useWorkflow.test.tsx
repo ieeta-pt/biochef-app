@@ -102,6 +102,24 @@ describe('adding a step', () => {
     expect(workflow.loading).toEqual([]);
   });
 
+  it('stops asking which input takes the data once one of the blocks goes, or another joins', async () => {
+    act(() => {
+      workflow.onNodesChange([{ type: 'replace', id: 'input-1', item: { ...workflow.nodes[0], data: { label: 'Input', outputs: { out: { kind: 'text', data: '>a\nACGT\n' } } } } }]);
+    });
+    const ask = async (load: number) => {
+      act(() => void workflow.addTool('Align (minimap2)'));
+      await act(async () => registry.loads[load](true));
+      await settle();
+      expect(workflow.choice).not.toBeNull();
+    };
+    await ask(0);
+    act(() => workflow.remove(workflow.choice!.target));
+    expect(workflow.choice).toBeNull();
+    await ask(1);
+    act(() => void workflow.addData());
+    expect(workflow.choice).toBeNull();
+  });
+
   it('says why it could not be added', async () => {
     act(() => {
       workflow.addTool('Align (minimap2)');
