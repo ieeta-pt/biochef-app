@@ -211,6 +211,8 @@ describe('a tool sent from Explore to a canvas with work on it', () => {
     // The block is drawn when the first act ends, and the focus goes to it later.
     await wait(50);
     await wait(300);
+    // Sort was already on the canvas, and goes in once more.
+    expect(last().nodes.filter((node) => node.data.label === 'Sort')).toHaveLength(2);
     const added = last().nodes.find((node) => !['input-1', 'sort-1'].includes(node.id))!;
     expect(last().edges.map((edge) => `${edge.source} ${edge.target}`)).toContain(`sort-1 ${added.id}`);
     expect(added.position.y).toBeGreaterThan(sorted.position.y);
