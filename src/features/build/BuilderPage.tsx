@@ -48,6 +48,7 @@ import { boxOf, frameAround } from './Frames';
 import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
 import { asCanvas, message, showNotices, untouchedStart, useWorkflow } from './useWorkflow';
+import { useOnlyWindow } from './useOnlyWindow';
 import { useRun } from './useRun';
 import { withJoins } from './join';
 import { WhereItGoes } from './WhereItGoes';
@@ -198,7 +199,9 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
 
   // The tab the panel shows, kept when another block is chosen.
   const [tab, setTab] = useState('parameters');
-  const workflow = useWorkflow(chosen, phone);
+  // One window of this browser has the canvas at a time. Only that one opens and saves it.
+  const only = useOnlyWindow();
+  const workflow = useWorkflow(chosen, phone, only.mine);
   const { nodes, edges, names, opened, openDraft, addTool, show, onNodesChange } = workflow;
   const { getViewport, getNodes, setViewport, fitBounds, fitView } = useReactFlow();
   const edgesNow = useRef(workflow.edges);
@@ -309,9 +312,14 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   // Once for each change of the canvas, and not once in each block.
   const old = useMemo(() => outOfDate(asCanvas(nodes, edges), workflowRules, workflow.testWith), [nodes, edges, workflow.testWith]);
 
+  // A window opens the canvas when it has it, and again when it takes it back, with what the other saved.
   useEffect(() => {
-    openDraft();
-  }, [openDraft]);
+    if (only.mine) openDraft();
+  }, [only.mine, openDraft]);
+  // A window that another one took the canvas from stops its test: nothing here is saved any more.
+  useEffect(() => {
+    if (only.elsewhere) stop();
+  }, [only.elsewhere, stop]);
 
   // A canvas that opens with nothing on it asks what it starts from, once. A tool sent from
   // Explore goes there instead.
@@ -695,6 +703,20 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       </Centred>
     );
   }
+  if (only.elsewhere)
+    return (
+      <Centred>
+        <div role="status" className="max-w-md px-6 text-center font-sans text-ink">
+          <p className="m-0 text-base leading-6 font-semibold">Your canvas is open in another window.</p>
+          <p className="m-0 mt-1 text-sm leading-5 text-soft">Only one window at a time can change it, so that neither undoes the work of the other.</p>
+          <div className="mt-4">
+            <Button variant="primary" onClick={only.takeOver}>
+              Use it here
+            </Button>
+          </div>
+        </div>
+      </Centred>
+    );
   if (!opened) return <Centred><Spinner label="Opening your workflow" /></Centred>;
 
   return (

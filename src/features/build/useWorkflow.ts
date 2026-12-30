@@ -114,7 +114,8 @@ function changeOf(was: Snapshot, now: Snapshot): string | null {
 // A test stops when the builder is left, so a step kept while it ran no longer runs.
 const quiet = (node: Node): Node => ({ ...node, dragging: false, ...(node.type === 'workflowNode' ? { data: { ...node.data, isRunning: false, progress: undefined } } : {}) });
 
-export function useWorkflow(chosen: string | null, phone = false) {
+// `saves` is false in a window that does not have the canvas, so that it cannot write over the work of the one that does.
+export function useWorkflow(chosen: string | null, phone = false, saves = true) {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [names, setNames] = useState<Names>({});
@@ -250,9 +251,15 @@ export function useWorkflow(chosen: string | null, phone = false) {
     if (choice && !(nodes.some((node) => node.id === choice.source) && nodes.some((node) => node.id === choice.target))) setChoice(null);
   }, [choice, nodes]);
 
+  // A window that no longer has the canvas closes it. It opens it again when it takes it back, so that
+  // what it held from before is never saved over what the other window saved since.
+  useEffect(() => {
+    if (!saves) setOpened(false);
+  }, [saves]);
+
   const saveFailureShown = useRef(false);
   useEffect(() => {
-    if (!opened) return;
+    if (!opened || !saves) return;
     try {
       const viewport = getViewport();
       kept = { text: saveDraft({ ...asCanvas(nodes, edges), viewport, names, testWith }), nodes, edges, names, testWith, viewport, past: past.current };
@@ -266,7 +273,7 @@ export function useWorkflow(chosen: string | null, phone = false) {
         toast({ title: 'The workflow could not be saved in the browser, so it will not survive a reload.', body: message(error), kind: 'error' });
       }
     }
-  }, [nodes, edges, names, testWith, opened, getViewport]);
+  }, [nodes, edges, names, testWith, opened, saves, getViewport]);
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     for (const change of changes) if (change.type === 'position' && change.dragging) heldBlock.current = change.id;
