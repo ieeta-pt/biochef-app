@@ -1,7 +1,7 @@
 {
   "homepage": "https://ieeta-pt.github.io/Biochef",
   "name": "biochef",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "GTO BioChef",
   "main": "index.js",
   "scripts": {
