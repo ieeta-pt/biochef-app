@@ -1,4 +1,4 @@
-import { Background, BackgroundVariant, ReactFlow, useConnection, useEdges, useNodes, useNodesInitialized, useReactFlow, useStore, ViewportPortal } from '@xyflow/react';
+import { Background, BackgroundVariant, ReactFlow, useConnection, useEdges, useNodes, useNodesInitialized, useReactFlow, useStore, useUpdateNodeInternals, ViewportPortal } from '@xyflow/react';
 import type { Edge, EdgeTypes, FinalConnectionState, IsValidConnection, Node, NodeTypes, OnSelectionChangeFunc, Viewport, XYPosition } from '@xyflow/react';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -90,6 +90,17 @@ function landingAt(nodes: Node[], edges: Edge[], from: { node: string; handle: s
   if (!giver || !target) return null;
   return { target, landing: landOn(asCanvas(nodes, edges), giver, from.handle, target, workflowRules) };
 }
+
+// A block that changes while the browser measures it keeps its size and loses the places of its
+// inputs and outputs, and React Flow then draws none of its lines. Those blocks are measured again.
+function useLinesDrawn() {
+  const lost = useStore(({ nodeLookup }) => [...nodeLookup.values()].flatMap((node) => (node.measured.width && !node.internals.handleBounds ? [node.id] : [])).join('\n'));
+  const measure = useUpdateNodeInternals();
+  useEffect(() => {
+    if (lost) measure(lost.split('\n'));
+  }, [lost, measure]);
+}
+
 const REASON_WIDTH = 288;
 // Three or four templates side by side still fit.
 const LEAST_ZOOM = 0.2;
@@ -98,6 +109,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
   const { getNode, screenToFlowPosition, zoomIn, zoomOut, fitView, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
   const phone = useNarrow();
+  useLinesDrawn();
 
   // On a phone the canvas opens where it can be read, at its beginning, once the blocks have a size.
   const measured = useNodesInitialized();
@@ -255,9 +267,6 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
             <button type="button" className={`${barButton} pointer-events-auto narrow:hidden`} disabled={empty} onClick={() => setAsking(true)}>
               Clear
             </button>
-            <button type="button" className={`${barButton} pointer-events-auto narrow:hidden`} disabled={empty} onClick={() => setAsking(true)}>
-              Start over
-            </button>
           </>
         )}
       </div>
@@ -285,6 +294,11 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         fitView={!startViewport && !phone}
         fitViewOptions={{ maxZoom: 1 }}
         minZoom={LEAST_ZOOM}
+        // React Flow asks that its name stays in view. On a computer it goes to the top right,
+        // out of the way of the buttons at the bottom.
+        attributionPosition={phone ? 'bottom-right' : 'top-right'}
+        // Delete takes away the chosen block or line, as Backspace does. In a field neither does.
+        deleteKeyCode={['Backspace', 'Delete']}
       >
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
         <Frames canvas={canvas} names={names} setNames={setNames} run={run} stop={stop} running={running} />

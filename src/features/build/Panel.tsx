@@ -114,7 +114,7 @@ function CanvasPanel({ nodes, edges, names, phone, workflow }: PanelProps) {
                   </button>
                 )}
                 <div className="min-w-0">
-                  <p className="m-0 text-[15px] leading-5 font-semibold break-words">{name}</p>
+                  <p title={name} className="m-0 line-clamp-2 text-[15px] leading-5 font-semibold break-words">{name}</p>
                   <p className="m-0 mt-0.5 text-[13px] leading-[18px] text-soft">
                     {steps} {steps === 1 ? 'step' : 'steps'}. {lacks.length === 0 ? (steps > 0 ? 'Ready to test here.' : 'Add a step to test it.') : 'Before it can run:'}
                   </p>

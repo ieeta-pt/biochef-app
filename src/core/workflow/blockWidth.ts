@@ -1,6 +1,6 @@
 const BLOCK_WIDTH = 150;
-// At the 8 px of the port names.
-const PORT_CHAR_WIDTH = 5;
+// At the 10 px of the port names.
+const PORT_CHAR_WIDTH = 6;
 
 // Ports sit at even intervals, so a block needs room for its longest name in every
 // interval, and one more for the two ends. One port shows no name.

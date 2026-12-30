@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import type React from 'react';
 import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
 import { TypeTag } from '../../ui/TypeTag';
@@ -14,6 +15,10 @@ interface StartProps {
   onFile: () => void;
   onType: () => void;
   onExample: (type: string) => void;
+  // Every type there is an example of, in the order to show them.
+  examples: string[];
+  // The step chosen whose input has nothing yet, and the example types that input takes.
+  wanted: { name: string; types: string[] } | null;
   onTemplates: () => void;
   onImport: () => void;
   onClose: () => void;
@@ -25,10 +30,10 @@ const choice = `m-0 flex cursor-pointer flex-col items-start gap-1 rounded-[10px
 const choiceName = 'text-[15px] leading-5 font-semibold narrow:text-base narrow:leading-[22px]';
 const link = `m-0 min-h-11 cursor-pointer border-0 bg-transparent p-0 font-sans text-sm font-semibold text-action-dark underline underline-offset-3 ${focusRing}`;
 
-const EXAMPLE_TYPES = Object.keys(getAllTypeExampleInputs() as Record<string, string>);
+export const EXAMPLE_TYPES = Object.keys(getAllTypeExampleInputs() as Record<string, string>);
 
 // What a workflow starts from, over the empty canvas. On a phone it takes the whole screen.
-export function Start({ view, setView, phone, onFile, onType, onExample, onTemplates, onImport, onClose, closeLabel }: StartProps) {
+export function Start({ view, setView, phone, onFile, onType, onExample, examples, wanted, onTemplates, onImport, onClose, closeLabel }: StartProps) {
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), [view]);
   const place = phone
@@ -81,15 +86,8 @@ export function Start({ view, setView, phone, onFile, onType, onExample, onTempl
               <h2 id="start-title" className="m-0 text-lg leading-6 font-semibold narrow:text-xl narrow:leading-7">Example data</h2>
             </div>
             <p className="m-0 mt-1 mb-4 text-sm leading-5 text-soft narrow:text-[15px] narrow:leading-[22px]">Which type? Each is a small file that stays in this browser.</p>
-            <ul className="m-0 grid list-none grid-cols-4 gap-2 p-0 narrow:grid-cols-2">
-              {EXAMPLE_TYPES.map((type, index) => (
-                <li key={type}>
-                  <button ref={index === 0 ? first : undefined} type="button" onClick={() => onExample(type)} className={`flex min-h-11 w-full cursor-pointer items-center justify-center rounded-[10px] border border-solid border-line bg-white hover:border-action hover:bg-rail ${focusRing}`}>
-                    <TypeTag type={type} />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {wanted && wanted.types.length > 0 && <Examples heading={`${wanted.name} takes these`} types={wanted.types} first={first} onExample={onExample} />}
+            <Examples heading="All types" types={examples} first={wanted && wanted.types.length > 0 ? undefined : first} onExample={onExample} />
             <div className="mt-3 flex items-center narrow:mt-auto narrow:pt-5">
               <button type="button" className={link} onClick={onClose}>
                 {closeLabel}
@@ -99,5 +97,22 @@ export function Start({ view, setView, phone, onFile, onType, onExample, onTempl
         )}
       </div>
     </>
+  );
+}
+
+function Examples({ heading, types, first, onExample }: { heading: string; types: string[]; first?: React.RefObject<HTMLButtonElement>; onExample: (type: string) => void }) {
+  return (
+    <section aria-label={heading} className="mb-4">
+      <h3 className="m-0 mb-2 text-sm leading-5 font-semibold text-soft">{heading}</h3>
+      <ul className="m-0 grid list-none grid-cols-4 gap-2 p-0 narrow:grid-cols-2">
+        {types.map((type, index) => (
+          <li key={type}>
+            <button ref={index === 0 ? first : undefined} type="button" onClick={() => onExample(type)} className={`flex min-h-11 w-full cursor-pointer items-center justify-center rounded-[10px] border border-solid border-line bg-white hover:border-action hover:bg-rail ${focusRing}`}>
+              <TypeTag type={type} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

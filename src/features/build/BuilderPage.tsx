@@ -4,7 +4,7 @@ import { ArrowLeft, Ellipsis, Plus } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import { orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
+import { examplesInOrder, orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, looksLikeWorkflow, toFile, type WorkflowFile } from '../../core/workflow/file';
 import { fileNameOf, nameOf, rename, titleOf } from '../../core/workflow/names';
@@ -30,7 +30,7 @@ import { ShareDialog } from './ShareDialog';
 import { takeForBuilder, waitsForBuilder } from '../../services/forBuilder';
 import { session, takeReturn } from '../../services/login/login';
 import { settings } from '../../services/settings';
-import { Start, type StartView } from './Start';
+import { EXAMPLE_TYPES, Start, type StartView } from './Start';
 import { Templates } from './Templates';
 import { focusRing } from '../../ui/focus';
 import { Menu } from '../../ui/Menu';
@@ -51,6 +51,8 @@ import { withJoins } from './join';
 // take the whole screen.
 const NO_LEFT = 1100;
 const NO_RIGHT = 900;
+// The width of the list of steps on a computer.
+const LIST_WIDTH = 280;
 // Below this one the name of the workflow has no room beside every button.
 const FEW_BUTTONS = 960;
 
@@ -219,9 +221,26 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     [phone, bringIntoView, fitView],
   );
 
+  // The focus goes to the block that was just added, so that Tab goes on from there and not from
+  // the beginning of the page. It is not taken from a field someone is typing in, and on a phone it
+  // does not go behind a panel or the list, which cover the whole screen.
+  const focusNew = useCallback(
+    (ids: string[] | null) => {
+      setTimeout(() => {
+        const id = ids ? ids[ids.length - 1] : getNodes().find((node) => node.selected)?.id;
+        const typing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]');
+        const covered = phone && document.querySelector('aside[aria-label="Panel"], aside[aria-label="Blocks"]');
+        if (!id || typing || covered) return;
+        document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      }, 150);
+    },
+    [getNodes, phone],
+  );
+
   // What lands out of view brings the canvas with it: these blocks, or the chosen ones.
   const showNew = useCallback(
     (ids: string[] | null) => {
+      focusNew(ids);
       if (phone) return bringIntoView(ids);
       setTimeout(() => {
         const added = getNodes().filter((node) => (ids ? ids.includes(node.id) : node.selected));
@@ -237,7 +256,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         void setCenter(x + width / 2, y + height / 2, { zoom: getViewport().zoom, duration: 300 });
       }, 150);
     },
-    [phone, bringIntoView, getNodes, fitView, setCenter, getViewport],
+    [phone, bringIntoView, focusNew, getNodes, fitView, setCenter, getViewport],
   );
 
   // A failed step, chosen with its Output open.
@@ -303,6 +322,16 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     return () => void root.removeProperty('--dock-height');
   }, [phone]);
 
+  // On a computer the toasts stand over the canvas, to the right of the list of steps when it is in
+  // view, so they do not cover its end.
+  const listInView = !phone && (withLeft || listOpen);
+  useLayoutEffect(() => {
+    if (!listInView) return;
+    const root = document.documentElement.style;
+    root.setProperty('--list-width', `${LIST_WIDTH}px`);
+    return () => void root.removeProperty('--list-width');
+  }, [listInView]);
+
   // A tool sent from Explore joins once the saved workflow is on the canvas, under the block
   // that came chosen. One sent to try runs on example data, and its panel opens on Output.
   // The request already taken, so that each is handled once however often the effect runs.
@@ -356,6 +385,16 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   const given = chosenNode ? typesGiven(chosenNode, workflowRules) : [];
   const steps = useMemo(() => (given.length ? toolsThatFit(tools, given, workflowRules.isBinaryType) : orderTools(tools)), [tools, given.join('\n')]);
   const order = useMemo(() => typesInCatalogue(tools), [tools]);
+  const examples = useMemo(() => examplesInOrder(EXAMPLE_TYPES, tools), [tools]);
+  // The chosen step, when one of its inputs has nothing yet: its examples come first.
+  const wanted = useMemo(() => {
+    const step = nodes.find((node) => node.id === chosen && node.type === 'workflowNode');
+    const tool = step && workflowRules.toolOf(step.data.label as string);
+    if (!step || !tool) return null;
+    const fed = new Set(edges.filter((edge) => edge.target === step.id).map((edge) => edge.targetHandle));
+    const input = tool.io?.inputs?.find((port) => !fed.has(port.name));
+    return input ? { name: step.data.label as string, types: examples.filter((type) => input.types.includes(type)) } : null;
+  }, [nodes, edges, chosen, examples]);
   const context = chosenNode && given.length ? `Can come after ${chosenNode.data.label}, they take ${given[0]}` : COMMON_STEPS;
 
   const listedSteps = withJoins(steps, asCanvas(nodes, edges), chosenNode, workflow.testWith, workflowRules);
@@ -656,7 +695,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
           <aside
             aria-label="Blocks"
             onKeyDown={(event) => (phone || !withLeft) && event.key === 'Escape' && closeList()}
-            className={`box-border flex w-[280px] shrink-0 flex-col border-0 border-r border-solid border-line bg-white ${phone ? 'fixed inset-0 z-30 w-full border-r-0' : withLeft ? '' : 'absolute inset-y-0 left-0 z-[14] shadow-[6px_0_24px_rgba(23,28,27,.14)]'}`}
+            style={phone ? undefined : { width: LIST_WIDTH }}
+            className={`box-border flex shrink-0 flex-col border-0 border-r border-solid border-line bg-white ${phone ? 'fixed inset-0 z-30 w-full border-r-0' : withLeft ? '' : 'absolute inset-y-0 left-0 z-[14] shadow-[6px_0_24px_rgba(23,28,27,.14)]'}`}
           >
             <StepList tools={listedSteps} context={context} add={add} loading={workflow.loading} order={[...given, ...order]} onClose={withLeft && !phone ? undefined : closeList} others={others} />
           </aside>
@@ -705,6 +745,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
                   await takeFiles(files);
                 }}
                 onType={typeData}
+                examples={examples}
+                wanted={wanted}
                 onExample={(type) => {
                   showChooser(null);
                   showNew([workflow.addExample(type)]);
