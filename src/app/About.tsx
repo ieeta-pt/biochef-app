@@ -46,6 +46,8 @@ export default function About() {
             <li>Jorge Miguel Silva - Project Supervisor</li>
             <li>Joaquim Rosa - Main Developer</li>
             <li>João Andrade - Contributor</li>
+            <li>Miguel Reis - Contributor</li>
+            <li>João Roldão - Contributor</li>
           </Items>
         </Part>
 
@@ -84,16 +86,23 @@ export default function About() {
         </div>
 
         <Part title="Version History">
+          {/* The newest first. Each number is written next to its text, and a test keeps the first one the same as the package's. */}
           <dl className="m-0 flex flex-col gap-2">
             <div>
-              <dt>v1.0.0</dt>
-              <dd className="m-0 text-soft">Initial release of BioChef</dd>
+              <dt>v2.0.0</dt>
+              <dd className="m-0 text-soft">
+                Introduced a new builder with templates, undo and results as tables and charts, and made the editor work on a phone. Added studies, to run a workflow with other researchers in the nodes that hold the data, on servers set up for them. Removed the interactive tours.
+              </dd>
             </div>
             <div>
               <dt>v1.1.0</dt>
               <dd className="m-0 text-soft">
                 Introduced an 'About' page and implemented interactive tours for the Tools and Workflows pages.
               </dd>
+            </div>
+            <div>
+              <dt>v1.0.0</dt>
+              <dd className="m-0 text-soft">Initial release of BioChef</dd>
             </div>
           </dl>
         </Part>
