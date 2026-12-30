@@ -92,4 +92,15 @@ describe('a canvas left for another page', () => {
     await come();
     expect(workflow.nodes.find((node) => node.id === 'step')!.data.run).toBeUndefined();
   });
+
+  it('comes back with what can be undone', async () => {
+    const view = await come();
+    act(() => workflow.onNodesChange([{ type: 'position', id: 'step', position: { x: 40, y: 200 }, dragging: false }]));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    view.unmount();
+    await come();
+    expect(workflow.nodes.find((node) => node.id === 'step')!.position).toEqual({ x: 40, y: 200 });
+    act(() => void workflow.undo());
+    expect(workflow.nodes.find((node) => node.id === 'step')!.position).toEqual({ x: 0, y: 120 });
+  });
 });
