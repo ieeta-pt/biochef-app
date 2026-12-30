@@ -16,10 +16,11 @@ vi.mock('../../services/registry/catalog', () => ({
   toolReferenceOf: (each: Tool) => each.repo,
 }));
 // What is saved in this browser, as the drafts write and read it.
-const saved = vi.hoisted(() => ({ text: null as string | null, canvas: null as WorkflowFile | null, writes: 0 }));
+const saved = vi.hoisted(() => ({ text: null as string | null, canvas: null as WorkflowFile | null, writes: 0, full: false }));
 vi.mock('../../services/drafts', () => ({
   loadDraft: async () => (saved.canvas ? { canvas: saved.canvas } : null),
   saveDraft: (canvas: WorkflowFile) => {
+    if (saved.full) throw new Error('No room left.');
     saved.writes += 1;
     saved.canvas = JSON.parse(JSON.stringify({ ...canvas, nodes: canvas.nodes.map((node) => ({ ...node, data: { ...node.data, outputs: node.type === 'inputWorkflowNode' ? node.data.outputs : {}, run: undefined, ran: undefined } })) }));
     saved.text = `draft ${saved.writes}`;
@@ -59,6 +60,7 @@ const gave = { outputs: { out: { kind: 'text', data: '>A\nACGT\n' } }, run: { fa
 beforeEach(() => {
   catalogue.tools = [tool('Randbase (SEQTK)'), tool('Fasta Mutate (GTO)')];
   saved.text = null;
+  saved.full = false;
   // Nothing saved matches what the test before kept, so each test opens what is saved first.
   saved.canvas = { nodes: tested.nodes, edges: tested.edges };
 });
@@ -82,6 +84,15 @@ describe('a canvas left for another page', () => {
     catalogue.tools = [tool('Fasta Mutate (GTO)')];
     await come();
     expect(workflow.nodes.map((node) => node.id)).toEqual(['in']);
+  });
+
+  it('comes back as it was when the browser had no room to save it', async () => {
+    const view = await come();
+    saved.full = true;
+    act(() => workflow.onNodesChange([{ type: 'position', id: 'step', position: { x: 40, y: 200 }, dragging: false }]));
+    view.unmount();
+    await come();
+    expect(workflow.nodes.find((node) => node.id === 'step')!.position).toEqual({ x: 40, y: 200 });
   });
 
   it('opens what is saved, without the results, when another window saved since', async () => {

@@ -3,7 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { ReactFlowProvider, type Edge, type Node } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tool } from '../../services/registry/types';
-import { useWorkflow } from './useWorkflow';
+import { remembered, useWorkflow } from './useWorkflow';
 
 const runtime = { modes: ['wasm'], wasm: { wasm_digest: 'a', js_digest: 'b' } };
 const make = (name: string, inputs: string[]): Tool => ({ id: name, name, repo: `pkg-${name}`, runtime, io: { inputs: inputs.map((input) => ({ name: input, types: ['FASTA'] })), outputs: [{ name: 'out', types: ['FASTA'] }] }, parameters: [{ name: 'seed', type: 'string', flag: '-s' }] }) as unknown as Tool;
@@ -16,8 +16,8 @@ vi.mock('../../services/registry/catalog', () => ({
   toolReferenceOf: (each: Tool) => each.repo,
 }));
 vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: () => 'saved', savedText: () => null }));
-const toasts = vi.hoisted(() => [] as { title: string; actions?: { label: string; onClick: () => void }[] }[]);
-vi.mock('../../ui/Toasts', () => ({ toast: (notice: { title: string }) => void toasts.push(notice) }));
+const toasts = vi.hoisted(() => [] as { title: string; closed?: boolean; actions?: { label: string; onClick: () => void }[] }[]);
+vi.mock('../../ui/Toasts', () => ({ toast: (notice: { title: string }) => String(toasts.push(notice) - 1), closeToast: (id: string) => void (toasts[Number(id)].closed = true) }));
 
 let workflow: ReturnType<typeof useWorkflow>;
 function Harness() {
@@ -169,6 +169,80 @@ describe('undo', () => {
     expect(workflow.nodes[0].position).toEqual(from);
   });
 
+  it('takes the arrow keys that move a block on as one change', async () => {
+    await act(async () => void (await workflow.addTool('One', {})));
+    await settle();
+    const id = workflow.nodes[0].id;
+    const from = workflow.nodes[0].position;
+    clock += 2000;
+    for (let press = 1; press <= 5; press += 1) {
+      clock += 40;
+      act(() => workflow.onNodesChange([{ type: 'position', id, position: { x: from.x + press * 5, y: from.y }, dragging: false }]));
+      await settle();
+    }
+    act(() => void workflow.undo());
+    await settle();
+    expect(workflow.nodes[0].position).toEqual(from);
+  });
+
+  it('takes a large file into an empty block as one change', async () => {
+    act(() => void workflow.addData());
+    await settle();
+    clock += 2000;
+    const id = workflow.nodes[0].id;
+    act(() => workflow.update(id, { fileName: 'reads.bam', outputs: { out: { kind: 'binary', data: new Uint8Array(40 * 1024 * 1024) } } }));
+    await settle();
+    clock += 2000;
+    act(() => workflow.update(id, { outputs: { out: { kind: 'binary', data: new Uint8Array(40 * 1024 * 1024) } } }));
+    await settle();
+    act(() => void workflow.undo());
+    act(() => void workflow.undo());
+    await settle();
+    expect(workflow.nodes[0].data).toEqual({ label: 'Input' });
+  });
+
+  it('sees a change at the end of a long text', async () => {
+    const long = `>seq\n${'ACGT'.repeat(3000)}`;
+    const text = () => (workflow.nodes[0].data as { outputs: { out: { data: string } } }).outputs.out.data;
+    act(() => void workflow.addData());
+    for (const data of [long, `${long}GGGG`]) {
+      await settle();
+      clock += 2000;
+      act(() => workflow.update(workflow.nodes[0].id, { outputs: { out: { kind: 'text', data } } }));
+    }
+    await settle();
+    act(() => void workflow.undo());
+    await settle();
+    expect(text()).toBe(long);
+  });
+
+  it('keeps what a test gave only with a step that was taken away', () => {
+    const tested = { id: 'one', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'One', outputs: { out: { kind: 'text', data: 'given' } }, run: { failed: false, message: '', log: '' } } };
+    const was = { nodes: [tested], edges: [], names: {}, testWith: 'example' as const };
+    expect(remembered(was, was).nodes[0].data).toEqual({ label: 'One' });
+    expect(remembered(was, { ...was, nodes: [] }).nodes[0].data).toEqual(tested.data);
+  });
+
+  it('closes the notice of what was taken away at the next change, because its Undo is for that alone', async () => {
+    await act(async () => void (await workflow.addTool('One', {})));
+    await act(async () => void (await workflow.addTool('Two', {})));
+    await settle();
+    const [one, two] = workflow.nodes.map((node) => node.id);
+    clock += 2000;
+    act(() => workflow.remove(one));
+    await settle();
+    expect(toasts).toMatchObject([{ title: 'Removed One' }]);
+    expect(toasts[0].closed).toBeUndefined();
+    clock += 2000;
+    act(() => workflow.remove(two));
+    await settle();
+    expect(toasts).toMatchObject([{ title: 'Removed One', closed: true }, { title: 'Removed Two' }]);
+    expect(toasts[1].closed).toBeUndefined();
+    act(() => void workflow.undo());
+    await settle();
+    expect(toasts[1].closed).toBe(true);
+  });
+
   it('says nothing when the examples of a try leave by themselves', async () => {
     await act(async () => void (await workflow.addTry('One')));
     await settle();
@@ -182,6 +256,18 @@ describe('undo', () => {
     act(() => workflow.connect({ id: 'mine', source: mine, sourceHandle: 'out', target: step, targetHandle: 'in' } as never));
     await settle();
     expect(workflow.nodes).toHaveLength(before - 1);
+    act(() => void workflow.undo());
+    await settle();
+    expect(workflow.nodes).toHaveLength(before);
+    clock += 2000;
+    act(() => void workflow.takeFiles([{ name: 'genes.fa', size: 8, value: { kind: 'text', data: '>a\nACGT\n' } }], step));
+    await settle();
+    // The file came in, and the example went.
+    expect(workflow.nodes).toHaveLength(before);
+    expect(workflow.edges).toHaveLength(1);
+    clock += 2000;
+    act(() => workflow.setInput(step, 'in', { node: mine, handle: 'out' }));
+    await settle();
     expect(toasts.map((notice) => notice.title).filter((title) => title.startsWith('Removed'))).toEqual([]);
   });
 });
