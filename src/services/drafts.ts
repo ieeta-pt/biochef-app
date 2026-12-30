@@ -33,7 +33,8 @@ const goesToIndexedDb = (value: DataValue) =>
   value.kind === 'binary' || (value.kind === 'text' && value.data.length > INLINE_TEXT_LIMIT);
 
 // Throws when the browser has no room for it.
-export function saveDraft(canvas: WorkflowFile): void {
+// Gives back what it wrote.
+export function saveDraft(canvas: WorkflowFile): string {
   const kept = new Set<string>();
   // Saved as a file is, with the results as Output blocks and the blocks that join apart.
   const draft = written(canvas, workflowRules, (value, node, key) => {
@@ -47,8 +48,13 @@ export function saveDraft(canvas: WorkflowFile): void {
   });
   // Forget the values of inputs that are gone, so a deleted large input does not stay in memory.
   for (const id of stored.keys()) if (!kept.has(id)) stored.delete(id);
-  localStorage.setItem(KEY, JSON.stringify(draft));
+  const text = JSON.stringify(draft);
+  localStorage.setItem(KEY, text);
+  return text;
 }
+
+// What is saved in this browser now, as it was written, to tell whether another window changed it.
+export const savedText = (): string | null => localStorage.getItem(KEY);
 
 async function readBlob(id: string): Promise<DataValue> {
   try {

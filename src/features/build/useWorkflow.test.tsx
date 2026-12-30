@@ -22,7 +22,7 @@ vi.mock('../../services/registry/catalog', () => ({
   toolReferenceOf: (tool: Tool) => tool.repo,
 }));
 const drafts = vi.hoisted(() => [] as { testWith?: string }[]);
-vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: (canvas: { testWith?: string }) => drafts.push(canvas) }));
+vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: (canvas: { testWith?: string }) => drafts.push(canvas), savedText: () => null }));
 const toasts = vi.hoisted(() => [] as { title: string; body?: string }[]);
 vi.mock('../../ui/Toasts', () => ({ toast: (notice: { title: string; body?: string }) => toasts.push(notice) }));
 
