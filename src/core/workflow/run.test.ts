@@ -30,4 +30,20 @@ describe('how a step went', () => {
   it('did not fail when it gave something, whatever it said on the way', () => {
     expect(stepRun({ first: text(''), second: text('a\n') }, ['[M::main] done\n'])).toMatchObject({ failed: false, log: '[M::main] done\n' });
   });
+
+  describe('with the code the tool ended with', () => {
+    const missing = 'Output "out" did not produce the expected file "a.txt"';
+    it('did not fail with 0, whatever it wrote, and the log keeps what it wrote', () => {
+      expect(stepRun({ out: text('') }, ['0 98\n'], 0)).toEqual({ failed: false, message: '0 98', log: '0 98\n' });
+    });
+    it('failed with 1 and what it wrote, as before', () => {
+      expect(stepRun({ out: text('') }, ['error: no such option -q\n'], 1).failed).toBe(true);
+    });
+    it('failed with 0 when a file did not come out, which the runner says', () => {
+      expect(stepRun({ out: text('') }, ['0 98\n', missing], 0)).toMatchObject({ failed: true, message: `0 98\n${missing}` });
+    });
+    it('failed without a code and with what it wrote, as before', () => {
+      expect(stepRun({ out: text('') }, ['0 98\n']).failed).toBe(true);
+    });
+  });
 });

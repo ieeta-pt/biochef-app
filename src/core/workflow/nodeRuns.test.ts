@@ -178,4 +178,14 @@ describe('what is said of the nodes that failed', () => {
     const run = failed(log);
     expect(failedNotice({ count: 1, ran: [], failures: [{ step: 1, id: 'a', name: 'A', files: 'a' }], results: { a: [{ name: 'Node A', files: 'a', outputs: {}, run }] } }, false).body).toBe(said);
   });
+
+  it('takes a step that ended with 0 and only wrote something as done, and one without a code as failed', async () => {
+    const said = (exitCode?: number): RunOne => async (invocations, done) => {
+      for (const invocation of invocations) done(invocation.uniqueId, { out: text('') }, ['0 98\n'], exitCode);
+    };
+    const one = { ...base, perNode: false, members: ['reads', 'count'], canvas: { ...chain(1), nodes: chain(1).nodes.slice(0, 2), edges: chain(1).edges.slice(0, 1) } };
+    const failures = async (runOne: RunOne) => { const result = await runEachNode({ ...one, runOne }); return 'failures' in result ? result.failures.length : -1; };
+    expect(await failures(said(0))).toBe(0);
+    expect(await failures(said())).toBe(1);
+  });
 });

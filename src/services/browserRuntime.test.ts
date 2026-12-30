@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolInvocation } from '../core/workflow/invocations';
 
 // Each tool reads stdin and writes stdout. What exec does is set by each test.
-const exec = vi.hoisted(() => ({ current: (_tool: string, _stdin: string): Promise<{ stdout: string; stderr: string }> => Promise.resolve({ stdout: '', stderr: '' }) }));
+const exec = vi.hoisted(() => ({ current: (_tool: string, _stdin: string): Promise<{ stdout: string; stderr: string; exitCode?: number }> => Promise.resolve({ stdout: '', stderr: '' }) }));
 const workers = vi.hoisted(() => [] as { terminated: boolean; closed: boolean }[]);
 
 vi.mock('@biowasm/aioli', () => ({
@@ -87,6 +87,21 @@ describe('runTools', () => {
     expect(errors.c).toEqual(['Skipped: First failed']);
     expect(finished.map(([id]) => id)).toEqual(['a', 'b', 'c']);
     expect(workers).toHaveLength(1);
+  });
+
+  it('runs the steps after one that ended with 0 and gave nothing but what it wrote, and passes the code on', async () => {
+    exec.current = async (tool, stdin) => (tool === 'First' ? { stdout: '', stderr: '0 98', exitCode: 0 } : { stdout: `${stdin}>${tool}`, stderr: '', exitCode: 0 });
+    const codes: [string, number | undefined][] = [];
+    const { errors } = await runTools(chain(), (id, _outputs, _messages, exitCode) => codes.push([id, exitCode]));
+    expect(errors.b).toEqual(['']);
+    expect(codes).toEqual([['a', 0], ['b', 0], ['c', 0]]);
+    expect(workers).toHaveLength(3);
+  });
+
+  it('skips the steps after one that ended with 1 and gave nothing but what it wrote', async () => {
+    exec.current = async (tool, stdin) => (tool === 'First' ? { stdout: '', stderr: 'no such file', exitCode: 1 } : { stdout: `${stdin}>${tool}`, stderr: '' });
+    const { errors } = await runTools(chain());
+    expect(errors.b).toEqual(['Skipped: First failed']);
   });
 
   it('stops the step that runs at once, keeps what finished, and runs again after', async () => {
