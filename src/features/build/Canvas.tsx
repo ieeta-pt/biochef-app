@@ -50,7 +50,7 @@ interface CanvasProps {
     onEdgesChange: Parameters<typeof ReactFlow>[0]['onEdgesChange'];
     settle: () => void;
     connect: (edge: { source: string; sourceHandle: string | null; target: string; targetHandle: string | null }) => void;
-    addTool: (name: string, where?: { position?: XYPosition; from?: { node: string; handle: string } }) => void;
+    addTool: (name: string, where?: { position?: XYPosition; from?: { node: string; handle: string }; onto?: string; into?: string }) => Promise<string | null> | void;
     addData: () => void;
     clear: () => void;
     choose: (input: string | null) => void;
@@ -64,8 +64,8 @@ interface CanvasProps {
   stop: () => void;
   // The workflow that runs now.
   running: string[] | null;
-  // Files let go of over the canvas.
-  onDropFiles?: (files: File[]) => void;
+  // Files let go of over the canvas, and the block they fell on. Gives why they did not join it.
+  onDropFiles?: (files: File[], block?: string) => Promise<string | null | void> | void;
   // A tried step that asks where in another workflow it goes.
   onJoin: (step: string) => void;
   // A block drawn with an outline, as the place a tool would go after.
@@ -192,16 +192,24 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
     });
   };
 
+  // The block under what is being dragged, which takes it when it is let go of there. The browser
+  // does not say what is dragged before it is let go of, so the outline says where, not whether it fits.
+  const [dragged, setDragged] = useState<string | null>(null);
   const onDrop = (event: DragEvent) => {
+    setDragged(null);
+    const at = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    const onto = blockAt(nodes, at, '')?.id;
+    const said = (problem: string | null | void) => problem && setRefused({ text: problem, at });
     if (event.dataTransfer.files.length > 0 && onDropFiles) {
       event.preventDefault();
-      onDropFiles([...event.dataTransfer.files]);
+      void Promise.resolve(onDropFiles([...event.dataTransfer.files], onto)).then(said);
       return;
     }
     const name = event.dataTransfer.getData(TOOL_DRAG_TYPE);
     if (!name) return;
     event.preventDefault();
-    workflow.addTool(name, { position: screenToFlowPosition({ x: event.clientX, y: event.clientY }) });
+    const line = onto ? undefined : document.elementsFromPoint(event.clientX, event.clientY).map((each) => each.closest<HTMLElement>('.react-flow__edge')).find(Boolean)?.dataset.id;
+    void Promise.resolve(workflow.addTool(name, onto ? { onto } : line ? { into: line } : { position: at })).then(said);
   };
 
   // Every workflow in view, however many there are.
@@ -230,7 +238,14 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         const target = event.target as HTMLElement;
         if ((event.key === 'Enter' || event.key === ' ') && target.classList.contains('react-flow__node') && target.dataset.id) onNodeOpen?.(target.dataset.id);
       }}
-      onDragOver={(event) => (event.dataTransfer.types.includes(TOOL_DRAG_TYPE) || (onDropFiles && event.dataTransfer.types.includes('Files'))) && event.preventDefault()} onDrop={onDrop}>
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes(TOOL_DRAG_TYPE) && !(onDropFiles && event.dataTransfer.types.includes('Files'))) return;
+        event.preventDefault();
+        setDragged(blockAt(nodes, screenToFlowPosition({ x: event.clientX, y: event.clientY }), '')?.id ?? null);
+      }}
+      onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Element | null) && setDragged(null)}
+      onDrop={onDrop}
+    >
       <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
         {/* The question stays above the buttons of the canvas, which go on working under it. */}
         {choice && (
@@ -307,7 +322,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
       >
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
         <Frames canvas={canvas} names={names} setNames={setNames} run={run} stop={stop} running={running} canJoin={workflow.canJoin} join={onJoin} />
-        {looked && <Outline node={nodes.find((node) => node.id === looked)} />}
+        {(looked ?? dragged) && <Outline node={nodes.find((node) => node.id === (looked ?? dragged))} />}
         <ConnectionReason />
         <DropTarget />
         {refused && <Reason text={refused.text} at={refused.at} />}
