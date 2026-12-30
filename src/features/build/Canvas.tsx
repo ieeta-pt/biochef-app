@@ -55,6 +55,7 @@ interface CanvasProps {
     clear: () => void;
     choose: (input: string | null) => void;
     askWhich: (choice: Choice) => void;
+    canJoin: (step: string) => boolean;
   };
   onSelectionChange: OnSelectionChangeFunc;
   // A block tapped, clicked, or chosen with Enter, which opens its panel where it is not in view.
@@ -65,6 +66,10 @@ interface CanvasProps {
   running: string[] | null;
   // Files let go of over the canvas.
   onDropFiles?: (files: File[]) => void;
+  // A tried step that asks where in another workflow it goes.
+  onJoin: (step: string) => void;
+  // A block drawn with an outline, as the place a tool would go after.
+  looked?: string | null;
   // What opens over the canvas, such as the start or the templates.
   overlay?: ReactNode;
 }
@@ -105,7 +110,7 @@ const REASON_WIDTH = 288;
 // Three or four templates side by side still fit.
 const LEAST_ZOOM = 0.2;
 
-export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, stepsAfter, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run, stop, running, onDropFiles, overlay }: CanvasProps) {
+export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, startViewport, stepsAfter, order, loading, choice, workflow, onSelectionChange, onNodeOpen, run, stop, running, onDropFiles, onJoin, looked = null, overlay }: CanvasProps) {
   const { getNode, screenToFlowPosition, zoomIn, zoomOut, fitView, setViewport } = useReactFlow();
   const box = useRef<HTMLDivElement>(null);
   const phone = useNarrow();
@@ -301,7 +306,8 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
         deleteKeyCode={['Backspace', 'Delete']}
       >
         <Background bgColor="#f7f9fb" color="rgba(0,150,136,.35)" gap={20} variant={BackgroundVariant.Dots} />
-        <Frames canvas={canvas} names={names} setNames={setNames} run={run} stop={stop} running={running} />
+        <Frames canvas={canvas} names={names} setNames={setNames} run={run} stop={stop} running={running} canJoin={workflow.canJoin} join={onJoin} />
+        {looked && <Outline node={nodes.find((node) => node.id === looked)} />}
         <ConnectionReason />
         <DropTarget />
         {refused && <Reason text={refused.text} at={refused.at} />}
@@ -350,6 +356,20 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
       )}
       {overlay}
     </div>
+  );
+}
+
+function Outline({ node }: { node: Node | undefined }) {
+  if (!node) return null;
+  return (
+    <ViewportPortal>
+      <div
+        aria-hidden="true"
+        data-outline={node.id}
+        className="pointer-events-none absolute box-border rounded-[12px] border-2 border-solid border-ok"
+        style={{ left: node.position.x - 3, top: node.position.y - 3, width: (node.measured?.width ?? 0) + 6, height: (node.measured?.height ?? 0) + 6 }}
+      />
+    </ViewportPortal>
   );
 }
 

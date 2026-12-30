@@ -3,8 +3,9 @@ import type { Edge, EdgeChange, Node, NodeChange, Viewport, XYPosition } from '@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { COMBINE_KINDS, COMBINE_NAMES } from '../../core/combine';
 import { resolveCollisions } from '../../core/workflow/collisions';
-import { besideWorkflows, BLOCK_HEIGHT, BLOCK_WIDTH, placeBeside, placeUnder, UNDER } from '../../core/workflow/graph';
+import { besideWorkflows, BLOCK_HEIGHT, BLOCK_WIDTH, placeBeside, placeUnder, UNDER, workflows } from '../../core/workflow/graph';
 import { connectInput, joinWhenAdded } from '../../core/workflow/connections';
+import { placesFor, type Place } from '../../core/workflow/places';
 import { MOST_NODES, type WorkflowFile } from '../../core/workflow/file';
 import { filesOf, holding, type TestWith } from '../../core/workflow/nodeFiles';
 import { freshIds, newId } from '../../core/workflow/ids';
@@ -12,7 +13,7 @@ import { freeName, settleNames, type Names } from '../../core/workflow/names';
 import type { Notice } from '../../core/workflow/notices';
 import { startingValues } from '../../core/workflow/parameters';
 import { setResult } from '../../core/workflow/results';
-import { exampleName, examplesFor, ownName, tryName } from '../../core/workflow/tryTool';
+import { exampleName, examplesFor, examplesOnlyFor, ownName, triedStep, tryName } from '../../core/workflow/tryTool';
 import type { Canvas, CanvasEdge, CanvasNode } from '../../core/workflow/types';
 import { loadDraft, saveDraft } from '../../services/drafts';
 import type { ReadFile } from '../../services/files';
@@ -88,6 +89,8 @@ export function useWorkflow(chosen: string | null) {
   // What async work reads: the state of the last render, and the tools being added right now.
   const latest = useRef({ nodes, edges, chosen });
   latest.current = { nodes, edges, chosen };
+  const namesNow = useRef(names);
+  namesNow.current = names;
   const adding = useRef(new Set<string>());
   const before = useRef<Canvas | null>(null);
 
@@ -179,10 +182,17 @@ export function useWorkflow(chosen: string | null) {
     return { x: middle.x - BLOCK_WIDTH / 2, y: middle.y - BLOCK_HEIGHT / 2 };
   }, [store, screenToFlowPosition]);
 
-  // An input takes from one place only, so a new edge to it takes the place of the old.
+  // An input takes from one place only, so a new edge to it takes the place of the old. The example
+  // a try put there leaves with its line, when that was its last.
   const connect = useCallback((edge: CanvasEdge) => {
+    const canvas = asCanvas(latest.current.nodes, latest.current.edges);
+    const old = canvas.edges.find((other) => other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null) && other.source !== edge.source);
+    const members = workflows(canvas).find((each) => each.includes(edge.target)) ?? [];
+    const last = old && canvas.edges.filter((other) => other.source === old.source).length === 1;
+    const leaves = old && last && triedStep(canvas, members, namesNow.current) === edge.target && examplesOnlyFor(canvas, edge.target).includes(old.source) ? old.source : null;
+    if (leaves) setNodes((previous) => previous.filter((node) => node.id !== leaves));
     const sameInput = (other: Edge) => other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null);
-    setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, previous.filter((other) => !sameInput(other))));
+    setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, previous.filter((other) => !sameInput(other) && other.source !== leaves)));
   }, []);
 
   // A new block goes where it was dropped, or under the one it joins, or in the middle.
@@ -459,7 +469,35 @@ export function useWorkflow(chosen: string | null) {
     [choice, connect],
   );
 
+  // Where a step can go: after each block, in another workflow, that gives what it takes.
+  const placesOf = useCallback((step: CanvasNode): Place[] => placesFor(asCanvas(latest.current.nodes, latest.current.edges), namesNow.current, step, workflowRules), []);
+  const canJoin = useCallback((id: string) => {
+    const step = latest.current.nodes.find((node) => node.id === id) as unknown as CanvasNode | undefined;
+    return step !== undefined && placesOf(step).length > 0;
+  }, [placesOf]);
+
+  // A tried step goes under the block it comes after, joined to it, with the values it had. The
+  // examples it was tried on leave, when they give to nothing else.
+  const joinTried = useCallback((id: string, place: { node: string; handle: string }) => {
+    const canvas = asCanvas(latest.current.nodes, latest.current.edges);
+    const step = canvas.nodes.find((node) => node.id === id);
+    const source = canvas.nodes.find((node) => node.id === place.node);
+    if (!step || !source) return;
+    const examples = new Set(examplesOnlyFor(canvas, id));
+    const rest = { nodes: canvas.nodes.filter((node) => node.id !== id && !examples.has(node.id)), edges: canvas.edges.filter((edge) => edge.target !== id && !examples.has(edge.source)) };
+    const joining = joinWhenAdded(source, step, rest.edges, workflowRules, place.handle);
+    const at = placeUnder(rest, source, { width: step.measured?.width ?? BLOCK_WIDTH, height: step.measured?.height ?? BLOCK_HEIGHT });
+    setChoice(null);
+    setNodes((previous) => previous.filter((node) => !examples.has(node.id)).map((node) => (node.id === id ? { ...node, position: at, selected: true } : { ...node, selected: false })));
+    setEdges((previous) => previous.filter((edge) => !examples.has(edge.source)));
+    if (joining && 'edge' in joining) connect(joining.edge);
+    else if (joining) setChoice({ source: source.id, sourceHandle: joining.choose.sourceHandle, target: id, tool: step.data.label, inputs: joining.choose.inputs });
+  }, [connect]);
+
   return {
+    placesOf,
+    canJoin,
+    joinTried,
     nodes,
     edges,
     names,

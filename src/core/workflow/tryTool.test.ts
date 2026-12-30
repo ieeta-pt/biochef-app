@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { earlierTry, examplesFor, isExample, ownName, tryName, withExampleNames } from './tryTool';
+import { earlierTry, examplesFor, examplesOnlyFor, isExample, ownName, triedStep, tryName, withExampleNames } from './tryTool';
 import type { Canvas } from './types';
 
 const examples: Record<string, string> = { VCF: '##fileformat=VCFv4.2', FASTA: '>seq\nACGT' };
@@ -59,5 +59,34 @@ describe('the name of an example', () => {
   it('goes when the person puts something of theirs in its place', () => {
     expect([isExample('Example VCF'), isExample('Input'), isExample('Examples')]).toEqual([true, false, false]);
     expect([ownName('Example VCF'), ownName('Tumour reads')]).toEqual(['Input', 'Tumour reads']);
+  });
+});
+
+describe('the step of a try', () => {
+  const at = { x: 0, y: 0 };
+  const canvas: Canvas = {
+    nodes: [
+      { id: 'a', type: 'inputWorkflowNode', position: at, data: { label: 'Example VCF' } },
+      { id: 'b', type: 'inputWorkflowNode', position: at, data: { label: 'Example FASTA' } },
+      { id: 'f', type: 'inputWorkflowNode', position: at, data: { label: 'Input', fileName: 'genes.fa' } },
+      { id: 's', type: 'workflowNode', position: at, data: { label: 'Stats (BCFtools)' } },
+      { id: 't', type: 'workflowNode', position: at, data: { label: 'Sort (coreutils)' } },
+    ],
+    edges: [
+      { id: 'as', source: 'a', sourceHandle: 'out', target: 's', targetHandle: 'in' },
+      { id: 'bs', source: 'b', sourceHandle: 'out', target: 's', targetHandle: 'ref' },
+      { id: 'bt', source: 'b', sourceHandle: 'out', target: 't', targetHandle: 'in' },
+      { id: 'fs', source: 'f', sourceHandle: 'out', target: 's', targetHandle: 'other' },
+    ],
+  };
+
+  it('is found by the name of its workflow, and not once it is renamed', () => {
+    const members = ['a', 'b', 'f', 's', 't'];
+    expect(triedStep(canvas, members, { a: 'Try Stats (BCFtools)' })).toBe('s');
+    expect(triedStep(canvas, members, { a: 'My stats' })).toBeNull();
+  });
+
+  it('has as its own examples only those the editor put there that give to nothing else', () => {
+    expect(examplesOnlyFor(canvas, 's')).toEqual(['a']);
   });
 });

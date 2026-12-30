@@ -17,10 +17,10 @@ vi.mock('../services/registry/catalog', () => ({
   catalogueTools: () => [{ name: sort.name, repo: sort.repo }],
   toolReferenceOf: (tool: Tool) => tool.repo,
 }));
-const drafts = vi.hoisted(() => ({ saved: [] as WorkflowFile[] }));
+const drafts = vi.hoisted(() => ({ saved: [] as WorkflowFile[], open: null as WorkflowFile | null }));
 vi.mock('../services/drafts', () => ({
   // Both openings of a page mounted twice start before either ends.
-  loadDraft: async () => null,
+  loadDraft: async () => (drafts.open ? { canvas: structuredClone(drafts.open) } : null),
   saveDraft: (canvas: WorkflowFile) => drafts.saved.push(canvas),
 }));
 const template = { file: 'read-mapping.json', name: 'Read mapping', sentence: 'Maps reads.', takes: ['FASTQ'], group: 'Reads' };
@@ -60,6 +60,7 @@ beforeEach(async () => {
   await loadSettings();
   vi.unstubAllGlobals();
   drafts.saved.length = 0;
+  drafts.open = null;
   toasts.length = 0;
 });
 afterEach(cleanup);
@@ -181,5 +182,111 @@ describe('the focus on a phone', () => {
     expect(panel).not.toBeNull();
     expect(block).not.toBeNull();
     expect(document.activeElement).not.toBe(block);
+  });
+});
+
+describe('a tool sent from Explore to a canvas with work on it', () => {
+  const genes = { id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', fileName: 'genes.txt', outputs: { out: { kind: 'text', data: 'b\na\n' } } } };
+  const sorted = { id: 'sort-1', type: 'workflowNode', position: { x: 0, y: 140 }, data: { label: 'Sort', repo: 'sort', paramValues: {} } };
+  const line = { id: 'l1', source: 'input-1', sourceHandle: 'out', target: 'sort-1', targetHandle: 'in' };
+  const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+  const last = () => drafts.saved.at(-1)!;
+  const question = () => screen.queryByRole('dialog', { name: 'Where does Sort go?' });
+
+  beforeEach(() => {
+    drafts.open = { nodes: [genes, sorted], edges: [line] } as unknown as WorkflowFile;
+  });
+
+  it('asks where it goes, with a new workflow first and focused, and puts nothing on the canvas yet', async () => {
+    await openAt('/build?tool=sort');
+    const choices = [...question()!.querySelectorAll('button')].map((button) => button.textContent);
+    expect(choices).toEqual(['Start a new workflow', 'After Sort, in New workflow', 'After genes.txt, in New workflow', 'Cancel']);
+    expect(document.activeElement?.textContent).toBe('Start a new workflow');
+    expect(last().nodes).toHaveLength(2);
+  });
+
+  it('goes after the block chosen, joined to it, chosen, and with the focus', async () => {
+    await openAt('/build?tool=sort');
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'After Sort, in New workflow' })));
+    // The block is drawn when the first act ends, and the focus goes to it later.
+    await wait(50);
+    await wait(300);
+    // Sort was already on the canvas, and goes in once more.
+    expect(last().nodes.filter((node) => node.data.label === 'Sort')).toHaveLength(2);
+    const added = last().nodes.find((node) => !['input-1', 'sort-1'].includes(node.id))!;
+    expect(last().edges.map((edge) => `${edge.source} ${edge.target}`)).toContain(`sort-1 ${added.id}`);
+    expect(added.position.y).toBeGreaterThan(sorted.position.y);
+    expect(question()).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector(`.react-flow__node[data-id="${added.id}"]`));
+  });
+
+  it('starts a workflow of its own, joined to nothing, even with a block chosen', async () => {
+    drafts.open = { nodes: [genes, { ...sorted, selected: true }], edges: [line] } as unknown as WorkflowFile;
+    await openAt('/build?tool=sort');
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Start a new workflow' })));
+    await wait(300);
+    const added = last().nodes.find((node) => !['input-1', 'sort-1'].includes(node.id))!;
+    expect(added).toBeTruthy();
+    expect(last().edges.filter((edge) => edge.source === added.id || edge.target === added.id)).toEqual([]);
+  });
+
+  it('puts nothing on the canvas with Cancel or with Escape', async () => {
+    await openAt('/build?tool=sort');
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
+    await wait(300);
+    expect(question()).toBeNull();
+    expect(last().nodes).toHaveLength(2);
+    cleanup();
+    await openAt('/build?tool=sort');
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: 'Escape' }));
+    await wait(300);
+    expect(question()).toBeNull();
+    expect(last().nodes).toHaveLength(2);
+  });
+
+  it('draws the block of the choice under the focus with an outline', async () => {
+    await openAt('/build?tool=sort');
+    act(() => screen.getByRole('button', { name: 'After genes.txt, in New workflow' }).focus());
+    expect(document.querySelector('[data-outline]')?.getAttribute('data-outline')).toBe('input-1');
+    act(() => screen.getByRole('button', { name: 'Start a new workflow' }).focus());
+    expect(document.querySelector('[data-outline]')).toBeNull();
+  });
+
+  it('asks on a canvas with only data, and goes in once', async () => {
+    drafts.open = { nodes: [genes], edges: [] } as unknown as WorkflowFile;
+    await openAt('/build?tool=sort');
+    expect(screen.getByRole('button', { name: 'After genes.txt, in New workflow' })).toBeTruthy();
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'After genes.txt, in New workflow' })));
+    await wait(300);
+    expect(last().nodes.filter((node) => node.data.label === 'Sort')).toHaveLength(1);
+    expect(last().edges).toHaveLength(1);
+  });
+});
+
+describe('a tool tried apart', () => {
+  const genes = { id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', fileName: 'genes.txt', outputs: { out: { kind: 'text', data: 'b\na\n' } } } };
+  const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+  const last = () => drafts.saved.at(-1)!;
+
+  it('joins nothing, and can go after a block of another workflow, without its examples', async () => {
+    drafts.open = { nodes: [genes], edges: [] } as unknown as WorkflowFile;
+    await openAt('/build?tool=sort&try=1');
+    await wait(300);
+    const step = last().nodes.find((node) => node.data.label === 'Sort')!;
+    expect(last().edges.map((edge) => edge.source)).not.toContain('input-1');
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Add to workflow' })));
+    const question = screen.getByRole('dialog', { name: 'Where does Sort go?' });
+    expect([...question.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['After genes.txt, in New workflow', 'Cancel']);
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'After genes.txt, in New workflow' })));
+    await wait(300);
+    expect(last().nodes.map((node) => node.id).sort()).toEqual(['input-1', step.id].sort());
+    expect(last().edges.map((edge) => `${edge.source} ${edge.target}`)).toEqual([`input-1 ${step.id}`]);
+    expect(screen.queryByRole('button', { name: 'Add to workflow' })).toBeNull();
+  });
+
+  it('has no Add to workflow with nowhere else to go', async () => {
+    await openAt('/build?tool=sort&try=1');
+    await wait(300);
+    expect(screen.queryByRole('button', { name: 'Add to workflow' })).toBeNull();
   });
 });
