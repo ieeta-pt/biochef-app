@@ -264,7 +264,7 @@ export function Canvas({ nodes, edges, names, setNames, nodeTypes, edgeTypes, st
           </div>
         )}
         {asking ? (
-          <Asking label="Take every block off the canvas? You can’t undo it." danger>
+          <Asking label="Take every block off the canvas?" danger>
             <button
               type="button"
               autoFocus

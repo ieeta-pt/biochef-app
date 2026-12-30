@@ -286,6 +286,30 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     },
     [nodes, onNodesChange, openSide],
   );
+  // Cmd or Ctrl and Z puts the canvas as it was before the last change. In a field or an open window
+  // the browser undoes what was typed there. The start that opens by itself over an empty canvas is
+  // not such a window: it has the focus just after a Clear. There is no redo.
+  const { undo, undone } = workflow;
+  const bare = nodes.length === 0;
+  useEffect(() => {
+    const back = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
+      const at = event.target as HTMLElement;
+      const inside = at.closest?.('[role=dialog], [role=alertdialog]');
+      const start = bare && inside?.getAttribute('aria-labelledby') === 'start-title';
+      if (at.closest?.('input, textarea, select, [contenteditable=true]') || (inside && !start)) return;
+      event.preventDefault();
+      undo();
+    };
+    document.addEventListener('keydown', back);
+    return () => document.removeEventListener('keydown', back);
+  }, [undo, bare]);
+  // What was asked on an empty canvas closes when undo fills it again.
+  const closeChooser = useRef(showChooser);
+  closeChooser.current = showChooser;
+  useEffect(() => {
+    if (undone > 0) closeChooser.current(null);
+  }, [undone]);
   const { run, stop, running } = useRun({ nodes, edges, testWith: workflow.testWith, update: workflow.update, showStep });
   // Once for each change of the canvas, and not once in each block.
   const old = useMemo(() => outOfDate(asCanvas(nodes, edges), workflowRules, workflow.testWith), [nodes, edges, workflow.testWith]);
@@ -729,7 +753,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         open={clearing}
         onOpenChange={setClearing}
         title="Clear the canvas?"
-        description="Every block comes off the canvas. You can’t undo it."
+        description="Every block comes off the canvas."
         actions={
           <>
             <DialogClose>

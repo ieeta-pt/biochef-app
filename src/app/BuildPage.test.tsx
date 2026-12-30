@@ -171,6 +171,31 @@ describe('the keyboard on the canvas', () => {
   });
 });
 
+describe('the key that undoes', () => {
+  const block = () => document.querySelector('.react-flow__node[data-id]');
+  const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+
+  it('puts back a cleared canvas with the focus in the start that opened over it, and does nothing from a field', async () => {
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    onTestFinished(() => void (window.matchMedia = before));
+    await openAt('/build?tool=sort');
+    await wait(300);
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Clear' })));
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Clear the canvas' })));
+    await wait(300);
+    expect(block()).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'What do you start from?' }).contains(document.activeElement)).toBe(true);
+    act(() => void fireEvent.keyDown(screen.getByPlaceholderText('Find a step'), { key: 'z', ctrlKey: true }));
+    await wait(50);
+    expect(block()).toBeNull();
+    act(() => void fireEvent.keyDown(document.activeElement!, { key: 'z', ctrlKey: true }));
+    await wait(100);
+    expect(block()?.textContent).toContain('Sort');
+    expect(screen.queryByRole('dialog', { name: 'What do you start from?' })).toBeNull();
+  });
+});
+
 describe('the focus on a phone', () => {
   it('does not go behind the panel that covers the screen', async () => {
     const before = window.matchMedia;
