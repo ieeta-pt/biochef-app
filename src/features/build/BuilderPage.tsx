@@ -286,6 +286,25 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     },
     [nodes, onNodesChange, openSide],
   );
+  // Cmd or Ctrl and Z puts the canvas as it was before the last change. In a field or an open window
+  // the browser undoes what was typed there. There is no redo.
+  const { undo, undone } = workflow;
+  useEffect(() => {
+    const back = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
+      if ((event.target as HTMLElement).closest?.('input, textarea, select, [contenteditable=true], [role=dialog], [role=alertdialog]')) return;
+      event.preventDefault();
+      undo();
+    };
+    document.addEventListener('keydown', back);
+    return () => document.removeEventListener('keydown', back);
+  }, [undo]);
+  // What was asked on an empty canvas closes when undo fills it again.
+  const closeChooser = useRef(showChooser);
+  closeChooser.current = showChooser;
+  useEffect(() => {
+    if (undone > 0) closeChooser.current(null);
+  }, [undone]);
   const { run, stop, running } = useRun({ nodes, edges, testWith: workflow.testWith, update: workflow.update, showStep });
   // Once for each change of the canvas, and not once in each block.
   const old = useMemo(() => outOfDate(asCanvas(nodes, edges), workflowRules, workflow.testWith), [nodes, edges, workflow.testWith]);
@@ -729,7 +748,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         open={clearing}
         onOpenChange={setClearing}
         title="Clear the canvas?"
-        description="Every block comes off the canvas. You can’t undo it."
+        description="Every block comes off the canvas."
         actions={
           <>
             <DialogClose>
