@@ -75,7 +75,7 @@ type Where = { position?: XYPosition; from?: { node: string; handle: string }; a
 // page of the browser is open, so that going to another page and back shows it all as it was.
 // `text` is what was written then. When it is no longer what is saved, another window changed it,
 // and what is saved opens.
-let kept: { text: string; nodes: Node[]; edges: Edge[]; names: Names; testWith: TestWith; viewport: Viewport } | null = null;
+let kept: { text: string | null; nodes: Node[]; edges: Edge[]; names: Names; testWith: TestWith; viewport: Viewport } | null = null;
 // A test stops when the builder is left, so a step kept while it ran no longer runs.
 const quiet = (node: Node): Node => ({ ...node, dragging: false, ...(node.type === 'workflowNode' ? { data: { ...node.data, isRunning: false, progress: undefined } } : {}) });
 
@@ -173,13 +173,15 @@ export function useWorkflow(chosen: string | null, phone = false) {
   const saveFailureShown = useRef(false);
   useEffect(() => {
     if (!opened) return;
+    const now = { nodes, edges, names, testWith, viewport: getViewport() };
     try {
-      const viewport = getViewport();
-      kept = { text: saveDraft({ ...asCanvas(nodes, edges), viewport, names, testWith }), nodes, edges, names, testWith, viewport };
+      kept = { text: saveDraft({ ...now, ...asCanvas(nodes, edges) }), ...now };
       setSavedAt(new Date());
       setSaveFailed(false);
       saveFailureShown.current = false;
     } catch (error) {
+      // It is kept all the same, over what was saved last, so that only a reload loses it, as the notice says.
+      kept = { text: kept?.text ?? null, ...now };
       setSaveFailed(true);
       if (!saveFailureShown.current) {
         saveFailureShown.current = true;
