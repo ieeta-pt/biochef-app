@@ -298,6 +298,54 @@ describe('trying a tool', () => {
     expect(workflow.nodes.map((node) => node.id)).toContain(reads);
   });
 
+  describe('with an example that the person replaces', () => {
+    const mask = { ...info, id: 'mask', name: 'Mask', io: { inputs: [{ name: 'in', types: ['FASTA'] }], outputs: [{ name: 'out', types: ['FASTA'] }] } } as unknown as Tool;
+    const file = (name: string): ReadFile => ({ name, size: 6, value: { kind: 'text', data: '>a\nACGT' } as never });
+    const seen = () => workflow.nodes.map((node) => (node.data.fileName as string) ?? node.data.label);
+    const lines = () => workflow.edges.map((edge) => [edge.source, edge.target].map((id) => { const { label, fileName } = workflow.nodes.find((node) => node.id === id)!.data as { label: string; fileName?: string }; return fileName ?? label; }).join(' > '));
+    async function after(adding: () => Promise<unknown>) {
+      await act(async () => {
+        const pending = adding();
+        await settle();
+        registry.loads.forEach((load) => load(true));
+        await pending;
+      });
+      await settle();
+    }
+    beforeEach(async () => {
+      registry.tools = [mask, { ...mask, id: 'trim', name: 'Trim', repo: 'pkg-trim' } as unknown as Tool];
+      await after(() => workflow.addTry('Mask'));
+    });
+
+    it('keeps it for a tool let go of on its line, which goes between the two', async () => {
+      await after(() => workflow.addTool('Trim', { into: workflow.edges[0].id }));
+      expect(lines().sort()).toEqual(['Example FASTA > Trim', 'Trim > Mask']);
+    });
+
+    it('lets go of it for a file let go of on the step', () => {
+      const step = workflow.nodes.find((node) => node.data.label === 'Mask')!.id;
+      act(() => void workflow.takeFiles([file('genes.fa')], step));
+      expect(seen().sort()).toEqual(['Mask', 'genes.fa']);
+      expect(lines()).toEqual(['genes.fa > Mask']);
+    });
+
+    it('lets go of it for another block chosen in the panel', async () => {
+      const step = workflow.nodes.find((node) => node.data.label === 'Mask')!.id;
+      act(() => void workflow.addFiles([file('a.fa'), file('genes.fa')], 'nowhere'));
+      const mine = workflow.nodes.find((node) => node.data.fileName === 'genes.fa')!.id;
+      act(() => workflow.setInput(step, 'in', { node: mine, handle: 'out' }));
+      expect(seen().sort()).toEqual(['Mask', 'genes.fa']);
+      expect(lines()).toEqual(['genes.fa > Mask']);
+    });
+
+    it('takes the first of two files let go of on a step with one input, and leaves the other apart', () => {
+      const step = workflow.nodes.find((node) => node.data.label === 'Mask')!.id;
+      act(() => void workflow.takeFiles([file('one.fa'), file('two.fa')], step));
+      expect(seen().sort()).toEqual(['Mask', 'one.fa', 'two.fa']);
+      expect(lines()).toEqual(['one.fa > Mask']);
+    });
+  });
+
   it('goes into another workflow without the examples it was tried on, and asks which input when two take it', async () => {
     act(() => workflow.update('input-1', { outputs: { out: { kind: 'text', data: '>a\nACGT' } } }));
     let tried: Awaited<ReturnType<typeof workflow.addTry>> = null;
@@ -495,6 +543,11 @@ describe('data for the chosen step', () => {
     expect(workflow.edges).toEqual([first]);
     expect(toasts.at(-1)?.title).toMatch(/VCF/);
     expect(first.target).toBe(id);
+    toasts.length = 0;
+    act(() => workflow.remove(first.source));
+    act(() => void workflow.takeFiles([fasta('a.fa'), fasta('b.fa')]));
+    expect(workflow.edges).toHaveLength(1);
+    expect(toasts.at(-1)?.title).toMatch(/VCF/);
   });
 
   it('leaves the others apart when files go into a data block, even with a step chosen', async () => {
