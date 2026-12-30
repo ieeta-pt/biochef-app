@@ -14,7 +14,7 @@ import { freeName, settleNames, type Names } from '../../core/workflow/names';
 import type { Notice } from '../../core/workflow/notices';
 import { needsFile, startingValues } from '../../core/workflow/parameters';
 import { setResult } from '../../core/workflow/results';
-import { exampleName, examplesFor, examplesOnlyFor, ownName, triedStep, tryName } from '../../core/workflow/tryTool';
+import { exampleIn, exampleName, examplesFor, examplesOnlyFor, ownName, triedStep, tryName } from '../../core/workflow/tryTool';
 import type { Canvas, CanvasEdge, CanvasNode } from '../../core/workflow/types';
 import { loadDraft, saveDraft } from '../../services/drafts';
 import type { ReadFile } from '../../services/files';
@@ -206,15 +206,18 @@ export function useWorkflow(chosen: string | null, phone = false) {
     return { x: middle.x - BLOCK_WIDTH / 2, y: middle.y - BLOCK_HEIGHT / 2 };
   }, [store, screenToFlowPosition]);
 
+  // The example of a try that leaves when this block takes its place in an input of the step.
+  const exampleLeft = (edge: CanvasEdge, canvas = asCanvas(latest.current.nodes, latest.current.edges)): string | null => {
+    const example = exampleIn(canvas, edge.target, edge.targetHandle ?? null, namesNow.current);
+    return example === edge.source ? null : example;
+  };
+
   // An input takes from one place only, so a new edge to it takes the place of the old. The example
-  // a try put there leaves with its line, when that was its last.
-  const connect = useCallback((edge: CanvasEdge) => {
+  // a try put there leaves with its line, when that was its last. With a tool let go of on that line
+  // (`between`) it stays, because it feeds the tool now.
+  const connect = useCallback((edge: CanvasEdge, between = false) => {
     heldBlock.current = edge.target;
-    const canvas = asCanvas(latest.current.nodes, latest.current.edges);
-    const old = canvas.edges.find((other) => other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null) && other.source !== edge.source);
-    const members = workflows(canvas).find((each) => each.includes(edge.target)) ?? [];
-    const last = old && canvas.edges.filter((other) => other.source === old.source).length === 1;
-    const leaves = old && last && triedStep(canvas, members, namesNow.current) === edge.target && examplesOnlyFor(canvas, edge.target).includes(old.source) ? old.source : null;
+    const leaves = between ? null : exampleLeft(edge);
     if (leaves) setNodes((previous) => previous.filter((node) => node.id !== leaves));
     const sameInput = (other: Edge) => other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null);
     setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, previous.filter((other) => !sameInput(other) && other.source !== leaves)));
@@ -298,7 +301,7 @@ export function useWorkflow(chosen: string | null, phone = false) {
         setEdges((previous) => previous.filter((edge) => edge.id !== line.id));
         setNodes((previous) => previous.map((each) => (later.has(each.id) ? { ...each, position: { x: each.position.x, y: each.position.y + down } } : each)));
         insert(node, { position: { x: over.position.x, y: top } });
-        connect({ source: node.id, sourceHandle: gives!, target: next.id, targetHandle: line.targetHandle ?? null });
+        connect({ source: node.id, sourceHandle: gives!, target: next.id, targetHandle: line.targetHandle ?? null }, true);
         if ('edge' in joining) connect(joining.edge);
         else setChoice({ source: over.id, sourceHandle: handle, target: node.id, tool: node.data.label, inputs: joining.choose.inputs });
       } catch (error) {
@@ -403,6 +406,7 @@ export function useWorkflow(chosen: string | null, phone = false) {
       const target = canvas.nodes.find((node) => node.id === step);
       const size = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
       const joined: CanvasEdge[] = [];
+      const left = new Set<string>();
       let asked = false;
       let problem: string | null = null;
       const placed = data.map((node) => {
@@ -415,7 +419,10 @@ export function useWorkflow(chosen: string | null, phone = false) {
           if (needsFile(node)) landing = empty.length === 0 ? null : empty.length === 1 ? { edge: { source: node.id, sourceHandle: 'out', target: target.id, targetHandle: empty[0] } } : { choose: { sourceHandle: 'out', inputs: empty } };
           else if (over || empty.length > 0) {
             landing = landOn(canvas, node, 'out', target, workflowRules);
-            if (!over && 'edge' in landing && fed(landing.edge.targetHandle)) landing = { problem: connectionProblem(node, 'out', target, empty[0], workflowRules) ?? `${target.data.label} does not take what this gives.` };
+            const { edge } = landing as { edge?: CanvasEdge };
+            if (!over && edge && fed(edge.targetHandle)) landing = { problem: connectionProblem(node, 'out', target, empty[0], workflowRules) ?? `${target.data.label} does not take what this gives.` };
+            // Of several files let go of together, one does not take the place of another.
+            else if (edge && joined.some((other) => other.targetHandle === edge.targetHandle)) landing = null;
           }
         }
         if (landing && 'problem' in landing) problem ??= landing.problem;
@@ -432,6 +439,8 @@ export function useWorkflow(chosen: string | null, phone = false) {
         const block = { ...node, position: at } as CanvasNode;
         canvas.nodes.push({ ...block, measured: size });
         if (joins && landing && 'edge' in landing) {
+          const example = exampleLeft(landing.edge, canvas);
+          if (example) left.add(example);
           joined.push(landing.edge);
           canvas.edges.push(landing.edge);
         } else if (joins && landing && 'choose' in landing && target) {
@@ -445,7 +454,7 @@ export function useWorkflow(chosen: string | null, phone = false) {
       // The step stays chosen, for its next input. Text to type is chosen itself, to be typed.
       const typing = data.some(needsFile);
       const chosenId = !choose ? null : target && !typing ? target.id : placed[0]?.id;
-      setNodes((previous) => [...previous.map((node) => (choose ? { ...node, selected: node.id === chosenId } : node)), ...asNodes(placed.map((node) => ({ ...node, selected: choose && node.id === chosenId })))]);
+      setNodes((previous) => [...previous.filter((node) => !left.has(node.id)).map((node) => (choose ? { ...node, selected: node.id === chosenId } : node)), ...asNodes(placed.map((node) => ({ ...node, selected: choose && node.id === chosenId })))]);
       if (joined.length > 0) setEdges((previous) => joined.reduce((all, edge) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, all.filter((other) => !(other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null)))), previous));
       return problem;
     },
@@ -481,6 +490,8 @@ export function useWorkflow(chosen: string | null, phone = false) {
   }, []);
 
   const setInput = useCallback((step: string, input: string, source: { node: string; handle: string } | null) => {
+    const leaves = source && exampleLeft({ source: source.node, sourceHandle: source.handle, target: step, targetHandle: input });
+    if (leaves) setNodes((previous) => previous.filter((node) => node.id !== leaves));
     setEdges((previous) => asEdges(connectInput(previous as CanvasEdge[], step, input, source)));
   }, []);
 
