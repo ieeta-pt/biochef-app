@@ -23,6 +23,7 @@ vi.mock('../services/drafts', () => ({
   loadDraft: async () => (drafts.open ? { canvas: structuredClone(drafts.open) } : null),
   saveDraft: (canvas: WorkflowFile) => drafts.saved.push(canvas),
   savedText: () => null,
+  draftSaved: async () => undefined,
 }));
 const template = { file: 'read-mapping.json', name: 'Read mapping', sentence: 'Maps reads.', takes: ['FASTQ'], group: 'Reads' };
 vi.mock('../services/templates', () => ({

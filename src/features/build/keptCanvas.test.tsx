@@ -115,3 +115,29 @@ describe('a canvas left for another page', () => {
     expect(workflow.nodes.find((node) => node.id === 'step')!.position).toEqual({ x: 0, y: 120 });
   });
 });
+
+describe('a window without the canvas', () => {
+  function Without({ saves }: { saves: boolean }) {
+    workflow = useWorkflow(null, false, saves);
+    return null;
+  }
+  it('saves nothing, and closes the canvas when another window takes it', async () => {
+    const view = render(
+      <ReactFlowProvider>
+        <Without saves />
+      </ReactFlowProvider>,
+    );
+    await act(async () => void (await workflow.openDraft()));
+    const writes = saved.writes;
+    view.rerender(
+      <ReactFlowProvider>
+        <Without saves={false} />
+      </ReactFlowProvider>,
+    );
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    act(() => workflow.update('step', { paramValues: { x: { enabled: true, value: '1' } } }));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    expect(workflow.opened).toBe(false);
+    expect(saved.writes).toBe(writes);
+  });
+});

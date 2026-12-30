@@ -127,8 +127,9 @@ export function remembered(was: Snapshot, now: Snapshot): Snapshot {
 const quiet = (node: Node): Node => ({ ...node, dragging: false, ...(node.type === 'workflowNode' ? { data: { ...node.data, isRunning: false, progress: undefined } } : {}) });
 
 // The canvas, its names and its draft, and the ways to change them. `chosen` is the block the
-// person chose last, kept apart from whether a panel shows it.
-export function useWorkflow(chosen: string | null, phone = false) {
+// person chose last, kept apart from whether a panel shows it. `saves` is false in a window that does
+// not have the canvas, so that it cannot write over the work of the one that does.
+export function useWorkflow(chosen: string | null, phone = false, saves = true) {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [names, setNames] = useState<Names>({});
@@ -272,9 +273,15 @@ export function useWorkflow(chosen: string | null, phone = false) {
     if (choice && !(nodes.some((node) => node.id === choice.source) && nodes.some((node) => node.id === choice.target))) setChoice(null);
   }, [choice, nodes]);
 
+  // A window that no longer has the canvas closes it. It opens it again when it takes it back, so that
+  // what it held from before is never saved over what the other window saved since.
+  useEffect(() => {
+    if (!saves) setOpened(false);
+  }, [saves]);
+
   const saveFailureShown = useRef(false);
   useEffect(() => {
-    if (!opened) return;
+    if (!opened || !saves) return;
     const now = { nodes, edges, names, testWith, viewport: getViewport() };
     try {
       kept = { text: saveDraft({ ...now, ...asCanvas(nodes, edges) }), ...now, past: past.current };
@@ -290,7 +297,7 @@ export function useWorkflow(chosen: string | null, phone = false) {
         toast({ title: 'The workflow could not be saved in the browser, so it will not survive a reload.', body: message(error), kind: 'error' });
       }
     }
-  }, [nodes, edges, names, testWith, opened, getViewport]);
+  }, [nodes, edges, names, testWith, opened, saves, getViewport]);
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     // Dragged, or moved with the arrow keys.
