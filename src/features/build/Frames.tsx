@@ -1,4 +1,4 @@
-import { useReactFlow, useStoreApi, ViewportPortal } from '@xyflow/react';
+import { useKeyPress, useReactFlow, useStoreApi, ViewportPortal } from '@xyflow/react';
 import { useRef, useState } from 'react';
 import { linesSpan } from '../../core/workflow/apart';
 import { BLOCK_HEIGHT, BLOCK_WIDTH, boundsOf, workflows } from '../../core/workflow/graph';
@@ -70,27 +70,41 @@ export function Frames({ canvas, names, setNames, run, stop, running, canJoin, j
   const store = useStoreApi();
   // The box takes the workflow with it. A finger takes it only by its head, so that the rest of the
   // box still moves the canvas, or a phone would have nowhere left to move it from.
-  const held = useRef<{ x: number; y: number; start: Map<string, At>; moved: boolean } | null>(null);
+  const held = useRef<{ pointer: number; x: number; y: number; start: Map<string, At>; moved: boolean } | null>(null);
+  // With Shift down the box lets the pointer through to the canvas, which chooses the blocks it goes around.
+  const choosing = useKeyPress('Shift');
+  const letGo = (members: string[]) => {
+    if (held.current?.moved) moveBy(members, null, 0, 0);
+    held.current = null;
+  };
+  // Only the finger that took the box moves it.
   const drag = (members: string[], byHead: boolean) => ({
     onPointerDown: (event: React.PointerEvent) => {
       // React Flow's `nopan` also stops a finger from moving the canvas, so it is only there when the box takes it.
       event.currentTarget.classList.toggle('nopan', event.pointerType !== 'touch' || byHead);
+      if (held.current && held.current.pointer !== event.pointerId) return;
       if (event.button !== 0 || event.shiftKey || (event.pointerType === 'touch' && !byHead) || (event.target as HTMLElement).closest('button, input')) return;
-      held.current = { x: event.clientX, y: event.clientY, moved: false, start: new Map(canvas.nodes.filter((node) => members.includes(node.id)).map((node) => [node.id, node.position])) };
+      held.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false, start: new Map(canvas.nodes.filter((node) => members.includes(node.id)).map((node) => [node.id, node.position])) };
       event.currentTarget.setPointerCapture(event.pointerId);
     },
     onPointerMove: (event: React.PointerEvent) => {
       const at = held.current;
-      if (!at) return;
+      if (at?.pointer !== event.pointerId) return;
+      // The button came up where the page does not hear of it, as over the menu of a right click.
+      if (event.buttons === 0) return letGo(members);
       const [dx, dy] = [event.clientX - at.x, event.clientY - at.y];
       if (!at.moved && Math.hypot(dx, dy) < 4) return;
       at.moved = true;
       moveBy(members, at.start, dx / getZoom(), dy / getZoom());
     },
-    onPointerUp: () => {
-      if (held.current?.moved) moveBy(members, null, 0, 0);
-      else if (held.current) store.getState().unselectNodesAndEdges();
-      held.current = null;
+    onPointerUp: (event: React.PointerEvent) => {
+      if (held.current?.pointer !== event.pointerId) return;
+      if (!held.current.moved) store.getState().unselectNodesAndEdges();
+      letGo(members);
+    },
+    // The phone took the touch for itself, as when its notices come down.
+    onPointerCancel: (event: React.PointerEvent) => {
+      if (held.current?.pointer === event.pointerId) letGo(members);
     },
   });
   return (
@@ -111,7 +125,7 @@ export function Frames({ canvas, names, setNames, run, stop, running, canJoin, j
             <div
               data-box={name}
               {...drag(members, false)}
-              className="pointer-events-auto absolute box-border cursor-grab rounded-xl border border-solid border-ink/14 active:cursor-grabbing"
+              className={`${choosing ? 'pointer-events-none' : 'pointer-events-auto'} absolute box-border cursor-grab rounded-xl border border-solid border-ink/14 active:cursor-grabbing`}
               style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height, zIndex: -1 }}
             />
             {joins && (
