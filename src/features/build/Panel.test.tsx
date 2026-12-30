@@ -8,7 +8,7 @@ import { runEachNode } from '../../core/workflow/nodeRuns';
 import type { CanvasNode } from '../../core/workflow/types';
 import { workflowRules } from '../../services/workflowRules';
 import type { Tool } from '../../services/registry/types';
-import { stateOf } from './Blocks';
+import { OldResults, stateOf } from './Blocks';
 import { Failure, Panel } from './Panel';
 import type { PhonePanel } from './PanelParts';
 import { useWorkflow } from './useWorkflow';
@@ -21,7 +21,7 @@ vi.mock('../../services/registry/catalog', () => ({
   catalogueTools: () => [],
   toolReferenceOf: (tool: Tool) => tool.repo,
 }));
-vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: () => undefined }));
+vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: () => undefined, savedText: () => null }));
 vi.mock('../../ui/Toasts', () => ({ toast: () => '' }));
 const server = vi.hoisted(() => ({ studies: true }));
 vi.mock('../../services/settings', () => ({
@@ -193,8 +193,8 @@ describe('the panel of a step', () => {
     expect(stateOf(nodes[2], fed('t'))).toBeNull();
     expect(stateOf(nodes[2], { nodes: [nodes[0], nodes[2]], edges: [{ source: 'i', sourceHandle: 'out', target: 't', targetHandle: 'in' }] })).toBeNull();
     expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, isRunning: true } } as unknown as CanvasNode)).toBe('Running');
-    expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, run: { failed: true, message: 'x', log: '' } } } as unknown as CanvasNode)).toBe('Failed');
-    expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, run: { failed: false, message: '', log: '' } } } as unknown as CanvasNode)).toBe('Done');
+    expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, run: { failed: true, message: 'x', log: '' } } } as unknown as CanvasNode, fed('t'))).toBe('Failed');
+    expect(stateOf({ ...nodes[2], data: { ...nodes[2].data, run: { failed: false, message: '', log: '' } } } as unknown as CanvasNode, fed('t'))).toBe('Done');
     expect(stateOf({ id: 'e', type: 'inputWorkflowNode', position: at, data: { label: 'Empty' } })).toBe('Needs a file');
   });
 
@@ -490,5 +490,39 @@ describe('a server without studies', () => {
     } finally {
       server.studies = true;
     }
+  });
+});
+
+describe('a result from before a change', () => {
+  const done = (node: CanvasNode, run = { failed: false, message: '', log: '' }) => ({ ...node, data: { ...node.data, run } }) as unknown as CanvasNode;
+  const fed = { nodes, edges: [{ source: 'i', sourceHandle: 'out', target: 't', targetHandle: 'in' }] };
+
+  it('says Out of date in the place of Done and of Failed, and only after Running and what the step lacks', () => {
+    const old = new Set(['t']);
+    expect(stateOf(done(nodes[2]), fed, old)).toBe('Out of date');
+    expect(stateOf(done(nodes[2], { failed: true, message: 'x', log: '' }), fed, old)).toBe('Out of date');
+    expect(stateOf(done(nodes[2]), fed)).toBe('Done');
+    expect(stateOf({ ...done(nodes[2]), data: { ...done(nodes[2]).data, isRunning: true } } as unknown as CanvasNode, fed, old)).toBe('Running');
+    expect(stateOf(done(nodes[2]), { nodes, edges: [] }, old)).toBe('Needs data');
+  });
+
+  it('says over the result in the Output that it is from before, and still shows it', () => {
+    function Old() {
+      workflow = useWorkflow('t');
+      const [tab, setTab] = useState('output');
+      return (
+        <OldResults.Provider value={new Set(['t'])}>
+          <Panel nodes={workflow.nodes} edges={workflow.edges} names={workflow.names} chosen="t" tab={tab} setTab={setTab} workflow={workflow} />
+        </OldResults.Provider>
+      );
+    }
+    render(
+      <ReactFlowProvider>
+        <Old />
+      </ReactFlowProvider>,
+    );
+    act(() => workflow.show({ nodes: [nodes[0], { ...done(nodes[2]), data: { ...done(nodes[2]).data, outputs: { out: { kind: 'text', data: 'and more words\nsome words\n' } } } } as CanvasNode], edges: fed.edges }, true));
+    expect(screen.getByRole('status').textContent).toBe('This is from before you changed it. Run it again to see what it gives now.');
+    expect(document.body.textContent).toContain('and more words');
   });
 });

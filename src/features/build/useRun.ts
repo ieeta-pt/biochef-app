@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Edge, Node } from '@xyflow/react';
 import { hasFiles, nodeName, type TestWith } from '../../core/workflow/nodeFiles';
 import { failedNotice, overall, runEachNode, type NodeResult } from '../../core/workflow/nodeRuns';
@@ -8,6 +8,7 @@ import type { CanvasNode } from '../../core/workflow/types';
 import { runTools, Stopped } from '../../services/browserRuntime';
 import { workflowRules } from '../../services/workflowRules';
 import { closeToast, toast as show, type ToastOptions } from '../../ui/Toasts';
+import { ranOn } from '../../core/workflow/stale';
 import { asCanvas } from './useWorkflow';
 
 interface Running {
@@ -29,6 +30,8 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
   const [running, setRunning] = useState<string[] | null>(null);
   const controller = useRef<AbortController | null>(null);
   const stop = useCallback(() => controller.current?.abort(), []);
+  // Leaving the builder stops a test, as the stop button does: nothing would be there to take what it gives.
+  useEffect(() => stop, [stop]);
   // A new test takes away what the last one said, so that an old error is not left beside a new result.
   const said = useRef<string[]>([]);
   const toast = useCallback((notice: ToastOptions) => void said.current.push(show(notice)), []);
@@ -61,7 +64,8 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
             steps = ids;
             if (index === 0) setRunning(members);
             const progress = count > 1 ? `${nodeName(index)}, ${index + 1} of ${count}` : undefined;
-            for (const id of ids) update(id, { isRunning: true, progress, ...(index === 0 ? { outputs: {}, run: undefined, nodeRuns: undefined } : {}) });
+            // Each step keeps what it runs on, to tell later whether its result is from before a change.
+            for (const id of ids) update(id, { ran: ranOn(canvas, id, workflowRules, perNode ? 'files' : 'example'), isRunning: true, progress, ...(index === 0 ? { outputs: {}, run: undefined, nodeRuns: undefined } : {}) });
           },
           finished: (id, index, result) => {
             finishedSteps += 1;

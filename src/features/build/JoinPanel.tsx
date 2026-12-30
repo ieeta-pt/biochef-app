@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import { columnsOf, COMBINE_KINDS, COMBINE_NAMES, type ColumnUse, type CombineKind } from '../../core/combine';
 import { fileNameOf } from '../../core/result';
 import type { CombineNode } from '../../core/workflow/types';
@@ -9,7 +9,8 @@ import { JoinColumns, JoinedResult } from '../../ui/JoinParts';
 import { Tabs } from '../../ui/Tabs';
 import { joiningOf, type Joining } from './join';
 import type { PanelProps } from './Panel';
-import { Foot, Head, Row, TestIt, Types } from './PanelParts';
+import { OldResults } from './Blocks';
+import { BeforeTheChange, Foot, Head, Row, TestIt, Types } from './PanelParts';
 import { asCanvas } from './useWorkflow';
 
 type JoinProps = PanelProps & { node: CombineNode };
@@ -90,9 +91,11 @@ function ParametersTab({ node, workflow, joining }: JoinProps & { joining: Joini
 }
 
 function OutputTab({ node, workflow, joining }: JoinProps & { joining: Joining }) {
-  const { running, sent, combined } = joining;
+  const { running, sent, combined, step } = joining;
+  const old = useContext(OldResults);
   return (
     <div className="flex flex-col gap-3">
+      {combined && !running && step && old.has(step.id) && <BeforeTheChange />}
       <Row name="Gives">
         <Types types={['TEXT']} />
       </Row>

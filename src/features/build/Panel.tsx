@@ -1,6 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import { Play } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { sourcesFor, typesOfData } from '../../core/workflow/connections';
 import { workflows } from '../../core/workflow/graph';
 import { apart, nameOf, type Names } from '../../core/workflow/names';
@@ -29,7 +29,8 @@ import { TextArea } from '../../ui/TextArea';
 import { toast } from '../../ui/Toasts';
 import { getDefaultExtension } from '../../core/types/typeDefinitions';
 import { JoinPanel } from './JoinPanel';
-import { Back, Foot, Head, Row, TestIt, textOf, Types, type PhonePanel } from './PanelParts';
+import { OldResults } from './Blocks';
+import { Back, BeforeTheChange, Foot, Head, Row, TestIt, textOf, Types, type PhonePanel } from './PanelParts';
 import { NodeFiles, TestWith, type TestWithWorkflow } from './TestWith';
 import { asCanvas } from './useWorkflow';
 
@@ -317,6 +318,7 @@ function NodeOutputs({ step, runs, outputs }: { step: string; runs: NodeResult[]
 
 function OutputTab({ node, nodes, edges, workflow }: StepProps) {
   const [refused, setRefused] = useState<string | null>(null);
+  const old = useContext(OldResults);
   const outputs = workflowRules.toolOf(node.data.label)?.io?.outputs ?? [];
   const coming = resultsOf(asCanvas(nodes, edges), workflowRules)[node.id] ?? [];
   const shown = node.data as ToolNode['data'] & { run?: StepRun; outputs?: Record<string, unknown>; isRunning?: boolean; progress?: string; nodeRuns?: NodeResult[] };
@@ -324,6 +326,7 @@ function OutputTab({ node, nodes, edges, workflow }: StepProps) {
   return (
     <div className="flex flex-col gap-4">
       {shown.isRunning && <p className="m-0 text-sm leading-5 text-soft">Running{shown.progress ? `, ${shown.progress}` : ''}.</p>}
+      {shown.run && !shown.isRunning && old.has(node.id) && <BeforeTheChange />}
       {!shown.run && !shown.isRunning && <p className="m-0 text-sm leading-5 text-muted">Test its workflow to see what this step gives.</p>}
       {!perNode && shown.run?.failed && <Failure run={shown.run} />}
       {outputs.map((output) => (

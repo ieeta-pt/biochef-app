@@ -41,8 +41,9 @@ import { Problem } from '../../ui/Problem';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
 import { useNarrow, useWideEnough } from '../../ui/screen';
-import { edgeTypes, nodeTypes } from './Blocks';
+import { edgeTypes, nodeTypes, OldResults } from './Blocks';
 import { Canvas } from './Canvas';
+import { outOfDate } from '../../core/workflow/stale';
 import { boxOf, frameAround } from './Frames';
 import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
@@ -286,6 +287,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     [nodes, onNodesChange, openSide],
   );
   const { run, stop, running } = useRun({ nodes, edges, testWith: workflow.testWith, update: workflow.update, showStep });
+  // Once for each change of the canvas, and not once in each block.
+  const old = useMemo(() => outOfDate(asCanvas(nodes, edges), workflowRules, workflow.testWith), [nodes, edges, workflow.testWith]);
 
   useEffect(() => {
     openDraft();
@@ -676,6 +679,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   if (!opened) return <Centred><Spinner label="Opening your workflow" /></Centred>;
 
   return (
+    <OldResults.Provider value={old}>
     <div className="flex h-[var(--page-height,100dvh)] flex-col overflow-hidden bg-white font-sans text-ink">
       <header className="box-border flex min-h-16 shrink-0 items-center gap-4 border-0 border-b border-solid border-line-soft py-2.5 pr-4 pl-6 narrow:min-h-14 narrow:gap-2 narrow:py-1.5 narrow:pr-1 narrow:pl-4">
         <div className="min-w-0 flex-auto">
@@ -860,5 +864,6 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         </div>
       )}
     </div>
+    </OldResults.Provider>
   );
 }

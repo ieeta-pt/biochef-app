@@ -1,7 +1,7 @@
 import { Handle, Position, useEdges, useNodes } from '@xyflow/react';
 import type { EdgeTypes, NodeProps, NodeTypes } from '@xyflow/react';
 import { AlertTriangle, Check, CircleAlert, Ellipsis, FileQuestion, Loader } from 'lucide-react';
-import { useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { blockWidth } from '../../core/workflow/blockWidth';
 import { workflowLacks } from '../../core/workflow/lacks';
 import { needsFile } from '../../core/workflow/parameters';
@@ -13,22 +13,31 @@ import { WorkflowEdge } from './Edge';
 import { joiningOf } from './join';
 import { asCanvas } from './useWorkflow';
 
-export type BlockState = 'Needs a file' | 'Needs data' | 'Needs a value' | 'Running' | 'Done' | 'Failed' | 'Waiting' | 'Not joined';
+export type BlockState = 'Out of date' | 'Needs a file' | 'Needs data' | 'Needs a value' | 'Running' | 'Done' | 'Failed' | 'Waiting' | 'Not joined';
+
+// The steps whose result is from before something changed. The page works it out once for each
+// change of the canvas, and the blocks and the panel read it here.
+export const OldResults = createContext<ReadonlySet<string>>(new Set());
 
 type Shown = { isRunning?: boolean; run?: StepRun; progress?: string };
 
 // What a block says of itself, in words, so that it reads without its colour. What a step lacks
 // is the first thing the panel says of it, with the lines on the canvas.
-export function stateOf(node: CanvasNode, canvas: Canvas = { nodes: [node], edges: [] }): BlockState | null {
+// In this order: running, what it lacks, a result from before a change, and only then failed or done.
+export function stateOf(node: CanvasNode, canvas: Canvas = { nodes: [node], edges: [] }, old: ReadonlySet<string> = new Set()): BlockState | null {
   if (needsFile(node)) return 'Needs a file';
   if (node.type !== 'workflowNode') return null;
   const shown = node.data as ToolNode['data'] & Shown;
   if (shown.isRunning) return 'Running';
-  if (shown.run) return shown.run.failed ? 'Failed' : 'Done';
-  return workflowLacks(canvas, [node.id], workflowRules)[0]?.kind ?? null;
+  const lack = workflowLacks(canvas, [node.id], workflowRules)[0];
+  if (lack) return lack.kind;
+  if (!shown.run) return null;
+  if (old.has(node.id)) return 'Out of date';
+  return shown.run.failed ? 'Failed' : 'Done';
 }
 
 const STATE_LOOK: Record<BlockState, { className: string; icon: ReactNode }> = {
+  'Out of date': { className: 'bg-warn-bg text-warn', icon: <AlertTriangle aria-hidden="true" size={11} /> },
   'Needs a file': { className: 'bg-warn-bg text-warn', icon: <FileQuestion aria-hidden="true" size={11} /> },
   'Needs data': { className: 'bg-warn-bg text-warn', icon: <AlertTriangle aria-hidden="true" size={11} /> },
   'Needs a value': { className: 'bg-warn-bg text-warn', icon: <AlertTriangle aria-hidden="true" size={11} /> },
@@ -117,7 +126,7 @@ export function StepBlock({ id, data, selected }: NodeProps) {
   const tool = workflowRules.toolOf(node.data.label);
   const inputs = tool?.io?.inputs ?? [];
   const outputs = tool?.io?.outputs ?? [];
-  const state = stateOf(node, asCanvas(nodes, edges));
+  const state = stateOf(node, asCanvas(nodes, edges), useContext(OldResults));
   const progress = state === 'Running' ? (node.data as Shown).progress : undefined;
   return (
     <Box width={blockWidth(inputs, outputs)} selected={selected} state={state} progress={progress} name={node.data.label} sub={node.data.version ?? ''} inputs={inputs.map((port) => port.name)} outputs={outputs.map((port) => port.name)}>
@@ -131,8 +140,10 @@ export function StepBlock({ id, data, selected }: NodeProps) {
 export function JoinBlock({ id, data, selected }: NodeProps) {
   const nodes = useNodes();
   const edges = useEdges();
-  const { combined, running } = useMemo(() => joiningOf(asCanvas(nodes, edges), { id, data } as unknown as CombineNode), [nodes, edges, id, data]);
-  const state: BlockState | null = running ? 'Running' : !combined ? null : 'missing' in combined ? 'Waiting' : 'refused' in combined ? 'Not joined' : 'Done';
+  const old = useContext(OldResults);
+  const { combined, running, step } = useMemo(() => joiningOf(asCanvas(nodes, edges), { id, data } as unknown as CombineNode), [nodes, edges, id, data]);
+  // A block that joins says what the step it takes from says of its result.
+  const state: BlockState | null = running ? 'Running' : !combined ? null : 'missing' in combined ? 'Waiting' : 'refused' in combined ? 'Not joined' : step && old.has(step.id) ? 'Out of date' : 'Done';
   return (
     <Box width={blockWidth([], [])} selected={selected} state={state} name={(data as CombineNode['data']).label} sub="Runs in your editor" double>
       <Ports type="target" names={['in']} />
