@@ -43,7 +43,7 @@ import { toast } from '../../ui/Toasts';
 import { useNarrow, useWideEnough } from '../../ui/screen';
 import { edgeTypes, nodeTypes } from './Blocks';
 import { Canvas } from './Canvas';
-import { frameAround } from './Frames';
+import { boxOf, frameAround } from './Frames';
 import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
 import { asCanvas, message, showNotices, untouchedStart, useWorkflow } from './useWorkflow';
@@ -197,9 +197,11 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
 
   // The tab the panel shows, kept when another block is chosen.
   const [tab, setTab] = useState('parameters');
-  const workflow = useWorkflow(chosen);
+  const workflow = useWorkflow(chosen, phone);
   const { nodes, edges, names, opened, openDraft, addTool, show, onNodesChange } = workflow;
-  const { getViewport, getNodes, setViewport, setCenter, fitView } = useReactFlow();
+  const { getViewport, getNodes, setViewport, fitBounds, fitView } = useReactFlow();
+  const edgesNow = useRef(workflow.edges);
+  edgesNow.current = workflow.edges;
 
   // On a phone, what was just added comes into view: these blocks, or the chosen ones.
   const bringIntoView = useCallback(
@@ -250,17 +252,27 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         const added = getNodes().filter((node) => (ids ? ids.includes(node.id) : node.selected));
         const room = document.querySelector('.react-flow')?.getBoundingClientRect();
         if (added.length === 0 || !room) return;
-        const inView = added.every((node) => {
-          const block = document.querySelector(`.react-flow__node[data-id="${CSS.escape(node.id)}"]`)?.getBoundingClientRect();
-          return block && block.left >= room.left && block.right <= room.right && block.top >= room.top && block.bottom <= room.bottom;
-        });
-        if (inView) return;
-        if (added.length > 1) return void fitView({ duration: 300, maxZoom: 1, padding: 0.1 });
-        const { x, y, width, height } = boundsOf(asCanvas(added, []).nodes);
-        void setCenter(x + width / 2, y + height / 2, { zoom: getViewport().zoom, duration: 300 });
-      }, 150);
+        // As little as it takes for the boxes of what came in to be whole in view, with every box that
+        // was whole in view before. When they do not fit at this zoom, it zooms out until they do.
+        const canvas = asCanvas(getNodes(), edgesNow.current);
+        const { x: left, y: top, zoom } = getViewport();
+        const view = { x: -left / zoom, y: -top / zoom, width: room.width / zoom, height: room.height / zoom };
+        const inside = (box: { x: number; y: number; width: number; height: number }) => box.x >= view.x - 1 && box.y >= view.y - 1 && box.x + box.width <= view.x + view.width + 1 && box.y + box.height <= view.y + view.height + 1;
+        const wanted = workflows(canvas)
+          .map((members) => ({ members, box: boxOf(canvas, members, false) }))
+          .filter(({ members, box }) => members.some((id) => added.some((node) => node.id === id)) || inside(box))
+          .map(({ box }) => box);
+        const mine = workflows(canvas).filter((members) => members.some((id) => added.some((node) => node.id === id))).map((members) => boxOf(canvas, members, false));
+        if (mine.every(inside)) return;
+        const all = { x: Math.min(...wanted.map((box) => box.x)) - 24, y: Math.min(...wanted.map((box) => box.y)) - 24, right: Math.max(...wanted.map((box) => box.x + box.width)) + 24, bottom: Math.max(...wanted.map((box) => box.y + box.height)) + 24 };
+        const [width, height] = [all.right - all.x, all.bottom - all.y];
+        if (width > view.width || height > view.height) return void fitBounds({ x: all.x, y: all.y, width, height }, { duration: 300, padding: 0 });
+        const dx = all.x < view.x ? view.x - all.x : all.right > view.x + view.width ? view.x + view.width - all.right : 0;
+        const dy = all.y < view.y ? view.y - all.y : all.bottom > view.y + view.height ? view.y + view.height - all.bottom : 0;
+        void setViewport({ x: left + dx * zoom, y: top + dy * zoom, zoom }, { duration: 300 });
+      }, 250);
     },
-    [phone, bringIntoView, focusNew, getNodes, fitView, setCenter, getViewport],
+    [phone, bringIntoView, focusNew, getNodes, fitBounds, setViewport, getViewport],
   );
 
   // A failed step, chosen with its Output open.

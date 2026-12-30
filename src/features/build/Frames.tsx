@@ -1,6 +1,7 @@
-import { ViewportPortal } from '@xyflow/react';
+import { useKeyPress, useReactFlow, useStoreApi, ViewportPortal } from '@xyflow/react';
 import { useRef, useState } from 'react';
-import { boundsOf, workflows } from '../../core/workflow/graph';
+import { linesSpan } from '../../core/workflow/apart';
+import { BLOCK_HEIGHT, BLOCK_WIDTH, boundsOf, workflows } from '../../core/workflow/graph';
 import { workflowLacks } from '../../core/workflow/lacks';
 import { nameOf, rename, type Names } from '../../core/workflow/names';
 import { triedStep } from '../../core/workflow/tryTool';
@@ -30,6 +31,23 @@ export const frameAround = (bounds: Box, phone: boolean): Box => {
   return { x: bounds.x + (bounds.width - width) / 2, y: bounds.y - head, width, height: bounds.height + head + PAD };
 };
 
+// The box of a workflow: its frame, with room for its lines above and under the blocks, and for
+// the button at the foot of a try that can join another workflow.
+export function boxOf(canvas: Canvas, members: string[], phone: boolean, joins = false): Box {
+  // Only the blocks and lines of this workflow, so that the lines of a large canvas are not looked through for each box.
+  const inside = new Set(members);
+  const own = { nodes: canvas.nodes.filter((node) => inside.has(node.id)), edges: canvas.edges.filter((edge) => inside.has(edge.target)) };
+  const bounds = boundsOf(own.nodes);
+  const lines = linesSpan(own, members, { width: BLOCK_WIDTH, height: BLOCK_HEIGHT });
+  // The span is worked out from 21 points of the curve, which can miss its top by a fraction of a pixel.
+  const top = Math.min(bounds.y, lines.top - 1);
+  const bottom = Math.max(bounds.y + bounds.height, lines.bottom + 1);
+  const frame = frameAround({ ...bounds, y: top, height: bottom - top }, phone);
+  return joins ? { ...frame, height: frame.height + (phone ? PHONE_FOOT : FOOT) } : frame;
+}
+
+type At = { x: number; y: number };
+
 interface FramesProps {
   canvas: Canvas;
   names: Names;
@@ -40,31 +58,75 @@ interface FramesProps {
   // Whether a tried step has a place in another workflow, and what asks where it goes.
   canJoin: (step: string) => boolean;
   join: (step: string) => void;
+  // Moves the blocks of a workflow by so much from where they were, and null when it is let go of.
+  moveBy: (members: string[], start: Map<string, At> | null, dx: number, dy: number) => void;
 }
 
 // A frame around each workflow, with its name, which changes there, and a play button when it has
 // steps. Under the name it says that it runs here, or the first thing it lacks.
-export function Frames({ canvas, names, setNames, run, stop, running, canJoin, join }: FramesProps) {
+export function Frames({ canvas, names, setNames, run, stop, running, canJoin, join, moveBy }: FramesProps) {
   const phone = useNarrow();
+  const { getZoom } = useReactFlow();
+  const store = useStoreApi();
+  // The box takes the workflow with it. A finger takes it only by its head, so that the rest of the
+  // box still moves the canvas, or a phone would have nowhere left to move it from.
+  const held = useRef<{ pointer: number; x: number; y: number; start: Map<string, At>; moved: boolean } | null>(null);
+  // With Shift down the box lets the pointer through to the canvas, which chooses the blocks it goes around.
+  const choosing = useKeyPress('Shift');
+  const letGo = (members: string[]) => {
+    if (held.current?.moved) moveBy(members, null, 0, 0);
+    held.current = null;
+  };
+  // Only the finger that took the box moves it.
+  const drag = (members: string[], byHead: boolean) => ({
+    onPointerDown: (event: React.PointerEvent) => {
+      // React Flow's `nopan` also stops a finger from moving the canvas, so it is only there when the box takes it.
+      event.currentTarget.classList.toggle('nopan', event.pointerType !== 'touch' || byHead);
+      if (held.current && held.current.pointer !== event.pointerId) return;
+      if (event.button !== 0 || event.shiftKey || (event.pointerType === 'touch' && !byHead) || (event.target as HTMLElement).closest('button, input')) return;
+      held.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false, start: new Map(canvas.nodes.filter((node) => members.includes(node.id)).map((node) => [node.id, node.position])) };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove: (event: React.PointerEvent) => {
+      const at = held.current;
+      if (at?.pointer !== event.pointerId) return;
+      // The button came up where the page does not hear of it, as over the menu of a right click.
+      if (event.buttons === 0) return letGo(members);
+      const [dx, dy] = [event.clientX - at.x, event.clientY - at.y];
+      if (!at.moved && Math.hypot(dx, dy) < 4) return;
+      at.moved = true;
+      moveBy(members, at.start, dx / getZoom(), dy / getZoom());
+    },
+    onPointerUp: (event: React.PointerEvent) => {
+      if (held.current?.pointer !== event.pointerId) return;
+      if (!held.current.moved) store.getState().unselectNodesAndEdges();
+      letGo(members);
+    },
+    // The phone took the touch for itself, as when its notices come down.
+    onPointerCancel: (event: React.PointerEvent) => {
+      if (held.current?.pointer === event.pointerId) letGo(members);
+    },
+  });
   return (
     <ViewportPortal>
       {workflows(canvas).map((members) => {
         const nodes = canvas.nodes.filter((node) => members.includes(node.id));
-        const bounds = boundsOf(nodes);
         const runs = nodes.some((node) => node.type === 'workflowNode');
         const lack = runs ? workflowLacks(canvas, members, workflowRules)[0] : undefined;
         const name = nameOf(canvas, members, names);
         const tried = triedStep(canvas, members, names);
         const joins = tried !== null && canJoin(tried);
-        const around = frameAround(bounds, phone);
         const foot = phone ? PHONE_FOOT : FOOT;
-        const frame = joins ? { ...around, height: around.height + foot } : around;
+        const frame = boxOf(canvas, members, phone, joins);
         const isRunning = running?.includes(members[0]) ?? false;
         return (
           <div key={members[0]}>
+            {/* Under the lines and the blocks, so that a line can still be clicked. */}
             <div
-              className="pointer-events-none absolute box-border rounded-xl border border-solid border-ink/14"
-              style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
+              data-box={name}
+              {...drag(members, false)}
+              className={`${choosing ? 'pointer-events-none' : 'pointer-events-auto'} absolute box-border cursor-grab rounded-xl border border-solid border-ink/14 active:cursor-grabbing`}
+              style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height, zIndex: -1 }}
             />
             {joins && (
               <button
@@ -76,7 +138,12 @@ export function Frames({ canvas, names, setNames, run, stop, running, canJoin, j
                 Add to workflow
               </button>
             )}
-            <div className="pointer-events-auto absolute flex items-center gap-2 whitespace-nowrap" style={{ left: frame.x + INSET, top: frame.y + INSET, maxWidth: frame.width - INSET * 2 }}>
+            <div
+              data-box-head={name}
+              {...drag(members, true)}
+              className="pointer-events-auto absolute flex cursor-grab touch-none items-center gap-2 whitespace-nowrap active:cursor-grabbing"
+              style={{ left: frame.x + INSET, top: frame.y + INSET, width: frame.width - INSET * 2 }}
+            >
               {runs && isRunning && (
                 <button
                   type="button"

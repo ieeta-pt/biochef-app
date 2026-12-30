@@ -2,6 +2,7 @@ import { addEdge, applyEdgeChanges, applyNodeChanges, useReactFlow, useStoreApi 
 import type { Edge, EdgeChange, Node, NodeChange, Viewport, XYPosition } from '@xyflow/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { COMBINE_KINDS, COMBINE_NAMES } from '../../core/combine';
+import { keepApart } from '../../core/workflow/apart';
 import { resolveCollisions } from '../../core/workflow/collisions';
 import { BESIDE, besideWorkflows, BLOCK_HEIGHT, BLOCK_WIDTH, placeBeside, placeUnder, UNDER, workflows } from '../../core/workflow/graph';
 import { after, connectInput, connectionFits, connectionProblem, handlesOf, joinWhenAdded, landOn, type Landing } from '../../core/workflow/connections';
@@ -13,7 +14,7 @@ import { freeName, settleNames, type Names } from '../../core/workflow/names';
 import type { Notice } from '../../core/workflow/notices';
 import { needsFile, startingValues } from '../../core/workflow/parameters';
 import { setResult } from '../../core/workflow/results';
-import { exampleIn, exampleName, examplesFor, examplesOnlyFor, ownName, tryName } from '../../core/workflow/tryTool';
+import { exampleIn, exampleName, examplesFor, examplesOnlyFor, ownName, triedStep, tryName } from '../../core/workflow/tryTool';
 import type { Canvas, CanvasEdge, CanvasNode } from '../../core/workflow/types';
 import { loadDraft, saveDraft } from '../../services/drafts';
 import type { ReadFile } from '../../services/files';
@@ -22,6 +23,7 @@ import { getTool, loadTool, toolReferenceOf } from '../../services/registry/cata
 import type { Tool } from '../../services/registry/types';
 import { workflowRules } from '../../services/workflowRules';
 import { toast } from '../../ui/Toasts';
+import { boxOf } from './Frames';
 import { getTypeExampleInput } from '../../core/types/typeDefinitions';
 
 // Enough for two frames side by side, the head of one and the edge of the other.
@@ -69,7 +71,7 @@ type Where = { position?: XYPosition; from?: { node: string; handle: string }; a
 
 // The canvas, its names and its draft, and the ways to change them. `chosen` is the block the
 // person chose last, kept apart from whether a panel shows it.
-export function useWorkflow(chosen: string | null) {
+export function useWorkflow(chosen: string | null, phone = false) {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [names, setNames] = useState<Names>({});
@@ -92,6 +94,9 @@ export function useWorkflow(chosen: string | null) {
   const namesNow = useRef(names);
   namesNow.current = names;
   const adding = useRef(new Set<string>());
+  // The block moved or added last. Its workflow stays where the person put it when boxes meet.
+  const heldBlock = useRef<string | null>(null);
+  const [draggingBox, setDraggingBox] = useState(false);
   const before = useRef<Canvas | null>(null);
 
   const show = useCallback(
@@ -171,9 +176,29 @@ export function useWorkflow(chosen: string | null) {
     }
   }, [nodes, edges, names, testWith, opened, getViewport]);
 
-  const onNodesChange = useCallback((changes: NodeChange[]) => setNodes((previous) => applyNodeChanges(changes, previous)), []);
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    // Dragged, or moved with the arrow keys.
+    for (const change of changes) if (change.type === 'position') heldBlock.current = change.id;
+    setNodes((previous) => applyNodeChanges(changes, previous));
+  }, []);
   const onEdgesChange = useCallback((changes: EdgeChange[]) => setEdges((previous) => applyEdgeChanges(changes, previous)), []);
-  const settle = useCallback(() => setNodes((previous) => resolveCollisions(previous, { maxIterations: 100, overlapThreshold: 0.5, margin: 5 })), []);
+  // Blocks of one workflow do not cover each other. Between workflows, the boxes see to it.
+  const settle = useCallback(
+    () =>
+      setNodes((previous) => {
+        const placed = new Map(workflows(asCanvas(previous, latest.current.edges)).flatMap((members) => resolveCollisions(previous.filter((node) => members.includes(node.id)), { maxIterations: 100, overlapThreshold: 0.5, margin: 5 })).map((node) => [node.id, node]));
+        return previous.map((node) => placed.get(node.id) ?? node);
+      }),
+    [],
+  );
+
+  // The blocks of a workflow taken by its box, from where they were. Null when it is let go of.
+  const moveBy = useCallback((members: string[], start: Map<string, XYPosition> | null, dx: number, dy: number) => {
+    if (!start) return setDraggingBox(false);
+    setDraggingBox(true);
+    heldBlock.current = members[0];
+    setNodes((previous) => previous.map((node) => { const from = start.get(node.id); return from ? { ...node, position: { x: from.x + dx, y: from.y + dy } } : node; }));
+  }, []);
 
   const centre = useCallback((): XYPosition => {
     const rect = store.getState().domNode?.getBoundingClientRect();
@@ -192,6 +217,7 @@ export function useWorkflow(chosen: string | null) {
   // a try put there leaves with its line, when that was its last. With a tool let go of on that line
   // (`between`) it stays, because it feeds the tool now.
   const connect = useCallback((edge: CanvasEdge, between = false) => {
+    heldBlock.current = edge.target;
     const leaves = between ? null : exampleLeft(edge);
     if (leaves) setNodes((previous) => previous.filter((node) => node.id !== leaves));
     const sameInput = (other: Edge) => other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null);
@@ -212,13 +238,8 @@ export function useWorkflow(chosen: string | null) {
       const under = source && joining ? placeUnder(canvas, source, size) : undefined;
       const alone = position ?? under ?? besideWorkflows(canvas, { ...centre(), ...size }, FRAME_ROOM);
       const placed = { ...node, position: alone, selected: choose } as CanvasNode;
-      setNodes((previous) =>
-        resolveCollisions([...(choose ? previous.map((other) => ({ ...other, selected: false })) : previous), placed as unknown as Node], {
-          maxIterations: 100,
-          overlapThreshold: 0.5,
-          margin: 5,
-        }),
-      );
+      heldBlock.current = placed.id;
+      setNodes((previous) => [...(choose ? previous.map((other) => ({ ...other, selected: false })) : previous), placed as unknown as Node]);
       if (!source || !joining) return;
       if ('edge' in joining) connect(joining.edge);
       else setChoice({ source: source.id, sourceHandle: joining.choose.sourceHandle, target: placed.id, tool: placed.data.label, inputs: joining.choose.inputs });
@@ -430,6 +451,7 @@ export function useWorkflow(chosen: string | null) {
         return block;
       });
       if (!asked) setChoice(null);
+      heldBlock.current = target?.id ?? placed[0]?.id ?? null;
       // The step stays chosen, for its next input. Text to type is chosen itself, to be typed.
       const typing = data.some(needsFile);
       const chosenId = !choose ? null : target && !typing ? target.id : placed[0]?.id;
@@ -597,13 +619,25 @@ export function useWorkflow(chosen: string | null) {
     const joining = joinWhenAdded(source, step, rest.edges, workflowRules, place.handle);
     const at = placeUnder(rest, source, { width: step.measured?.width ?? BLOCK_WIDTH, height: step.measured?.height ?? BLOCK_HEIGHT });
     setChoice(null);
+    heldBlock.current = place.node;
     setNodes((previous) => previous.filter((node) => !examples.has(node.id)).map((node) => (node.id === id ? { ...node, position: at, selected: true } : { ...node, selected: false })));
     setEdges((previous) => previous.filter((edge) => !examples.has(edge.source)));
     if (joining && 'edge' in joining) connect(joining.edge);
     else if (joining) setChoice({ source: source.id, sourceHandle: joining.choose.sourceHandle, target: id, tool: step.data.label, inputs: joining.choose.inputs });
   }, [connect]);
 
+  // The boxes keep apart. Once nobody is dragging and every block has its size, what the workflow
+  // touched last runs into goes aside, whole.
+  useEffect(() => {
+    if (!opened || draggingBox || nodes.some((node) => node.dragging || !node.measured?.width)) return;
+    const canvas = asCanvas(nodes, edges);
+    const moved = keepApart(canvas, (members) => { const tried = triedStep(canvas, members, names); return boxOf(canvas, members, phone, tried !== null && canJoin(tried)); }, heldBlock.current);
+    if (moved.size === 0) return;
+    setNodes((previous) => previous.map((node) => { const by = moved.get(node.id); return by ? { ...node, position: { x: node.position.x + by.x, y: node.position.y + by.y } } : node; }));
+  }, [opened, draggingBox, nodes, edges, names, phone, canJoin]);
+
   return {
+    moveBy,
     placesOf,
     canJoin,
     joinTried,

@@ -3,8 +3,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowFile } from '../../core/workflow/file';
+import type { Canvas } from '../../core/workflow/types';
 import type { ReadFile } from '../../services/files';
 import type { Tool } from '../../services/registry/types';
+import { boxOf } from './Frames';
 import { StepPicker } from './StepPicker';
 import { useWorkflow } from './useWorkflow';
 
@@ -648,5 +650,105 @@ describe('a tool let go of on the canvas', () => {
     const said = await drop('Calls', { into: line.id });
     expect(said).toMatch(/takes FASTA/);
     expect(workflow.edges).toEqual([line]);
+  });
+});
+
+describe('the boxes of workflows', () => {
+  const template: WorkflowFile = {
+    nodes: [
+      { id: 'in', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', outputs: { out: { kind: 'text', data: '>a\nACGT' } } } },
+      { id: 'two', type: 'workflowNode', position: { x: 0, y: 140 }, data: { label: 'Align (minimap2)' } },
+    ],
+    edges: [{ id: 'e', source: 'in', sourceHandle: 'out', target: 'two', targetHandle: 'reads' }],
+  };
+  const at = (id: string) => workflow.nodes.find((node) => node.id === id)!.position;
+  const measure = () => act(() => workflow.onNodesChange(workflow.nodes.map((node) => ({ type: 'dimensions', id: node.id, dimensions: { width: 150, height: 62 }, setAttributes: true }))));
+  const drag = (id: string, position: { x: number; y: number }, dragging: boolean) => act(() => workflow.onNodesChange([{ type: 'position', id, position, dragging }]));
+  // Two workflows, the second a little way to the right of the first.
+  async function two() {
+    act(() => workflow.remove('input-1'));
+    act(() => void workflow.bring(template, 'One'));
+    act(() => void workflow.bring(template, 'Two'));
+    await settle();
+    return workflow.nodes.map((node) => node.id);
+  }
+  // How far apart the boxes of the two workflows are: the larger of the gaps across and down.
+  const apart = () => {
+    const ids = workflow.nodes.map((node) => node.id);
+    const canvas = { nodes: workflow.nodes, edges: workflow.edges } as unknown as Canvas;
+    const [one, other] = [ids.slice(0, 2), ids.slice(2)].map((members) => boxOf(canvas, members, false));
+    return Math.max(other.x - (one.x + one.width), one.x - (other.x + other.width), other.y - (one.y + one.height), one.y - (other.y + other.height));
+  };
+
+  it('moves the one that is run into aside, whole, 16 px away, and leaves where it was put the one that was moved', async () => {
+    const [a, b, c, d] = await two();
+    measure();
+    await settle();
+    const shape = (x: string, y: string) => [Math.round(at(y).x - at(x).x), Math.round(at(y).y - at(x).y)];
+    const [stays, theirs] = [at(d), shape(a, b)];
+    const onto = { x: at(b).x + 40, y: at(b).y - 30 };
+    drag(c, onto, true);
+    await settle();
+    // Nothing goes away while the block is held.
+    expect(apart()).toBeLessThan(0);
+    drag(c, onto, false);
+    await settle();
+    expect(at(c)).toEqual(onto);
+    expect(at(d)).toEqual(stays);
+    expect(shape(a, b)).toEqual(theirs);
+    expect(Math.round(apart())).toBe(16);
+  });
+
+  it('waits until every block has its size', async () => {
+    const [, b, c] = await two();
+    const onto = { x: at(c).x, y: at(c).y };
+    drag(b, onto, true);
+    drag(b, onto, false);
+    await settle();
+    expect(at(c)).toEqual(onto);
+  });
+
+  it('pushes apart only the blocks of the same workflow when one is let go of on another', async () => {
+    const [, b, c] = await two();
+    const was = at(c);
+    drag(b, { ...was }, false);
+    act(() => workflow.settle());
+    await settle();
+    expect(at(c)).toEqual(was);
+  });
+
+  it('leaves a block moved with the arrow keys where they put it, and moves the other workflow aside', async () => {
+    const [a, , c] = await two();
+    measure();
+    await settle();
+    drag(c, at(c), true);
+    drag(c, at(c), false);
+    await settle();
+    const onto = { x: at(c).x - 20, y: at(a).y };
+    const was = at(c);
+    drag(a, onto, false);
+    await settle();
+    expect(at(a)).toEqual(onto);
+    expect(at(c)).not.toEqual(was);
+  });
+
+  it('takes the whole workflow with its box, and moves the others aside only once it is let go of', async () => {
+    const [a, b, c, d] = await two();
+    measure();
+    await settle();
+    const start = new Map([a, b].map((id) => [id, at(id)]));
+    const from = at(a);
+    const by = at(c).x - from.x;
+    act(() => workflow.moveBy([a, b], start, by, 0));
+    await settle();
+    expect(at(a)).toEqual({ x: from.x + by, y: from.y });
+    expect(at(b).x - at(a).x).toBe(start.get(b)!.x - start.get(a)!.x);
+    const c0 = at(c);
+    expect(c0.x).toBe(from.x + by);
+    act(() => workflow.moveBy([a, b], null, 0, 0));
+    await settle();
+    expect(at(a)).toEqual({ x: from.x + by, y: from.y });
+    expect(at(c)).not.toEqual(c0);
+    expect(at(d).x - at(c).x).toBe(0);
   });
 });
