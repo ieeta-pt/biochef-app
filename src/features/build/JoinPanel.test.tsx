@@ -18,7 +18,7 @@ vi.mock('../../services/registry/catalog', () => ({
   catalogueTools: () => [],
   toolReferenceOf: (tool: Tool) => tool.repo,
 }));
-vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: () => undefined }));
+vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: () => undefined, savedText: () => null }));
 vi.mock('../../ui/Toasts', () => ({ toast: () => '' }));
 const saved = vi.hoisted(() => ({ files: [] as unknown[][] }));
 vi.mock('../../services/files', async (original) => ({ ...(await original<object>()), download: (...file: unknown[]) => saved.files.push(file) }));

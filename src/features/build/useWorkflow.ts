@@ -16,7 +16,7 @@ import { needsFile, startingValues } from '../../core/workflow/parameters';
 import { setResult } from '../../core/workflow/results';
 import { exampleIn, exampleName, examplesFor, examplesOnlyFor, ownName, triedStep, tryName } from '../../core/workflow/tryTool';
 import type { Canvas, CanvasEdge, CanvasNode } from '../../core/workflow/types';
-import { loadDraft, saveDraft } from '../../services/drafts';
+import { loadDraft, savedText, saveDraft } from '../../services/drafts';
 import type { ReadFile } from '../../services/files';
 import { openWorkflow } from '../../services/openWorkflow';
 import { getTool, loadTool, toolReferenceOf } from '../../services/registry/catalog';
@@ -71,6 +71,14 @@ type Where = { position?: XYPosition; from?: { node: string; handle: string }; a
 
 // The canvas, its names and its draft, and the ways to change them. `chosen` is the block the
 // person chose last, kept apart from whether a panel shows it.
+// The canvas as it was last saved, with what the tests gave and where the person was, kept while the
+// page of the browser is open, so that going to another page and back shows it all as it was.
+// `text` is what was written then. When it is no longer what is saved, another window changed it,
+// and what is saved opens.
+let kept: { text: string | null; nodes: Node[]; edges: Edge[]; names: Names; testWith: TestWith; viewport: Viewport } | null = null;
+// A test stops when the builder is left, so a step kept while it ran no longer runs.
+const quiet = (node: Node): Node => ({ ...node, dragging: false, ...(node.type === 'workflowNode' ? { data: { ...node.data, isRunning: false, progress: undefined } } : {}) });
+
 export function useWorkflow(chosen: string | null, phone = false) {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
@@ -119,7 +127,10 @@ export function useWorkflow(chosen: string | null, phone = false) {
     async (without: string[] = []) => {
       const mine = ++turn.current;
       setNotLoaded([]);
-      const draft = await loadDraft();
+      const last = kept && savedText() === kept.text ? kept : null;
+      // What is kept still goes through openWorkflow, because each page reads the catalogue anew and
+      // the tools come back without their recipe.
+      const draft = last ? { canvas: { ...asCanvas(last.nodes.map(quiet), last.edges), names: last.names, testWith: last.testWith, viewport: last.viewport } } : await loadDraft();
       if (mine !== turn.current) return;
       if (draft && 'error' in draft) {
         toast({ title: 'The workflow saved in this browser could not be opened.', body: draft.error, kind: 'error' });
@@ -162,12 +173,15 @@ export function useWorkflow(chosen: string | null, phone = false) {
   const saveFailureShown = useRef(false);
   useEffect(() => {
     if (!opened) return;
+    const now = { nodes, edges, names, testWith, viewport: getViewport() };
     try {
-      saveDraft({ ...asCanvas(nodes, edges), viewport: getViewport(), names, testWith });
+      kept = { text: saveDraft({ ...now, ...asCanvas(nodes, edges) }), ...now };
       setSavedAt(new Date());
       setSaveFailed(false);
       saveFailureShown.current = false;
     } catch (error) {
+      // It is kept all the same, over what was saved last, so that only a reload loses it, as the notice says.
+      kept = { text: kept?.text ?? null, ...now };
       setSaveFailed(true);
       if (!saveFailureShown.current) {
         saveFailureShown.current = true;

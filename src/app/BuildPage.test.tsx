@@ -22,6 +22,7 @@ vi.mock('../services/drafts', () => ({
   // Both openings of a page mounted twice start before either ends.
   loadDraft: async () => (drafts.open ? { canvas: structuredClone(drafts.open) } : null),
   saveDraft: (canvas: WorkflowFile) => drafts.saved.push(canvas),
+  savedText: () => null,
 }));
 const template = { file: 'read-mapping.json', name: 'Read mapping', sentence: 'Maps reads.', takes: ['FASTQ'], group: 'Reads' };
 vi.mock('../services/templates', () => ({

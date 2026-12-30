@@ -16,7 +16,7 @@ vi.mock('../../services/registry/catalog', () => ({
   toolReferenceOf: (each: Tool) => each.repo,
 }));
 const draft = vi.hoisted(() => ({ canvas: null as WorkflowFile | null }));
-vi.mock('../../services/drafts', () => ({ loadDraft: async () => (draft.canvas ? { canvas: draft.canvas } : null), saveDraft: () => undefined }));
+vi.mock('../../services/drafts', () => ({ loadDraft: async () => (draft.canvas ? { canvas: draft.canvas } : null), saveDraft: () => undefined, savedText: () => null }));
 const toasts = vi.hoisted(() => [] as string[]);
 vi.mock('../../ui/Toasts', () => ({ toast: (notice: { title: string }) => toasts.push(notice.title) }));
 

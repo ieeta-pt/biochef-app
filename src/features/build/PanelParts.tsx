@@ -94,3 +94,12 @@ export function TestIt({ id, canvas, phone, before }: { id: string; canvas: Canv
     </Button>
   );
 }
+
+// Over a result that something changed under, in the Output of a step and of a block that joins.
+export function BeforeTheChange() {
+  return (
+    <p role="status" className="m-0 rounded-lg bg-warn-bg px-3 py-2 text-[13px] leading-[18px] text-warn">
+      This is from before you changed it. Run it again to see what it gives now.
+    </p>
+  );
+}

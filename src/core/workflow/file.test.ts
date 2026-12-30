@@ -213,3 +213,19 @@ describe('a JSON file let go of on the canvas', () => {
     expect(looksLikeWorkflow('{"a": ')).toBe(false);
   });
 });
+
+describe('a workflow file written with results on the canvas', () => {
+  it('is the same, byte for byte, as one written without them', () => {
+    const rules = { toolOf: (name: string) => (name === 'bcftools view' ? { io: { outputs: [{ name: 'out', types: ['VCF'] }] } } : undefined) };
+    const tested = {
+      ...canvas,
+      nodes: canvas.nodes.map((node) =>
+        node.type === 'workflowNode'
+          ? { ...node, data: { ...node.data, outputs: { out: { kind: 'text', data: '##fileformat=VCFv4.2\n' } }, run: { failed: false, message: '', log: 'ran' }, nodeRuns: [], progress: 'Node 1, 1 of 2', ran: { tool: 'x', values: '[]', inputs: [] } } }
+          : node,
+      ),
+    } as typeof canvas;
+    expect(toFile(tested, { withData: true, rules })).toBe(toFile(canvas, { withData: true, rules }));
+    expect(toFile(tested, { withData: false, rules })).toBe(toFile(canvas, { withData: false, rules }));
+  });
+});
