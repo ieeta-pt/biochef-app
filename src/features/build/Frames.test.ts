@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { frameAround } from './Frames';
 
-vi.mock('../../services/registry/catalog', () => ({ toolHasNoInputs: () => false }));
+vi.mock('../../services/registry/catalog', () => ({ getTool: () => undefined }));
 
 describe('the frame around a workflow', () => {
   it('leaves 24 px around the blocks, and more above them for its head', () => {

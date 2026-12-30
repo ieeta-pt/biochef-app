@@ -368,15 +368,17 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
 
   // A file, a template or the draft opens with openWorkflow, which says what changed since it was
   // saved. A file or a template joins the canvas beside what is there.
-  const bring = async (saved: WorkflowFile, name?: string): Promise<boolean> => {
+  // Gives the blocks that joined, or null when it did not open.
+  const bring = async (saved: WorkflowFile, name?: string): Promise<string[] | null> => {
     const result = await openWorkflow(saved);
     if ('notLoaded' in result) {
       toast({ title: `${listed(result.notLoaded)} could not be loaded, so the workflow was not opened. Try again in a moment.`, kind: 'error' });
-      return false;
+      return null;
     }
-    showAdded(workflow.bring(result.canvas, name));
+    const added = workflow.bring(result.canvas, name);
+    showAdded(added);
     showNotices(result.notices);
-    return true;
+    return added;
   };
 
   const importText = async (text: string) => {
@@ -385,7 +387,8 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
       toast({ title: read.error, kind: 'error' });
       return;
     }
-    if (await bring(read.canvas)) toast({ title: 'Workflow imported successfully' });
+    const added = await bring(read.canvas);
+    if (added) toast(added.length > 0 ? { title: 'Workflow imported successfully' } : { title: 'There is nothing in that file to put on the canvas.', kind: 'error' });
   };
 
   const importWorkflow = async () => {

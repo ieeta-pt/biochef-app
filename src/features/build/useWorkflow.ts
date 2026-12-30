@@ -139,6 +139,11 @@ export function useWorkflow(chosen: string | null) {
     });
   }, [nodes, edges, opened]);
 
+  // The question of which input takes a line goes when one of its two blocks leaves the canvas.
+  useEffect(() => {
+    if (choice && !(nodes.some((node) => node.id === choice.source) && nodes.some((node) => node.id === choice.target))) setChoice(null);
+  }, [choice, nodes]);
+
   const saveFailureShown = useRef(false);
   useEffect(() => {
     if (!opened) return;
@@ -167,16 +172,17 @@ export function useWorkflow(chosen: string | null) {
     return { x: middle.x - BLOCK_WIDTH / 2, y: middle.y - BLOCK_HEIGHT / 2 };
   }, [store, screenToFlowPosition]);
 
-  // A block that joins takes from one output only, so a new edge to it takes the place of the old.
+  // An input takes from one place only, so a new edge to it takes the place of the old.
   const connect = useCallback((edge: CanvasEdge) => {
-    const joins = latest.current.nodes.some((node) => node.id === edge.target && node.type === 'combineNode');
-    setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, joins ? previous.filter((other) => other.target !== edge.target) : previous));
+    const sameInput = (other: Edge) => other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null);
+    setEdges((previous) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, previous.filter((other) => !sameInput(other))));
   }, []);
 
   // A new block goes where it was dropped, or under the one it joins, or in the middle.
   // A data block is never joined to anything by itself.
   const insert = useCallback(
     (node: CanvasNode, { position, from, choose = true }: { position?: XYPosition; from?: { node: string; handle: string }; choose?: boolean }) => {
+      setChoice(null);
       const { nodes: current, edges: currentEdges, chosen: chosenId } = latest.current;
       const sourceId = from?.node ?? (position ? undefined : chosenId ?? undefined);
       const source = current.find((candidate) => candidate.id === sourceId) as unknown as CanvasNode | undefined;
@@ -268,6 +274,7 @@ export function useWorkflow(chosen: string | null) {
       } as CanvasNode;
       const joins = examples.map((example, index) => ({ id: `${data[index].id}-${step.id}-${example.input}`, type: 'workflowEdge', source: data[index].id, sourceHandle: 'out', target: step.id, targetHandle: example.input }) as Edge);
       const added = [...data, step];
+      setChoice(null);
       setNodes((previous) => [...(untouched ? [] : previous.map((node) => ({ ...node, selected: false }))), ...asNodes(added)]);
       setEdges((previous) => [...(untouched ? [] : previous), ...joins]);
       setNames((previous) => ({ ...previous, [added[0].id]: tryName(tool.name) }));
@@ -288,6 +295,7 @@ export function useWorkflow(chosen: string | null) {
       const nodes = untouched ? fresh.nodes : placeBeside(current, fresh.nodes, centre(), { width: BLOCK_WIDTH, height: BLOCK_HEIGHT }, FRAME_ROOM);
       const named = Object.keys(fresh.names ?? {}).length > 0;
       const top = [...nodes].sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)[0];
+      setChoice(null);
       setNodes((previous) => [...(untouched ? [] : previous.map((node) => ({ ...node, selected: false }))), ...asNodes(nodes.map((node) => ({ ...node, selected: false })))]);
       setEdges((previous) => [...(untouched ? [] : previous), ...asEdges(fresh.edges.map((edge) => ({ ...edge, type: 'workflowEdge' })))]);
       const wanted = named ? fresh.names! : name && top ? { [top.id]: name } : {};
@@ -350,6 +358,7 @@ export function useWorkflow(chosen: string | null) {
         canvas.nodes.push({ ...node, measured: size });
         return node;
       });
+      setChoice(null);
       setNodes((previous) => [...(choose ? previous.map((node) => ({ ...node, selected: false })) : previous), ...asNodes(added)]);
       return added.map((node) => node.id);
     },
@@ -431,6 +440,9 @@ export function useWorkflow(chosen: string | null) {
     setChoice(null);
   }, []);
 
+  // Asks which input of a block takes a line, when more than one could.
+  const askWhich = useCallback((asked: Choice) => setChoice(asked), []);
+
   const choose = useCallback(
     (input: string | null) => {
       const there = (id: string) => latest.current.nodes.some((node) => node.id === id);
@@ -475,5 +487,6 @@ export function useWorkflow(chosen: string | null) {
     addNodeFiles,
     removeNodeFile,
     choose,
+    askWhich,
   };
 }

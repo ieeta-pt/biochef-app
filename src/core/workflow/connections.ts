@@ -113,14 +113,6 @@ export function cutLooseEdges(canvas: Canvas, rules: Pick<Rules, 'toolOf'>): { e
   return { edges, cut };
 }
 
-// Every edge between two nodes of the workflow fits.
-export function workflowFits(canvas: Canvas, members: string[], rules: Rules): boolean {
-  const nodeOf = (id: string) => canvas.nodes.find((node) => node.id === id);
-  return canvas.edges
-    .filter((edge) => members.includes(edge.source) && members.includes(edge.target))
-    .every((edge) => connectionFits(nodeOf(edge.source), edge.sourceHandle, nodeOf(edge.target), edge.targetHandle, rules));
-}
-
 // How a node added after a chosen one joins it: by itself when one input fits, or by asking which
 // when several do, since the first would be a guess and a wrong edge is easy to miss. An output
 // that feeds nothing comes first, and one in use can feed one more step. `sourceHandle` keeps it
@@ -141,6 +133,28 @@ export function joinWhenAdded(chosen: CanvasNode, added: CanvasNode, edges: Canv
     return { edge: { source: chosen.id, sourceHandle: handle, target: added.id, targetHandle: fitting[0] } };
   }
   return null;
+}
+
+// Where a line pulled from an output and let go of over a block goes: to the input that takes it,
+// an empty one before one that has data already. When more than one empty input takes it, the
+// person chooses. Otherwise, why it cannot go there.
+export type Landing = { edge: CanvasEdge } | { choose: { sourceHandle: string; inputs: string[] } } | { problem: string };
+
+export function landOn(canvas: Canvas, giver: CanvasNode, sourceHandle: string, target: CanvasNode, rules: Rules): Landing {
+  const loop = loopProblem(canvas, giver.id, target.id);
+  if (loop) return { problem: loop };
+  const [inputs] = handlesOf(target, rules);
+  if (inputs.length === 0) return { problem: `${target.data.label} takes nothing in.` };
+  const fitting = inputs.filter((input) => connectionFits(giver, sourceHandle, target, input, rules));
+  if (fitting.length === 0) {
+    const problem = connectionProblem(giver, sourceHandle, target, inputs[0], rules);
+    return { problem: problem ?? `${target.data.label} does not take what this gives.` };
+  }
+  const fed = (input: string | undefined) => canvas.edges.some((edge) => edge.target === target.id && (edge.targetHandle ?? undefined) === input);
+  const empty = fitting.filter((input) => !fed(input));
+  const choices = empty.length > 0 ? empty : fitting;
+  if (choices.length > 1) return { choose: { sourceHandle, inputs: choices.filter((input): input is string => input !== undefined) } };
+  return { edge: { source: giver.id, sourceHandle, target: target.id, targetHandle: choices[0] ?? null } };
 }
 
 // The edge made by itself when a node is added below a chosen one, if there is one.
@@ -176,8 +190,8 @@ export interface Source {
   label: string;
 }
 
-// The steps that come after a block, so that none of them can feed it.
-function after(canvas: Canvas, id: string): Set<string> {
+// The block and the steps that come after it, so that none of them can feed it.
+export function after(canvas: Pick<Canvas, 'edges'>, id: string): Set<string> {
   const found = new Set<string>([id]);
   const queue = [id];
   while (queue.length > 0) {
@@ -211,6 +225,13 @@ export function sourcesFor(canvas: Canvas, step: string, input: string, rules: R
     }
   }
   return sources;
+}
+
+// Why a line from one block to another would make a loop, or null when it would not.
+export function loopProblem(canvas: Canvas, source: string, target: string): string | null {
+  if (!after(canvas, target).has(source)) return null;
+  const label = (id: string) => canvas.nodes.find((node) => node.id === id)?.data.label ?? id;
+  return source === target ? `${label(source)} cannot feed itself.` : `${label(source)} comes after ${label(target)}, so it cannot feed it.`;
 }
 
 // The edges with one input of a step fed by another output, or by nothing.

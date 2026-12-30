@@ -7,7 +7,7 @@ import { seconds } from '../../core/workflow/run';
 import type { CanvasNode } from '../../core/workflow/types';
 import { runTools, Stopped } from '../../services/browserRuntime';
 import { workflowRules } from '../../services/workflowRules';
-import { toast } from '../../ui/Toasts';
+import { closeToast, toast as show, type ToastOptions } from '../../ui/Toasts';
 import { asCanvas } from './useWorkflow';
 
 interface Running {
@@ -29,6 +29,9 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
   const [running, setRunning] = useState<string[] | null>(null);
   const controller = useRef<AbortController | null>(null);
   const stop = useCallback(() => controller.current?.abort(), []);
+  // A new test takes away what the last one said, so that an old error is not left beside a new result.
+  const said = useRef<string[]>([]);
+  const toast = useCallback((notice: ToastOptions) => void said.current.push(show(notice)), []);
 
   const run = useCallback(
     async (members: string[]) => {
@@ -36,6 +39,7 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
         toast({ title: 'A workflow is running. Stop it before you test another.', kind: 'error' });
         return;
       }
+      for (const id of said.current.splice(0)) closeToast(id);
       const canvas = asCanvas(latest.current.nodes, latest.current.edges);
       const perNode = latest.current.testWith === 'files' && hasFiles(canvas, members);
       const aborter = new AbortController();
@@ -86,7 +90,8 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
         setRunning(null);
       }
       if ('reason' in tested) {
-        toast({ title: tested.reason, body: tested.why, kind: 'error' });
+        const { step } = tested;
+        toast({ title: tested.reason, body: tested.why, kind: 'error', actions: step ? [{ label: 'Show the step', onClick: () => showStep(step) }] : undefined });
         return;
       }
       const again = () => run(members);
@@ -111,7 +116,7 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
       const on = data.length > 0 ? ` on ${listed([...new Set(data)])}` : '';
       toast({ title: `Tested${on} in ${time}`, body: SEE_OUTPUT });
     },
-    [update, showStep],
+    [update, showStep, toast],
   );
   return { run, stop, running };
 }

@@ -41,6 +41,19 @@ beforeEach(() => {
 });
 
 describe('opening a saved workflow', () => {
+  it('opens a workflow with a loop without the line that closes it', async () => {
+    const { canvas, notices } = await opened({ ...saved, edges: [edge('Sort', 'Cut'), edge('Cut', 'o', 'out', null), edge('Cut', 'Sort')] });
+    expect(pairs(canvas)).toEqual(['Sort>Cut', 'Cut>o']);
+    expect(notices.map((notice) => notice.text)).toEqual(['A line from Cut back to Sort was left out, because it made a loop.']);
+  });
+
+  it('opens two lines in the same input with the last one', async () => {
+    const two = { ...saved, nodes: [...saved.nodes, { id: 'j', type: 'inputWorkflowNode' as const, position: { x: 0, y: 0 }, data: { label: 'Input', fileName: 'dois.fa' } }], edges: [...saved.edges, edge('j', 'Sort')] };
+    const { canvas, notices } = await opened(two);
+    expect(pairs(canvas)).toEqual(['Sort>Cut', 'Cut>o', 'j>Sort']);
+    expect(notices.map((notice) => notice.text)).toEqual(['Sort took two things in the same input. The line from Input was left out.']);
+  });
+
   it('brings all of it, and asks for each tool once', async () => {
     const twice = { ...saved, nodes: [...saved.nodes, { ...step('Sort'), id: 'Sort-2' }] };
     const { canvas, notices } = await opened(twice);

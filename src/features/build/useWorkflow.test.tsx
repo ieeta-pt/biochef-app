@@ -18,7 +18,6 @@ vi.mock('../../services/registry/catalog', () => ({
   getAllTools: () => registry.tools,
   catalogueTools: () => registry.tools.map((tool) => ({ name: tool.name, repo: tool.repo })),
   toolReferenceOf: (tool: Tool) => tool.repo,
-  toolHasNoInputs: () => false,
 }));
 const drafts = vi.hoisted(() => [] as { testWith?: string }[]);
 vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: (canvas: { testWith?: string }) => drafts.push(canvas) }));
@@ -101,6 +100,24 @@ describe('adding a step', () => {
     await settle();
     expect(workflow.nodes.map((node) => node.id)).toEqual(['input-1', 'minimap2.align-1']);
     expect(workflow.loading).toEqual([]);
+  });
+
+  it('stops asking which input takes the data once one of the blocks goes, or another joins', async () => {
+    act(() => {
+      workflow.onNodesChange([{ type: 'replace', id: 'input-1', item: { ...workflow.nodes[0], data: { label: 'Input', outputs: { out: { kind: 'text', data: '>a\nACGT\n' } } } } }]);
+    });
+    const ask = async (load: number) => {
+      act(() => void workflow.addTool('Align (minimap2)'));
+      await act(async () => registry.loads[load](true));
+      await settle();
+      expect(workflow.choice).not.toBeNull();
+    };
+    await ask(0);
+    act(() => workflow.remove(workflow.choice!.target));
+    expect(workflow.choice).toBeNull();
+    await ask(1);
+    act(() => void workflow.addData());
+    expect(workflow.choice).toBeNull();
   });
 
   it('says why it could not be added', async () => {
@@ -318,5 +335,17 @@ describe('data at the start', () => {
       ['input-1', 'a.fa', true],
       ['input-2', 'b.fa', false],
     ]);
+  });
+});
+
+describe('connect', () => {
+  it('gives an input one line only: a new one takes the place of the old', () => {
+    const data = (id: string) => ({ id, type: 'inputWorkflowNode' as const, position: { x: 0, y: 0 }, data: { label: id } });
+    const step = { id: 'step', type: 'workflowNode' as const, position: { x: 0, y: 0 }, data: { label: 'Align (minimap2)' } };
+    act(() => workflow.show({ nodes: [data('a'), data('b'), data('c'), step], edges: [] }, true));
+    act(() => workflow.connect({ source: 'a', sourceHandle: 'out', target: 'step', targetHandle: 'reads' }));
+    act(() => workflow.connect({ source: 'b', sourceHandle: 'out', target: 'step', targetHandle: 'ref' }));
+    act(() => workflow.connect({ source: 'c', sourceHandle: 'out', target: 'step', targetHandle: 'reads' }));
+    expect(workflow.edges.map((edge) => `${edge.source}>${edge.targetHandle}`)).toEqual(['b>ref', 'c>reads']);
   });
 });

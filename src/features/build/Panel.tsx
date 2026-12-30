@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { sourcesFor } from '../../core/workflow/connections';
 import { workflows } from '../../core/workflow/graph';
 import { nameOf, type Names } from '../../core/workflow/names';
-import { hasValue, lacksOf, setParameter, shownParameters, workflowLacks, type Values } from '../../core/workflow/parameters';
+import { workflowLacks } from '../../core/workflow/lacks';
+import { hasValue, lacksOf, setParameter, shownParameters, type Values } from '../../core/workflow/parameters';
 import { fileNameOf, kindOf, type ResultKind } from '../../core/result';
 import { resultsOf } from '../../core/workflow/results';
 import { bytesOf, firstLines, sizeOf, type StepRun } from '../../core/workflow/run';
@@ -119,7 +120,7 @@ function CanvasPanel({ nodes, edges, names, phone, workflow }: PanelProps) {
                   {lacks.length > 0 && (
                     <ul className="m-0 mt-1 list-disc pl-5 text-[13px] leading-[18px] text-soft">
                       {lacks.map((lack) => (
-                        <li key={lack}>{lack}</li>
+                        <li key={lack.text}>{lack.text}</li>
                       ))}
                     </ul>
                   )}
@@ -175,6 +176,7 @@ function StepPanel(props: StepProps) {
 }
 
 const NOTHING = '';
+const sourceLabel = (node: CanvasNode) => (node.type === 'inputWorkflowNode' && node.data.fileName ? `${node.data.label}, ${node.data.fileName}` : node.data.label);
 
 function InputTab({ node, nodes, edges, workflow }: StepProps) {
   const canvas = asCanvas(nodes, edges);
@@ -184,8 +186,11 @@ function InputTab({ node, nodes, edges, workflow }: StepProps) {
     <div className="flex flex-col gap-5">
       {inputs.map((input) => {
         const edge = canvas.edges.find((candidate) => candidate.target === node.id && candidate.targetHandle === input.name);
-        const sources = sourcesFor(canvas, node.id, input.name, workflowRules);
+        const fitting = sourcesFor(canvas, node.id, input.name, workflowRules);
         const current = edge ? `${edge.source}\n${edge.sourceHandle ?? 'out'}` : NOTHING;
+        // The block it comes from stays in the list when it does not fit, so that it can be seen.
+        const from = edge && !fitting.some((source) => `${source.node}\n${source.handle}` === current) ? canvas.nodes.find((candidate) => candidate.id === edge.source) : undefined;
+        const sources = from ? [{ node: from.id, handle: edge!.sourceHandle ?? 'out', label: `${sourceLabel(from)}, does not fit` }, ...fitting] : fitting;
         const id = `from-${node.id}-${input.name}`;
         return (
           <section key={input.name} aria-label={readable(input.name)}>

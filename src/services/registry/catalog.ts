@@ -258,10 +258,3 @@ export async function loadTool(toolName: string): Promise<boolean | undefined> {
 
   return true
 }
-
-export function toolHasNoInputs(toolName: string): boolean {
-  const tool = getTool(toolName);
-  if (!tool) return true;
-
-  return !tool.io?.inputs || tool.io.inputs.length === 0;
-}
