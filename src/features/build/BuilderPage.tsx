@@ -287,18 +287,23 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     [nodes, onNodesChange, openSide],
   );
   // Cmd or Ctrl and Z puts the canvas as it was before the last change. In a field or an open window
-  // the browser undoes what was typed there. There is no redo.
+  // the browser undoes what was typed there. The start that opens by itself over an empty canvas is
+  // not such a window: it has the focus just after a Clear. There is no redo.
   const { undo, undone } = workflow;
+  const bare = nodes.length === 0;
   useEffect(() => {
     const back = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z') return;
-      if ((event.target as HTMLElement).closest?.('input, textarea, select, [contenteditable=true], [role=dialog], [role=alertdialog]')) return;
+      const at = event.target as HTMLElement;
+      const inside = at.closest?.('[role=dialog], [role=alertdialog]');
+      const start = bare && inside?.getAttribute('aria-labelledby') === 'start-title';
+      if (at.closest?.('input, textarea, select, [contenteditable=true]') || (inside && !start)) return;
       event.preventDefault();
       undo();
     };
     document.addEventListener('keydown', back);
     return () => document.removeEventListener('keydown', back);
-  }, [undo]);
+  }, [undo, bare]);
   // What was asked on an empty canvas closes when undo fills it again.
   const closeChooser = useRef(showChooser);
   closeChooser.current = showChooser;

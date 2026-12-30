@@ -24,7 +24,7 @@ vi.mock('../../services/registry/catalog', () => ({
 const drafts = vi.hoisted(() => [] as { testWith?: string }[]);
 vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: (canvas: { testWith?: string }) => drafts.push(canvas), savedText: () => null }));
 const toasts = vi.hoisted(() => [] as { title: string; body?: string }[]);
-vi.mock('../../ui/Toasts', () => ({ toast: (notice: { title: string; body?: string }) => toasts.push(notice) }));
+vi.mock('../../ui/Toasts', () => ({ toast: (notice: { title: string; body?: string }) => String(toasts.push(notice)), closeToast: () => {} }));
 
 const runtime = { modes: ['wasm'], wasm: { wasm_digest: 'a', js_digest: 'b' } };
 const align: Tool = {
