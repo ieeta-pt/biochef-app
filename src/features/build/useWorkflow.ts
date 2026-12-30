@@ -14,7 +14,7 @@ import { freeName, settleNames, type Names } from '../../core/workflow/names';
 import type { Notice } from '../../core/workflow/notices';
 import { needsFile, startingValues } from '../../core/workflow/parameters';
 import { setResult } from '../../core/workflow/results';
-import { exampleName, examplesFor, examplesOnlyFor, ownName, triedStep, tryName } from '../../core/workflow/tryTool';
+import { exampleIn, exampleName, examplesFor, examplesOnlyFor, ownName, triedStep, tryName } from '../../core/workflow/tryTool';
 import type { Canvas, CanvasEdge, CanvasNode } from '../../core/workflow/types';
 import { loadDraft, savedText, saveDraft } from '../../services/drafts';
 import type { ReadFile } from '../../services/files';
@@ -22,7 +22,7 @@ import { openWorkflow } from '../../services/openWorkflow';
 import { getTool, loadTool, toolReferenceOf } from '../../services/registry/catalog';
 import type { Tool } from '../../services/registry/types';
 import { workflowRules } from '../../services/workflowRules';
-import { toast } from '../../ui/Toasts';
+import { closeToast, toast } from '../../ui/Toasts';
 import { boxOf } from './Frames';
 import { getTypeExampleInput } from '../../core/types/typeDefinitions';
 
@@ -69,13 +69,11 @@ export function untouchedStart(nodes: Node[]): string | null {
 // without joining the chosen block.
 type Where = { position?: XYPosition; from?: { node: string; handle: string }; alone?: boolean };
 
-// The canvas, its names and its draft, and the ways to change them. `chosen` is the block the
-// person chose last, kept apart from whether a panel shows it.
 // The canvas as it was last saved, with what the tests gave and where the person was, kept while the
 // page of the browser is open, so that going to another page and back shows it all as it was.
 // `text` is what was written then. When it is no longer what is saved, another window changed it,
 // and what is saved opens.
-let kept: { text: string; nodes: Node[]; edges: Edge[]; names: Names; testWith: TestWith; viewport: Viewport; past: Snapshot[] } | null = null;
+let kept: { text: string | null; nodes: Node[]; edges: Edge[]; names: Names; testWith: TestWith; viewport: Viewport; past: Snapshot[] } | null = null;
 // What can be undone: the canvas as it was before each change of the person, the last 50 of them.
 interface Snapshot { nodes: Node[]; edges: Edge[]; names: Names; testWith: TestWith }
 const MOST_PAST = 50;
@@ -88,8 +86,14 @@ const own = (node: Node): Data => {
   for (const field of RUN_FIELDS) if (field !== 'outputs' || node.type === 'workflowNode') delete data[field];
   return data;
 };
-// The first field that differs. A long value is compared by its start once it is not the same object.
-const firstDiffering = (a: Data, b: Data) => [...new Set([...Object.keys(a), ...Object.keys(b)])].find((key) => a[key] !== b[key] && JSON.stringify(a[key])?.slice(0, 5000) !== JSON.stringify(b[key])?.slice(0, 5000));
+// Whether two values of a block are the same. The bytes of a file are the same only as the same
+// object: nothing changes them in place, and writing a large file out to compare it brings the page down.
+const same = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) return false;
+  return firstDiffering(a as Data, b as Data) === undefined;
+};
+const firstDiffering = (a: Data, b: Data) => [...new Set([...Object.keys(a), ...Object.keys(b)])].find((key) => !same(a[key], b[key]));
 // What the person changed from one canvas to the next, or null when only a test or the drawing did.
 // The change is found by comparing the two, so that a new action can be undone without anyone
 // having to say so.
@@ -106,15 +110,25 @@ function changeOf(was: Snapshot, now: Snapshot): string | null {
     const key = firstDiffering(own(old), own(node));
     if (key) return `typed ${node.id} ${key}`;
   }
-  if (now.nodes.some((node) => { const old = before.get(node.id)!; return old.position.x !== node.position.x || old.position.y !== node.position.y; })) return 'moved';
+  const moved = now.nodes.filter((node) => { const old = before.get(node.id)!; return old.position.x !== node.position.x || old.position.y !== node.position.y; });
+  if (moved.length > 0) return `moved ${moved.map((node) => node.id).join(' ')}`;
   if (was.testWith !== now.testWith) return 'test with';
   return JSON.stringify(was.names) === JSON.stringify(now.names) ? null : 'names';
+}
+
+// What is kept to undo a change. A step that is still there has what its test gave when the change is
+// undone, so only one that was taken away brings it back, and old results do not stay in memory.
+export function remembered(was: Snapshot, now: Snapshot): Snapshot {
+  const here = new Set(now.nodes.map((node) => node.id));
+  return { ...was, nodes: was.nodes.map((node) => (node.type === 'workflowNode' && here.has(node.id) ? { ...node, data: own(node) } : node)) };
 }
 
 // A test stops when the builder is left, so a step kept while it ran no longer runs.
 const quiet = (node: Node): Node => ({ ...node, dragging: false, ...(node.type === 'workflowNode' ? { data: { ...node.data, isRunning: false, progress: undefined } } : {}) });
 
-// `saves` is false in a window that does not have the canvas, so that it cannot write over the work of the one that does.
+// The canvas, its names and its draft, and the ways to change them. `chosen` is the block the
+// person chose last, kept apart from whether a panel shows it. `saves` is false in a window that does
+// not have the canvas, so that it cannot write over the work of the one that does.
 export function useWorkflow(chosen: string | null, phone = false, saves = true) {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
@@ -152,6 +166,12 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   const clearing = useRef(false);
   // Goes up at each undo, so that the page can close what it asked on an empty canvas.
   const [undone, setUndone] = useState(0);
+  // The notice of what was taken away last. Its Undo is for that alone, so it goes with the next change.
+  const removedNotice = useRef<string | null>(null);
+  const closeRemoved = () => {
+    if (removedNotice.current) closeToast(removedNotice.current);
+    removedNotice.current = null;
+  };
   const undoNow = useRef<() => void>(() => {});
   const before = useRef<Canvas | null>(null);
 
@@ -205,7 +225,8 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
 
   // Each change of the person is one step back. This comes before the effects that tidy, so that what
   // they do next is seen as part of the change that caused it. Typing on in the same field, with less
-  // than a second between letters, is one step, and so is a drag of many blocks.
+  // than a second between letters, is one step, and so are a drag of many blocks and the arrow keys
+  // that move one on.
   useEffect(() => {
     if (!opened || draggingBox || nodes.some((node) => node.dragging)) return;
     const now = { nodes, edges, names, testWith };
@@ -219,14 +240,15 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
       tidied.current = false;
       return;
     }
-    const again = what.startsWith('typed ') && what === lastChange.current.what && Date.now() - lastChange.current.at < 1000;
+    const again = /^(typed|moved) /.test(what) && what === lastChange.current.what && Date.now() - lastChange.current.at < 1000;
     lastChange.current = { what, at: Date.now() };
     if (again) return;
-    past.current = [...past.current, was].slice(-MOST_PAST);
+    past.current = [...past.current, remembered(was, now)].slice(-MOST_PAST);
+    closeRemoved();
     if (what === 'removed' && !examplesLeft.current) {
       const gone = was.nodes.filter((node) => !now.nodes.some((each) => each.id === node.id));
       const title = clearing.current ? 'Cleared the canvas' : gone.length === 1 ? `Removed ${(gone[0].data as { label: string }).label}` : `Removed ${gone.length} blocks`;
-      toast({ title, actions: [{ label: 'Undo', onClick: () => undoNow.current() }] });
+      removedNotice.current = toast({ title, actions: [{ label: 'Undo', onClick: () => undoNow.current() }] });
     }
     clearing.current = false;
     examplesLeft.current = false;
@@ -260,13 +282,15 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   const saveFailureShown = useRef(false);
   useEffect(() => {
     if (!opened || !saves) return;
+    const now = { nodes, edges, names, testWith, viewport: getViewport() };
     try {
-      const viewport = getViewport();
-      kept = { text: saveDraft({ ...asCanvas(nodes, edges), viewport, names, testWith }), nodes, edges, names, testWith, viewport, past: past.current };
+      kept = { text: saveDraft({ ...now, ...asCanvas(nodes, edges) }), ...now, past: past.current };
       setSavedAt(new Date());
       setSaveFailed(false);
       saveFailureShown.current = false;
     } catch (error) {
+      // It is kept all the same, over what was saved last, so that only a reload loses it, as the notice says.
+      kept = { text: kept?.text ?? null, ...now, past: past.current };
       setSaveFailed(true);
       if (!saveFailureShown.current) {
         saveFailureShown.current = true;
@@ -276,7 +300,8 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   }, [nodes, edges, names, testWith, opened, saves, getViewport]);
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
-    for (const change of changes) if (change.type === 'position' && change.dragging) heldBlock.current = change.id;
+    // Dragged, or moved with the arrow keys.
+    for (const change of changes) if (change.type === 'position') heldBlock.current = change.id;
     setNodes((previous) => applyNodeChanges(changes, previous));
   }, []);
   const onEdgesChange = useCallback((changes: EdgeChange[]) => setEdges((previous) => applyEdgeChanges(changes, previous)), []);
@@ -305,15 +330,18 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     return { x: middle.x - BLOCK_WIDTH / 2, y: middle.y - BLOCK_HEIGHT / 2 };
   }, [store, screenToFlowPosition]);
 
+  // The example of a try that leaves when this block takes its place in an input of the step.
+  const exampleLeft = (edge: CanvasEdge, canvas = asCanvas(latest.current.nodes, latest.current.edges)): string | null => {
+    const example = exampleIn(canvas, edge.target, edge.targetHandle ?? null, namesNow.current);
+    return example === edge.source ? null : example;
+  };
+
   // An input takes from one place only, so a new edge to it takes the place of the old. The example
-  // a try put there leaves with its line, when that was its last.
-  const connect = useCallback((edge: CanvasEdge) => {
+  // a try put there leaves with its line, when that was its last. With a tool let go of on that line
+  // (`between`) it stays, because it feeds the tool now.
+  const connect = useCallback((edge: CanvasEdge, between = false) => {
     heldBlock.current = edge.target;
-    const canvas = asCanvas(latest.current.nodes, latest.current.edges);
-    const old = canvas.edges.find((other) => other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null) && other.source !== edge.source);
-    const members = workflows(canvas).find((each) => each.includes(edge.target)) ?? [];
-    const last = old && canvas.edges.filter((other) => other.source === old.source).length === 1;
-    const leaves = old && last && triedStep(canvas, members, namesNow.current) === edge.target && examplesOnlyFor(canvas, edge.target).includes(old.source) ? old.source : null;
+    const leaves = between ? null : exampleLeft(edge);
     if (leaves) {
       examplesLeft.current = true;
       setNodes((previous) => previous.filter((node) => node.id !== leaves));
@@ -400,7 +428,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
         setEdges((previous) => previous.filter((edge) => edge.id !== line.id));
         setNodes((previous) => previous.map((each) => (later.has(each.id) ? { ...each, position: { x: each.position.x, y: each.position.y + down } } : each)));
         insert(node, { position: { x: over.position.x, y: top } });
-        connect({ source: node.id, sourceHandle: gives!, target: next.id, targetHandle: line.targetHandle ?? null });
+        connect({ source: node.id, sourceHandle: gives!, target: next.id, targetHandle: line.targetHandle ?? null }, true);
         if ('edge' in joining) connect(joining.edge);
         else setChoice({ source: over.id, sourceHandle: handle, target: node.id, tool: node.data.label, inputs: joining.choose.inputs });
       } catch (error) {
@@ -505,6 +533,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
       const target = canvas.nodes.find((node) => node.id === step);
       const size = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
       const joined: CanvasEdge[] = [];
+      const left = new Set<string>();
       let asked = false;
       let problem: string | null = null;
       const placed = data.map((node) => {
@@ -517,7 +546,10 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
           if (needsFile(node)) landing = empty.length === 0 ? null : empty.length === 1 ? { edge: { source: node.id, sourceHandle: 'out', target: target.id, targetHandle: empty[0] } } : { choose: { sourceHandle: 'out', inputs: empty } };
           else if (over || empty.length > 0) {
             landing = landOn(canvas, node, 'out', target, workflowRules);
-            if (!over && 'edge' in landing && fed(landing.edge.targetHandle)) landing = { problem: connectionProblem(node, 'out', target, empty[0], workflowRules) ?? `${target.data.label} does not take what this gives.` };
+            const { edge } = landing as { edge?: CanvasEdge };
+            if (!over && edge && fed(edge.targetHandle)) landing = { problem: connectionProblem(node, 'out', target, empty[0], workflowRules) ?? `${target.data.label} does not take what this gives.` };
+            // Of several files let go of together, one does not take the place of another.
+            else if (edge && joined.some((other) => other.targetHandle === edge.targetHandle)) landing = null;
           }
         }
         if (landing && 'problem' in landing) problem ??= landing.problem;
@@ -534,6 +566,8 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
         const block = { ...node, position: at } as CanvasNode;
         canvas.nodes.push({ ...block, measured: size });
         if (joins && landing && 'edge' in landing) {
+          const example = exampleLeft(landing.edge, canvas);
+          if (example) left.add(example);
           joined.push(landing.edge);
           canvas.edges.push(landing.edge);
         } else if (joins && landing && 'choose' in landing && target) {
@@ -543,11 +577,12 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
         return block;
       });
       if (!asked) setChoice(null);
+      if (left.size > 0) examplesLeft.current = true;
       heldBlock.current = target?.id ?? placed[0]?.id ?? null;
       // The step stays chosen, for its next input. Text to type is chosen itself, to be typed.
       const typing = data.some(needsFile);
       const chosenId = !choose ? null : target && !typing ? target.id : placed[0]?.id;
-      setNodes((previous) => [...previous.map((node) => (choose ? { ...node, selected: node.id === chosenId } : node)), ...asNodes(placed.map((node) => ({ ...node, selected: choose && node.id === chosenId })))]);
+      setNodes((previous) => [...previous.filter((node) => !left.has(node.id)).map((node) => (choose ? { ...node, selected: node.id === chosenId } : node)), ...asNodes(placed.map((node) => ({ ...node, selected: choose && node.id === chosenId })))]);
       if (joined.length > 0) setEdges((previous) => joined.reduce((all, edge) => addEdge({ ...edge, type: 'workflowEdge' } as Edge, all.filter((other) => !(other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null)))), previous));
       return problem;
     },
@@ -583,6 +618,11 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   }, []);
 
   const setInput = useCallback((step: string, input: string, source: { node: string; handle: string } | null) => {
+    const leaves = source && exampleLeft({ source: source.node, sourceHandle: source.handle, target: step, targetHandle: input });
+    if (leaves) {
+      examplesLeft.current = true;
+      setNodes((previous) => previous.filter((node) => node.id !== leaves));
+    }
     setEdges((previous) => asEdges(connectInput(previous as CanvasEdge[], step, input, source)));
   }, []);
 
@@ -735,6 +775,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   const undo = useCallback((): boolean => {
     const was = past.current.pop();
     if (!was) return false;
+    closeRemoved();
     const now = new Map(latest.current.nodes.map((node) => [node.id, node]));
     const back = was.nodes.map((node) => {
       const here = now.get(node.id);
