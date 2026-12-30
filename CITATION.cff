@@ -2,6 +2,7 @@ cff-version: 1.2.0
 message: "If you use BioChef, please cite the article below."
 title: "BioChef"
 type: software
+version: 2.0.0
 abstract: "A visual workflow builder for genomics that runs bioinformatics tools in the browser with WebAssembly, so data never has to leave the user's computer."
 authors:
   - given-names: Joaquim
