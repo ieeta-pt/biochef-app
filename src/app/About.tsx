@@ -42,7 +42,7 @@ export default function About() {
 
         <Part title="Contributors">
           <Items>
-            <li>José Luis Oliveira - Project Supervisor</li>
+            <li>José Luís Oliveira - Project Supervisor</li>
             <li>Jorge Miguel Silva - Project Supervisor</li>
             <li>Joaquim Rosa - Main Developer</li>
             <li>João Andrade - Contributor</li>

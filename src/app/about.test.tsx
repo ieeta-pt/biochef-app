@@ -37,7 +37,7 @@ describe('the About page', () => {
     render(<About />);
     const contributors = screen.getByRole('heading', { name: 'Contributors' }).closest('section')!;
     expect([...contributors.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-      'José Luis Oliveira - Project Supervisor',
+      'José Luís Oliveira - Project Supervisor',
       'Jorge Miguel Silva - Project Supervisor',
       'Joaquim Rosa - Main Developer',
       'João Andrade - Contributor',
