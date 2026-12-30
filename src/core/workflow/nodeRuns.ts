@@ -13,7 +13,7 @@ export interface NodeResult {
   run: StepRun;
 }
 
-export type RunOne = (invocations: ToolInvocation[], done: (id: string, outputs: Record<string, unknown> | undefined, messages: string[] | undefined) => void) => Promise<unknown>;
+export type RunOne = (invocations: ToolInvocation[], done: (id: string, outputs: Record<string, unknown> | undefined, messages: string[] | undefined, exitCode?: number) => void) => Promise<unknown>;
 
 export interface EachNode {
   canvas: Canvas;
@@ -84,7 +84,7 @@ export async function runEachNode({ canvas, members, rules, perNode, runOne, end
     };
     starting?.(index, count, invocations.map((invocation) => invocation.uniqueId));
     try {
-      await runOne(invocations, (id, outputs, messages) => keep(id, outputs, stepRun(outputs, messages)));
+      await runOne(invocations, (id, outputs, messages, exitCode) => keep(id, outputs, stepRun(outputs, messages, exitCode)));
     } catch (error) {
       if (ends(error)) throw error;
       const unfinished = invocations.find((invocation) => !done.has(invocation.uniqueId));

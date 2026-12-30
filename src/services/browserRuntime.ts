@@ -1,5 +1,6 @@
 import Aioli from '@biowasm/aioli';
 import type { ToolInvocation } from '../core/workflow/invocations';
+import { stepRun } from '../core/workflow/run';
 import { detectIsBinaryFile } from '../core/types/detectDataType';
 import { makeBinaryDataValue, makeTextDataValue, type DataValue } from '../core/types/dataValue';
 import logger from '../core/logger';
@@ -11,12 +12,13 @@ import type { ToolInput } from './registry/types';
 // What a tool gave, by the id of its invocation and the name of each output, and what it said.
 export type Outputs = Record<string, Record<string, DataValue>>;
 export type Messages = Record<string, string[]>;
-export type ToolFinished = (id: string, outputs: Record<string, DataValue>, messages: string[]) => void;
+// `exitCode` is what the tool ended with, when the worker says it.
+export type ToolFinished = (id: string, outputs: Record<string, DataValue>, messages: string[], exitCode?: number) => void;
 
 // The part of the aioli worker this runner uses.
 interface Cli {
   mount(file: { name: string; data: string | Blob }): Promise<unknown>;
-  exec(tool: string, args: string[]): Promise<{ stdout: string; stderr: string }>;
+  exec(tool: string, args: string[]): Promise<{ stdout: string; stderr: string; exitCode?: number }>;
   ls(path: string): Promise<{ size: number } | false>;
   read(options: { path: string; length: number }): Promise<Uint8Array>;
   close(): Promise<void>;
@@ -176,6 +178,7 @@ export async function runTools(
   const outputs: Outputs = {};
   const errors: Messages = {};
   const failed = new Map<string, string>(); // uniqueId -> tool name, for what failed or was skipped
+  const exitCodes: Record<string, number> = {};
 
   // Each invocation gets an Aioli instance of its own, so a fresh Web Worker and
   // a fresh module: a tool runs as it would in a new process. Reusing one
@@ -282,7 +285,9 @@ export async function runTools(
       args = [...args, ...lastArgs];
 
       // 2. Run the tool
-      const { stdout, stderr } = await untilStopped(CLI.exec(invocation.toolName, args), signal);
+      const ran = await untilStopped(CLI.exec(invocation.toolName, args), signal);
+      const { stdout, stderr } = ran;
+      if (typeof ran.exitCode === 'number') exitCodes[invocation.uniqueId] = ran.exitCode;
       errors[invocation.uniqueId] = [stderr];
 
       logger.log('[runMultipleTools]', invocation.toolName, { args, stdout, stderr });
@@ -320,13 +325,13 @@ export async function runTools(
       }
     }
 
-    const hasOutput = Object.values(outputs[invocation.uniqueId] ?? {}).some((value) => value !== undefined && value !== null && value.data !== '');
-    if (errors[invocation.uniqueId].join('') && !hasOutput) {
+    // The same rule as the canvas, so that the steps after one that failed are skipped.
+    if (stepRun(outputs[invocation.uniqueId], errors[invocation.uniqueId], exitCodes[invocation.uniqueId]).failed) {
       failed.set(invocation.uniqueId, invocation.toolName);
     }
 
     // call the callback function after invocation is done
-    onToolFinished(invocation.uniqueId, outputs[invocation.uniqueId], errors[invocation.uniqueId]);
+    onToolFinished(invocation.uniqueId, outputs[invocation.uniqueId], errors[invocation.uniqueId], exitCodes[invocation.uniqueId]);
   }
 
   logger.log('[runMultipleTools] Results', outputs, errors);

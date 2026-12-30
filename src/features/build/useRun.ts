@@ -58,7 +58,7 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
           members,
           rules: workflowRules,
           perNode,
-          runOne: (invocations, done) => runTools(invocations, (id, outputs, messages) => done(id, outputs, messages), { signal: aborter.signal }),
+          runOne: (invocations, done) => runTools(invocations, done, { signal: aborter.signal }),
           ends: (error) => error instanceof Stopped,
           starting: (index, count, ids) => {
             steps = ids;

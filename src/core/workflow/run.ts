@@ -17,12 +17,16 @@ const hasContent = (value: unknown) => {
 };
 
 // A step failed when nothing came out of it and the tool or the runner said something. Nothing
-// at all is a result too, as when no line matches what was looked for. The message is the end of
-// what the tool wrote, then what the runner said, and the log keeps all the tool wrote.
-export function stepRun(outputs: Record<string, unknown> | undefined, messages: string[] | undefined): StepRun {
+// at all is a result too, as when no line matches what was looked for. A tool that ended with 0 did
+// not fail for what it wrote: then only the runner can say it did, as when a file did not come out.
+// Without a code, or with another one, what it wrote counts, because many tools end with 1 without
+// an error, as grep does when no line matches. The message is the end of what the tool wrote, then
+// what the runner said, and the log keeps all the tool wrote.
+export function stepRun(outputs: Record<string, unknown> | undefined, messages: string[] | undefined, exitCode?: number): StepRun {
   const [stderr = '', ...said] = messages ?? [];
   const message = [stderr.trimEnd().split('\n').slice(-MESSAGE_LINES).join('\n'), ...said].filter(Boolean).join('\n');
-  const failed = message !== '' && !Object.values(outputs ?? {}).some(hasContent);
+  const counts = exitCode === 0 ? said.filter(Boolean).join('\n') : message;
+  const failed = counts !== '' && !Object.values(outputs ?? {}).some(hasContent);
   return { failed, message, log: stderr };
 }
 
