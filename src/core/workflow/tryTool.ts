@@ -64,3 +64,12 @@ export function examplesOnlyFor(canvas: Canvas, step: string): string[] {
     return node?.type === 'inputWorkflowNode' && isExample(node.data.label) && canvas.edges.every((edge) => edge.source !== id || edge.target === step);
   });
 }
+
+// The example that a try has in this input, when it feeds nothing else. It leaves once the person puts
+// something in its place.
+export function exampleIn(canvas: Canvas, step: string, input: string | null, names: Names): string | null {
+  const giver = canvas.edges.find((edge) => edge.target === step && (edge.targetHandle ?? null) === input)?.source;
+  if (!giver || canvas.edges.filter((edge) => edge.source === giver).length > 1) return null;
+  const members = workflows(canvas).find((each) => each.includes(step)) ?? [];
+  return triedStep(canvas, members, names) === step && examplesOnlyFor(canvas, step).includes(giver) ? giver : null;
+}

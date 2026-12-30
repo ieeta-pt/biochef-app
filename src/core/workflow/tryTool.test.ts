@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { earlierTry, examplesFor, examplesOnlyFor, isExample, ownName, triedStep, tryName, withExampleNames } from './tryTool';
+import { earlierTry, exampleIn, examplesFor, examplesOnlyFor, isExample, ownName, triedStep, tryName, withExampleNames } from './tryTool';
 import type { Canvas } from './types';
 
 const examples: Record<string, string> = { VCF: '##fileformat=VCFv4.2', FASTA: '>seq\nACGT' };
@@ -88,5 +88,11 @@ describe('the step of a try', () => {
 
   it('has as its own examples only those the editor put there that give to nothing else', () => {
     expect(examplesOnlyFor(canvas, 's')).toEqual(['a']);
+  });
+
+  it('says which example an input has, and none for a file, one that gives elsewhere, or a workflow with another name', () => {
+    const names = { a: 'Try Stats (BCFtools)' };
+    expect(['in', 'ref', 'other', 'nowhere'].map((input) => exampleIn(canvas, 's', input, names))).toEqual(['a', null, null, null]);
+    expect(exampleIn(canvas, 's', 'in', { a: 'My stats' })).toBeNull();
   });
 });
