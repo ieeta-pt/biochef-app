@@ -34,8 +34,11 @@ export const frameAround = (bounds: Box, phone: boolean): Box => {
 // The box of a workflow: its frame, with room for its lines above and under the blocks, and for
 // the button at the foot of a try that can join another workflow.
 export function boxOf(canvas: Canvas, members: string[], phone: boolean, joins = false): Box {
-  const bounds = boundsOf(canvas.nodes.filter((node) => members.includes(node.id)));
-  const lines = linesSpan(canvas, members, { width: BLOCK_WIDTH, height: BLOCK_HEIGHT });
+  // Only the blocks and lines of this workflow, so that the lines of a large canvas are not looked through for each box.
+  const inside = new Set(members);
+  const own = { nodes: canvas.nodes.filter((node) => inside.has(node.id)), edges: canvas.edges.filter((edge) => inside.has(edge.target)) };
+  const bounds = boundsOf(own.nodes);
+  const lines = linesSpan(own, members, { width: BLOCK_WIDTH, height: BLOCK_HEIGHT });
   // The span is worked out from 21 points of the curve, which can miss its top by a fraction of a pixel.
   const top = Math.min(bounds.y, lines.top - 1);
   const bottom = Math.max(bounds.y + bounds.height, lines.bottom + 1);
