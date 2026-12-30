@@ -717,6 +717,21 @@ describe('the boxes of workflows', () => {
     expect(at(c)).toEqual(was);
   });
 
+  it('leaves a block moved with the arrow keys where they put it, and moves the other workflow aside', async () => {
+    const [a, , c] = await two();
+    measure();
+    await settle();
+    drag(c, at(c), true);
+    drag(c, at(c), false);
+    await settle();
+    const onto = { x: at(c).x - 20, y: at(a).y };
+    const was = at(c);
+    drag(a, onto, false);
+    await settle();
+    expect(at(a)).toEqual(onto);
+    expect(at(c)).not.toEqual(was);
+  });
+
   it('takes the whole workflow with its box, and moves the others aside only once it is let go of', async () => {
     const [a, b, c, d] = await two();
     measure();

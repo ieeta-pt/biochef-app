@@ -177,7 +177,8 @@ export function useWorkflow(chosen: string | null, phone = false) {
   }, [nodes, edges, names, testWith, opened, getViewport]);
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
-    for (const change of changes) if (change.type === 'position' && change.dragging) heldBlock.current = change.id;
+    // Dragged, or moved with the arrow keys.
+    for (const change of changes) if (change.type === 'position') heldBlock.current = change.id;
     setNodes((previous) => applyNodeChanges(changes, previous));
   }, []);
   const onEdgesChange = useCallback((changes: EdgeChange[]) => setEdges((previous) => applyEdgeChanges(changes, previous)), []);
