@@ -62,6 +62,10 @@ export function untouchedStart(nodes: Node[]): string | null {
   return only.data.fileName || textIn(only.data.outputs?.out) ? null : only.id;
 }
 
+// Where a new block goes: where it was dropped, under the block it joins, or beside what is there
+// without joining the chosen block.
+type Where = { position?: XYPosition; from?: { node: string; handle: string }; alone?: boolean };
+
 // The canvas, its names and its draft, and the ways to change them. `chosen` is the block the
 // person chose last, kept apart from whether a panel shows it.
 export function useWorkflow(chosen: string | null) {
@@ -184,10 +188,10 @@ export function useWorkflow(chosen: string | null) {
   // A new block goes where it was dropped, or under the one it joins, or in the middle.
   // A data block is never joined to anything by itself.
   const insert = useCallback(
-    (node: CanvasNode, { position, from, choose = true }: { position?: XYPosition; from?: { node: string; handle: string }; choose?: boolean }) => {
+    (node: CanvasNode, { position, from, choose = true, alone: beside = false }: Where & { choose?: boolean }) => {
       setChoice(null);
       const { nodes: current, edges: currentEdges, chosen: chosenId } = latest.current;
-      const sourceId = from?.node ?? (position ? undefined : chosenId ?? undefined);
+      const sourceId = from?.node ?? (position || beside ? undefined : chosenId ?? undefined);
       const source = current.find((candidate) => candidate.id === sourceId) as unknown as CanvasNode | undefined;
       const canvas = asCanvas(current, currentEdges);
       const size = { width: BLOCK_WIDTH, height: BLOCK_HEIGHT };
@@ -212,7 +216,7 @@ export function useWorkflow(chosen: string | null) {
   const ids = () => latest.current.nodes.map((node) => node.id);
 
   const addTool = useCallback(
-    async (name: string, where: { position?: XYPosition; from?: { node: string; handle: string } } = {}) => {
+    async (name: string, where: Where = {}) => {
       // The blocks that join what the nodes sent are in the lists with the tools, and no registry has them.
       const kind = COMBINE_KINDS.find((each) => COMBINE_NAMES[each] === name);
       if (kind) return insert({ id: newId('join', ids()), type: 'combineNode', position: { x: 0, y: 0 }, data: { label: name, kind } }, where);
@@ -356,7 +360,7 @@ export function useWorkflow(chosen: string | null) {
           type: 'inputWorkflowNode',
           position: besideWorkflows(canvas, { ...centre(), ...size }, FRAME_ROOM),
           selected: choose && index === 0,
-          data: { label: 'Input', fileName: file.name, outputs: { out: file.value } },
+          data: { label: 'Input', fileName: file.name, outputs: { out: file.value }, ...(file.unzippedFrom && { unzippedFrom: file.unzippedFrom }) },
         };
         canvas.nodes.push({ ...node, measured: size });
         return node;
@@ -374,7 +378,7 @@ export function useWorkflow(chosen: string | null) {
       const [first, ...others] = files;
       if (!first) return;
       const block = latest.current.nodes.find((node) => node.id === into) as unknown as CanvasNode | undefined;
-      update(into, { outputs: { out: first.value }, fileName: first.name, readAs: undefined, ...(block && { label: ownName(block.data.label) }) });
+      update(into, { outputs: { out: first.value }, fileName: first.name, readAs: undefined, unzippedFrom: first.unzippedFrom, ...(block && { label: ownName(block.data.label) }) });
       insertFiles(others);
     },
     [insertFiles, update],
@@ -383,7 +387,7 @@ export function useWorkflow(chosen: string | null) {
   // Files for the nodes of a test: each one after those the data block has. The first takes the
   // place of data that is not a file.
   const addNodeFiles = useCallback((into: string, files: ReadFile[]) => {
-    const taken = files.map((file) => ({ fileName: file.name, out: file.value }));
+    const taken = files.map((file) => ({ fileName: file.name, unzippedFrom: file.unzippedFrom, out: file.value }));
     setNodes((previous) =>
       previous.map((node) => {
         const block = node as unknown as CanvasNode;
@@ -408,7 +412,7 @@ export function useWorkflow(chosen: string | null) {
   // Gives its id.
   const addExample = useCallback(
     (type: string): string => {
-      const data = { label: exampleName(type), outputs: { out: { kind: 'text', data: getTypeExampleInput(type) as string } }, readAs: type, fileName: undefined };
+      const data = { label: exampleName(type), outputs: { out: { kind: 'text', data: getTypeExampleInput(type) as string } }, readAs: type, fileName: undefined, unzippedFrom: undefined };
       const start = untouchedStart(latest.current.nodes);
       if (start) {
         update(start, data);
@@ -429,7 +433,7 @@ export function useWorkflow(chosen: string | null) {
       const [first, ...others] = files;
       if (!first) return [];
       if (!start) return insertFiles(files, true);
-      update(start, { outputs: { out: first.value }, fileName: first.name, readAs: undefined });
+      update(start, { outputs: { out: first.value }, fileName: first.name, readAs: undefined, unzippedFrom: first.unzippedFrom });
       return [start, ...insertFiles(others)];
     },
     [insertFiles, update],

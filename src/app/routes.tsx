@@ -63,18 +63,19 @@ export function AppRoutes() {
       <Route path="/explore/tools/:id/try" element={<TryInTheBuilder />} />
       <Route path="/build" element={<Screen name="Builder"><BuildPage /></Screen>} />
       <Route path="/workflow" element={<Navigate to="/build" replace />} />
-      <Route
-        path="/account"
-        element={
-          <Screen name="Account">
-            <RequiresAccount title="Account" why="Sign in to see your profile and your keys.">
-              <AccountPage />
-            </RequiresAccount>
-          </Screen>
-        }
-      />
+      {/* A server without studies has no account to sign in to, and no page that speaks of one. */}
       {settings().studies && (
         <>
+          <Route
+            path="/account"
+            element={
+              <Screen name="Account">
+                <RequiresAccount title="Account" why="Sign in to see your profile and your keys.">
+                  <AccountPage />
+                </RequiresAccount>
+              </Screen>
+            }
+          />
           <Route path="/studies" element={<Screen name="Studies"><RequiresAccount {...(openedInvitation.read() ? INVITED : {})}><StudiesPage /></RequiresAccount></Screen>} />
           <Route path="/invite/:id/:secret" element={<InviteLink />} />
           <Route path="/studies/new" element={<Screen name="New study"><RequiresAccount><NewStudyPage /></RequiresAccount></Screen>} />

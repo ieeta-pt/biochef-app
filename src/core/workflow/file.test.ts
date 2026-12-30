@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   fromFile,
   hasInputData,
+  looksLikeWorkflow,
   matchTools,
   missingTool,
   NOT_A_WORKFLOW,
@@ -79,11 +80,11 @@ describe('a workflow file', () => {
   });
 
   it('names a file only when what it holds goes too', () => {
-    const named = (out: unknown): WorkflowFile => ({ ...canvas, nodes: [{ id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', fileName: 'maria_silva.vcf', readAs: 'VCF', outputs: { out } } }], edges: [] });
+    const named = (out: unknown): WorkflowFile => ({ ...canvas, nodes: [{ id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', fileName: 'maria_silva.vcf', unzippedFrom: 'maria_silva.vcf.gz', readAs: 'VCF', outputs: { out } } }], edges: [] });
     const words = named({ kind: 'text', data: 'chr1' });
     expect(toFile(words, { withData: false, rules: NO_TOOLS })).not.toContain('maria_silva');
     expect(opened(toFile(words, { withData: false, rules: NO_TOOLS })).nodes[0].data).toMatchObject({ readAs: 'VCF' });
-    expect(opened(toFile(words, { withData: true, rules: NO_TOOLS })).nodes[0].data).toMatchObject({ fileName: 'maria_silva.vcf' });
+    expect(opened(toFile(words, { withData: true, rules: NO_TOOLS })).nodes[0].data).toMatchObject({ fileName: 'maria_silva.vcf', unzippedFrom: 'maria_silva.vcf.gz' });
     // A block with nothing in it is no example either.
     const sample = { ...words, nodes: [{ ...words.nodes[0], data: { ...words.nodes[0].data, label: 'Example VCF' } } as InputNode] };
     expect([false, true].map((withData) => opened(toFile(sample, { withData, rules: NO_TOOLS })).nodes[0].data.label)).toEqual(['Input', 'Example VCF']);
@@ -200,5 +201,15 @@ describe('the tools of a file and the catalogue', () => {
     const { canvas: matched } = matchTools(canvas, [{ name: 'bcftools view', repo: 'biochef-dev-plugins-bcftools.view' }]);
     expect(matched.nodes[1].data).toMatchObject({ repo: 'biochef-dev-plugins-bcftools.view' });
     expect(matched.nodes[1].data).not.toHaveProperty('version');
+  });
+});
+
+describe('a JSON file let go of on the canvas', () => {
+  it('is a workflow when it has nodes, or names them and does not read, and data otherwise', () => {
+    expect(looksLikeWorkflow('{"nodes": [], "edges": []}')).toBe(true);
+    expect(looksLikeWorkflow('{"nodes": [{"id": "a"')).toBe(true);
+    expect(looksLikeWorkflow('{"a": 1}')).toBe(false);
+    expect(looksLikeWorkflow('[{"nodes": 1}]')).toBe(false);
+    expect(looksLikeWorkflow('{"a": ')).toBe(false);
   });
 });

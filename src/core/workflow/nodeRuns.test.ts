@@ -165,4 +165,17 @@ describe('what is said of the nodes that failed', () => {
     expect(notice(failed('', 'The tool could not be loaded')).body).toBe('The tool could not be loaded.');
     expect(notice(failed('Is it a VCF?')).body).toBe('Is it a VCF?');
   });
+
+  // The last lines are what the tools wrote. The lines before them are made up here, in the way
+  // each tool writes.
+  it.each([
+    ['ksw2.align without an input', 'Usage: ksw2 [options] <target.fa> <query.fa>\nOptions:\n  -t STR  algorithm\n  -a all vs all', 'Usage: ksw2 [options] <target.fa> <query.fa>.'],
+    ['fasttree.build.with.transition.matrix', 'Cannot read the transition matrix in matrix.txt\nThe matrix must have these columns:\nA R N D C Q E G H I L K M F P S T W Y V *', 'The matrix must have these columns.'],
+    ['mummer4.show.coords', 'ERROR: Could not parse the delta file, delta.txt\nerror no: 402', 'ERROR: Could not parse the delta file, delta.txt.'],
+    ['jq.from.file', 'jq: error: syntax error, unexpected INVALID_CHARACTER at <top-level>, line 1:\n.foo bar\njq: 2 compile errors', 'jq: error: syntax error, unexpected INVALID_CHARACTER at <top-level>, line 1.'],
+    ['coreutils.cut', "cut: you must specify a list of bytes, characters, or fields\nTry 'Cut (coreutils) --help' for more information.", 'cut: you must specify a list of bytes, characters, or fields.'],
+  ])('says what went wrong for %s, and not the last line', (_, log, said) => {
+    const run = failed(log);
+    expect(failedNotice({ count: 1, ran: [], failures: [{ step: 1, id: 'a', name: 'A', files: 'a' }], results: { a: [{ name: 'Node A', files: 'a', outputs: {}, run }] } }, false).body).toBe(said);
+  });
 });

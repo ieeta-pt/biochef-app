@@ -6,9 +6,10 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
-import { fromFile, inputsWithData, toFile, type WorkflowFile } from '../../core/workflow/file';
-import { fileNameOf, rename, titleOf } from '../../core/workflow/names';
-import { boundsOf } from '../../core/workflow/graph';
+import { fromFile, inputsWithData, looksLikeWorkflow, toFile, type WorkflowFile } from '../../core/workflow/file';
+import { fileNameOf, nameOf, rename, titleOf } from '../../core/workflow/names';
+import { oneWorkflow } from '../../core/workflow/studyForm';
+import { boundsOf, workflows } from '../../core/workflow/graph';
 import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
@@ -22,7 +23,7 @@ import { useCatalogue } from '../../services/useCatalogue';
 import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
-import { ExportDialog } from './ExportDialog';
+import { ExportDialog, type ExportPart } from './ExportDialog';
 import { SHARE, sharedCanvas } from '../../services/share';
 import { goToRun, runInLabel } from './runIn';
 import { ShareDialog } from './ShareDialog';
@@ -116,6 +117,8 @@ export default function BuilderPage(props: BuilderPageProps) {
 
 function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShown, tools }: BuilderPageProps & { tools: Tool[] }) {
   const phone = useNarrow();
+  // A server without studies has nothing to share with, and nothing to sign in to.
+  const withStudies = Boolean(settings().studies);
   const withLeft = useWideEnough(NO_LEFT + 1);
   const withRight = useWideEnough(NO_RIGHT + 1);
   const roomy = useWideEnough(FEW_BUTTONS + 1);
@@ -356,6 +359,20 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   const context = chosenNode && given.length ? `Can come after ${chosenNode.data.label}, they take ${given[0]}` : COMMON_STEPS;
 
   const listedSteps = withJoins(steps, asCanvas(nodes, edges), chosenNode, workflow.testWith, workflowRules);
+  // A search with a block chosen finds every step: the ones that do not take what it gives come
+  // after, and join the canvas beside it, without a line.
+  const fitting = new Set(steps.map((tool) => tool.name));
+  const others = given.length
+    ? {
+        tools: orderTools(tools).filter((tool) => !fitting.has(tool.name)),
+        heading: `These do not take ${given[0]}`,
+        add: (tool: ToolSummary) => {
+          closeStart();
+          Promise.resolve(addTool(tool.name, { alone: true })).then(() => showNew(null));
+          if (listOpen) closeList();
+        },
+      }
+    : undefined;
   const stepsAfter = (id: string, types: string[]) =>
     withJoins(toolsThatFit(tools, types, workflowRules.isBinaryType), asCanvas(nodes, edges), nodes.find((node) => node.id === id) as unknown as CanvasNode | undefined, workflow.testWith, workflowRules);
 
@@ -429,11 +446,15 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   };
 
   // A workflow file let go of over the canvas is imported, and other files become data.
+  // A JSON file that is a workflow joins as one. Any other file, JSON too, goes into a data block.
   const dropFiles = async (files: File[]) => {
-    const isJson = (file: File) => file.name.toLowerCase().endsWith('.json');
     closeStart();
-    for (const file of files.filter(isJson)) await importText(await file.text());
-    const data = files.filter((file) => !isJson(file));
+    const data: File[] = [];
+    for (const file of files) {
+      const text = file.name.toLowerCase().endsWith('.json') ? await file.text() : null;
+      if (text !== null && looksLikeWorkflow(text)) await importText(text);
+      else data.push(file);
+    }
     if (data.length > 0) await takeFiles(data);
   };
 
@@ -445,9 +466,25 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     }
   };
 
-  const exportWorkflow = (fileName: string, withData: boolean) => {
+  const exportWorkflow = (fileName: string, withData: boolean, members: string[] | null) => {
     setExporting(false);
-    download(fileName, toFile({ ...asCanvas(nodes, edges), viewport: getViewport(), names, testWith: workflow.testWith }, { withData, rules: workflowRules }));
+    const whole = { ...asCanvas(nodes, edges), names };
+    const canvas = members ? oneWorkflow(whole, members) : whole;
+    download(fileName, toFile({ ...canvas, viewport: getViewport(), testWith: workflow.testWith }, { withData, rules: workflowRules }));
+  };
+  // Each workflow, and all of them in one file, when there is more than one. It opens with the one
+  // of the chosen block, or with all of them when no block is chosen.
+  const exportParts = (): { parts: ExportPart[]; start: number } => {
+    const canvas = asCanvas(nodes, edges);
+    const all = workflows(canvas);
+    const whole: ExportPart = { title, fileName: fileNameOf(title), blocks: nodes.length, withText: inputsWithData(canvas), members: null };
+    if (all.length < 2) return { parts: [whole], start: 0 };
+    const each = all.map((ids): ExportPart => {
+      const called = nameOf(canvas, ids, names);
+      return { title: called, fileName: fileNameOf(called), blocks: ids.length, withText: inputsWithData(oneWorkflow({ ...canvas, names }, ids)), members: ids };
+    });
+    const at = chosen ? all.findIndex((ids) => ids.includes(chosen)) : -1;
+    return { parts: [...each, whole], start: at >= 0 ? at : each.length };
   };
   const askOrExport = () => setExporting(true);
 
@@ -473,7 +510,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   useEffect(() => {
     if (!opened || resumed.current) return;
     resumed.current = true;
-    if (takeReturn(SHARE)) openShare();
+    if (takeReturn(SHARE) && withStudies) openShare();
   });
   const canvasTypes = [...new Set(nodes.flatMap((node) => {
     const canvasNode = node as unknown as CanvasNode;
@@ -488,7 +525,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
 
   const title = titleOf(asCanvas(nodes, edges), names);
   // Running in a study needs an account, and studies in the settings.
-  const runLabel = runInLabel({ studies: Boolean(settings().studies), signedIn: session() !== null });
+  const runLabel = runInLabel({ studies: withStudies, signedIn: session() !== null });
   const runIn = runLabel && {
     label: runLabel,
     go: () =>
@@ -498,7 +535,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   const files = [
     { label: 'Import', onClick: importWorkflow },
     { label: 'Export', onClick: askOrExport, disabled: nodes.length === 0 },
-    { label: 'Share', onClick: openShare },
+    ...(withStudies ? [{ label: 'Share', onClick: openShare }] : []),
   ];
   const more = (look: string) => (
     <button type="button" aria-label="More" className={`m-0 inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border border-solid bg-white text-ink hover:bg-hover data-popup-open:bg-hover ${look} ${focusRing}`}>
@@ -564,7 +601,11 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
             <>
               <Button onClick={importWorkflow}>Import</Button>
               <Button disabled={nodes.length === 0} onClick={askOrExport}>Export</Button>
-              <Button aria-haspopup="dialog" aria-expanded={sharing} onClick={openShare}>Share</Button>
+              {withStudies && (
+                <Button aria-haspopup="dialog" aria-expanded={sharing} onClick={openShare}>
+                  Share
+                </Button>
+              )}
             </>
           ) : (
             <Menu trigger={more('size-11 border-line')} items={files} />
@@ -595,15 +636,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
           </>
         }
       />
-      <ExportDialog
-        open={exporting}
-        onOpenChange={setExporting}
-        title={title}
-        fileName={fileNameOf(title)}
-        blocks={nodes.length}
-        withText={inputsWithData(asCanvas(nodes, edges))}
-        onExport={exportWorkflow}
-      />
+      <ExportDialog open={exporting} onOpenChange={setExporting} {...exportParts()} onExport={exportWorkflow} />
+      {withStudies && (
       <ShareDialog
         open={sharing}
         onClose={closeShare}
@@ -615,6 +649,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         }}
         onNamed={(members, name) => workflow.setNames(rename(asCanvas(nodes, edges), members, names, name))}
       />
+      )}
 
       <div className="relative flex min-h-0 flex-1">
         {((withLeft && !phone) || listOpen) && (
@@ -623,7 +658,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
             onKeyDown={(event) => (phone || !withLeft) && event.key === 'Escape' && closeList()}
             className={`box-border flex w-[280px] shrink-0 flex-col border-0 border-r border-solid border-line bg-white ${phone ? 'fixed inset-0 z-30 w-full border-r-0' : withLeft ? '' : 'absolute inset-y-0 left-0 z-[14] shadow-[6px_0_24px_rgba(23,28,27,.14)]'}`}
           >
-            <StepList tools={listedSteps} context={context} add={add} loading={workflow.loading} order={[...given, ...order]} onClose={withLeft && !phone ? undefined : closeList} />
+            <StepList tools={listedSteps} context={context} add={add} loading={workflow.loading} order={[...given, ...order]} onClose={withLeft && !phone ? undefined : closeList} others={others} />
           </aside>
         )}
 

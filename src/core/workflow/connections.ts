@@ -1,5 +1,5 @@
 import { needsFile } from './parameters';
-import type { Canvas, CanvasEdge, CanvasNode, Rules } from './types';
+import type { Canvas, CanvasEdge, CanvasNode, InputNode, Rules } from './types';
 
 // The handles of a node, inputs first. An output node has one input with no name.
 export function handlesOf(node: CanvasNode, { toolOf }: Pick<Rules, 'toolOf'>): [(string | undefined)[], string[]] {
@@ -22,12 +22,22 @@ export function eitherOf(types: string[]): string {
   return types.length > 1 ? `${types.slice(0, -1).join(', ')} or ${types[types.length - 1]}` : types.join('');
 }
 
+// What a data block gives: the type the person chose, or the one of an example of the editor, when
+// it is of the same kind as the data, text or binary. Otherwise what its content looks like.
+// The detection alone would read some examples of the editor as another type.
+export function typesOfData(node: InputNode, rules: Pick<Rules, 'detectTypes' | 'isBinaryType'>): string[] {
+  const value = node.data.outputs?.out as { kind?: unknown } | undefined;
+  const types = rules.detectTypes(value);
+  const { readAs } = node.data;
+  if (!readAs) return types;
+  if (types.includes(readAs)) return [readAs];
+  const sameKind = (value?.kind === 'text' && !rules.isBinaryType(readAs)) || (value?.kind === 'binary' && rules.isBinaryType(readAs));
+  return sameKind ? [readAs] : types;
+}
+
 // Every type a block gives, from one of its outputs or from all of them.
-export function typesGiven(node: CanvasNode, rules: Pick<Rules, 'toolOf' | 'detectTypes'>, handle?: string | null): string[] {
-  if (node.type === 'inputWorkflowNode') {
-    const types = rules.detectTypes(node.data.outputs?.out);
-    return node.data.readAs && types.includes(node.data.readAs) ? [node.data.readAs] : types;
-  }
+export function typesGiven(node: CanvasNode, rules: Pick<Rules, 'toolOf' | 'detectTypes' | 'isBinaryType'>, handle?: string | null): string[] {
+  if (node.type === 'inputWorkflowNode') return typesOfData(node, rules);
   if (node.type !== 'workflowNode') return [];
   const outputs = rules.toolOf(node.data.label)?.io?.outputs ?? [];
   const chosen = handle == null ? outputs : outputs.filter((output) => output.name === handle);
@@ -67,7 +77,7 @@ export function connectionFits(
   if (target.type === 'outputWorkflowNode') return true;
 
   let sourceTypes: string[] | undefined;
-  if (source.type === 'inputWorkflowNode') sourceTypes = rules.detectTypes(source.data.outputs?.out);
+  if (source.type === 'inputWorkflowNode') sourceTypes = typesOfData(source, rules);
   else if (source.type === 'workflowNode') {
     sourceTypes = rules.toolOf(source.data.label)!.io!.outputs!.find((port) => port.name === sourceHandle)!.types;
   }

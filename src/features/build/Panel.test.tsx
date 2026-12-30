@@ -23,6 +23,10 @@ vi.mock('../../services/registry/catalog', () => ({
 }));
 vi.mock('../../services/drafts', () => ({ loadDraft: async () => null, saveDraft: () => undefined }));
 vi.mock('../../ui/Toasts', () => ({ toast: () => '' }));
+const server = vi.hoisted(() => ({ studies: true }));
+vi.mock('../../services/settings', () => ({
+  settings: () => ({ registryUrl: 'https://registry.test', ...(server.studies && { studies: { studiesUrl: 'https://studies.test', coordinatorUrl: 'https://coordinator.test', loginIssuer: 'https://login.test/', loginClientId: 'biochef-editor' } }) }),
+}));
 const saved = vi.hoisted(() => ({ files: [] as unknown[][] }));
 vi.mock('../../services/files', async (original) => ({ ...(await original<object>()), download: (...file: unknown[]) => saved.files.push(file) }));
 
@@ -95,7 +99,9 @@ describe('Comes from', () => {
     open('j');
     const [left, right] = screen.getAllByLabelText('Comes from');
     pick(left, 'Notes');
-    pick(screen.getAllByLabelText('Comes from')[1] ?? right, 'Sort');
+    // The two Sort blocks are in workflows of their own, and each says which.
+    expect(choices(screen.getAllByLabelText('Comes from')[1] ?? right)).toEqual(['Nothing yet', 'Notes', 'Sort, in Workflow 3', 'Sort, in Workflow 4']);
+    pick(screen.getAllByLabelText('Comes from')[1] ?? right, 'Sort, in Workflow 3');
     expect(into('j').sort()).toEqual(['i>left', 's>right']);
     expect(screen.getByRole('region', { name: 'Left' })).toBeTruthy();
   });
@@ -307,7 +313,8 @@ describe('Test with', () => {
 
   it('gives each file of a data block a node, and the first takes the place of the data it had', () => {
     open('none', [{ source: 'i', sourceHandle: 'out', target: 'j', targetHandle: 'left' }]);
-    expect(screen.getByRole('radio', { name: /Example data/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: /The data in each block/ }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('Runs once, on Notes.')).toBeTruthy();
     act(() => fireEvent.click(screen.getByRole('radio', { name: /My files, one per node/ })));
     expect(workflow.testWith).toBe('files');
     expect(screen.queryByRole('list', { name: 'Files of Notes' })).toBeNull();
@@ -318,6 +325,7 @@ describe('Test with', () => {
     const input = workflow.nodes.find((node) => node.id === 'i')!.data as { fileName?: string; outputs?: unknown; moreFiles?: { fileName: string }[] };
     expect([input.fileName, input.outputs]).toEqual(['reads_A.fastq', { out: { kind: 'text', data: 'reads_A.fastq\n' } }]);
     expect(input.moreFiles?.map((each) => each.fileName)).toEqual(['reads_B.fastq', 'reads_C.fastq']);
+    expect(screen.getByText('Runs once, on reads_A.fastq, the first of its 3 files.')).toBeTruthy();
 
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Remove reads_A.fastq, Node A' })));
     expect(rows()).toEqual([expect.stringContaining('reads_B.fastqLIST, 14 Bas Node A'), expect.stringContaining('reads_C.fastqLIST, 14 Bas Node B')]);
@@ -409,5 +417,78 @@ describe('what a workflow lacks, in the panel and at the play', () => {
     const tested = await runEachNode({ canvas, members: workflows(canvas)[0], rules: workflowRules, perNode: false, runOne: async () => undefined, ends: () => false, starting: () => undefined, finished: () => undefined });
     expect('reason' in tested && tested.reason).toBe(said[0]);
     expect(screen.getByRole('list', { name: 'Workflows' }).textContent).not.toContain('Ready to test here');
+  });
+});
+
+describe('the type of a data block', () => {
+  it('can be any text type a step takes, after the ones its content fits, and the steps read it as that', () => {
+    const before = registry.tools;
+    const samples = { name: 'Samples', repo: 'samples', io: { inputs: [{ name: 'in', types: ['SAMPLE_LIST'] }], outputs: [] }, parameters: [] };
+    registry.tools = [...before, samples] as unknown as Tool[];
+    try {
+      open('i');
+      const select = screen.getByLabelText('Read as');
+      const group = within(select).getByRole('group', { name: 'Other types' });
+      expect(within(group).getAllByRole('option').map((option) => option.textContent)).toContain('SAMPLE_LIST');
+      expect(choices(select).indexOf('SAMPLE_LIST')).toBeGreaterThan(0);
+      pick(select, 'SAMPLE_LIST');
+      expect(workflow.nodes.find((node) => node.id === 'i')?.data.readAs).toBe('SAMPLE_LIST');
+      expect((screen.getByLabelText('Read as') as HTMLSelectElement).value).toBe('SAMPLE_LIST');
+    } finally {
+      registry.tools = before;
+    }
+  });
+});
+
+describe('a file unzipped in the browser', () => {
+  it('says the .gz it came in, and stops saying it once the block holds another file', () => {
+    open('i');
+    act(() => workflow.addFiles([{ name: 'reads.fastq', size: 16, value: { kind: 'text', data: '@r1\nACGT\n+\nIIII\n' }, unzippedFrom: 'reads.fastq.gz' }], 'i'));
+    expect(screen.getByText('Unzipped here from reads.fastq.gz')).toBeTruthy();
+    act(() => workflow.addFiles([{ name: 'a.fa', size: 8, value: { kind: 'text', data: '>a\nACGT\n' } }], 'i'));
+    expect(screen.queryByText(/Unzipped here/)).toBeNull();
+  });
+
+  it('says it of the first file of the nodes, and of the next one when that is taken out', () => {
+    open('i');
+    const reads = (name: string, unzippedFrom?: string) => ({ name, size: 16, value: { kind: 'text' as const, data: `@${name}\nACGT\n+\nIIII\n` }, unzippedFrom });
+    act(() => workflow.addNodeFiles('i', [reads('a.fastq', 'a.fastq.gz'), reads('b.fastq'), reads('c.fastq', 'c.fastq.gz')]));
+    expect(screen.getByText('Unzipped here from a.fastq.gz')).toBeTruthy();
+    act(() => workflow.removeNodeFile('i', 0));
+    expect(screen.queryByText(/Unzipped here/)).toBeNull();
+    act(() => workflow.removeNodeFile('i', 0));
+    expect(screen.getByText('Unzipped here from c.fastq.gz')).toBeTruthy();
+  });
+});
+
+describe('a parameter the person has not set', () => {
+  it('says the value the recipe runs with, and is not set until changed', () => {
+    const before = registry.tools;
+    const trim = { name: 'Trim', repo: 'trim', io: { inputs: text(['TEXT']), outputs: [] }, parameters: [{ name: 'quality', type: 'integer', flag: '-q', default: 0 }, { name: 'adapter', type: 'string', flag: '-a' }] };
+    registry.tools = [...before, trim] as unknown as Tool[];
+    try {
+      open('trim');
+      act(() => workflow.show({ nodes: [...nodes, { id: 'trim', type: 'workflowNode', position: at, data: { label: 'Trim', paramValues: {} } }], edges: [] }, true));
+      fireEvent.click(screen.getByRole('tab', { name: 'Parameters' }));
+      expect(screen.getByPlaceholderText('0 unless you change it')).toBeTruthy();
+      expect(screen.getByPlaceholderText('Not set')).toBeTruthy();
+      expect(workflow.nodes.find((node) => node.id === 'trim')?.data.paramValues).toEqual({});
+    } finally {
+      registry.tools = before;
+    }
+  });
+});
+
+describe('a server without studies', () => {
+  it('does not offer to send a result back from the nodes', () => {
+    server.studies = false;
+    try {
+      open('s');
+      act(() => fireEvent.click(screen.getByRole('tab', { name: 'Output' })));
+      expect(screen.getByText('Test its workflow to see what this step gives.')).toBeTruthy();
+      expect(screen.queryByRole('checkbox', { name: 'Send this back from the nodes' })).toBeNull();
+    } finally {
+      server.studies = true;
+    }
   });
 });

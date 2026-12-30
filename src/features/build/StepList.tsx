@@ -17,9 +17,11 @@ interface StepListProps {
   order: string[];
   // Over the canvas, below 1100 px, with a way back.
   onClose?: () => void;
+  // The steps that do not take what the chosen block gives, which a search finds after the others.
+  others?: { tools: ToolSummary[]; heading: string; add: (tool: ToolSummary) => void };
 }
 
-export function StepList({ tools, context, add, loading, order, onClose }: StepListProps) {
+export function StepList({ tools, context, add, loading, order, onClose, others }: StepListProps) {
   const [query, setQuery] = useState('');
   const phone = useNarrow();
   return (
@@ -63,6 +65,15 @@ export function StepList({ tools, context, add, loading, order, onClose }: StepL
           draggable
           order={order}
           nothingMatches={`Nothing matches “${query.trim()}”.`}
+          others={
+            others && {
+              ...others,
+              add: (tool) => {
+                setQuery('');
+                others.add(tool);
+              },
+            }
+          }
         />
       </div>
     </>

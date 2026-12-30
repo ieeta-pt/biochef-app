@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromFile, toFile } from './file';
-import { asNode, badFile, calledIn, fileProblem, filesOf, hasFiles, holding, nodeName, nodesOf } from './nodeFiles';
+import { asNode, badFile, calledIn, fileProblem, filesOf, hasFiles, holding, nodeName, nodesOf, runsOn } from './nodeFiles';
 import type { Canvas, InputNode, NodeFile, Rules } from './types';
 
 const text = (data: string) => ({ kind: 'text', data });
@@ -27,6 +27,21 @@ describe('files, one per node', () => {
     expect(data.fileName).toBe('a.vcf');
     expect(data.moreFiles?.map((each) => each.fileName)).toEqual(['b.vcf', 'c.vcf']);
     expect(filesOf(block('x', 'X', [file('a.vcf'), file('b.vcf')])).map((each) => each.fileName)).toEqual(['a.vcf', 'b.vcf']);
+  });
+
+  it('keeps with each file the .gz it came in, also in a file with its data', () => {
+    const zipped = { ...file('b.fastq'), unzippedFrom: 'b.fastq.gz' };
+    const reads = block('reads', 'Reads', [zipped, file('a.fastq'), { ...file('c.fastq'), unzippedFrom: 'c.fastq.gz' }]);
+    const cameIn = (node: InputNode) => filesOf(node).map((each) => each.unzippedFrom);
+    expect(reads.data.unzippedFrom).toBe('b.fastq.gz');
+    expect(cameIn(reads)).toEqual(['b.fastq.gz', undefined, 'c.fastq.gz']);
+    // Without the first file, the block is of the next one, which came in no .gz.
+    expect(holding(filesOf(reads).slice(1)).unzippedFrom).toBeUndefined();
+    const written = (withData: boolean) => toFile({ nodes: [reads], edges: [] }, { withData, rules: { toolOf: () => undefined } });
+    const read = fromFile(written(true));
+    if (!('canvas' in read)) throw new Error(read.error);
+    expect(cameIn(read.canvas.nodes[0] as InputNode)).toEqual(['b.fastq.gz', undefined, 'c.fastq.gz']);
+    expect(written(false)).not.toContain('.fastq');
   });
 
   it('counts data that is not a file as no file, and neither does the name of a file that stayed behind', () => {
@@ -137,5 +152,15 @@ describe('files, one per node', () => {
     expect(written).not.toContain('nodeRuns');
     expect(written).not.toContain('Running, Node B');
     expect(written).not.toContain('long');
+  });
+});
+
+describe('what a test with the data in each block runs on', () => {
+  it('names the block, its file, or the first of its files', () => {
+    const example: InputNode = { id: 'e', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Example FASTA', outputs: { out: text('>a\nACGT\n') } } };
+    expect(runsOn([example])).toBe('Runs once, on Example FASTA.');
+    expect(runsOn([block('r', 'Reads', [file('um.fa')])])).toBe('Runs once, on um.fa.');
+    expect(runsOn([block('r', 'Reads', [file('um.fa'), file('dois.fa')])])).toBe('Runs once, on um.fa, the first of its 2 files.');
+    expect(runsOn([])).toBe('Runs once, on the data in each block.');
   });
 });

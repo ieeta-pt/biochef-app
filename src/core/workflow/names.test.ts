@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromFile, toFile } from './file';
-import { FIRST_NAME, fileNameOf, freeName, rename, settleNames, titleOf, type Names, isFreshName } from './names';
+import { FIRST_NAME, apart, fileNameOf, freeName, rename, settleNames, titleOf, type Names, isFreshName } from './names';
 import type { Canvas, CanvasEdge, CanvasNode } from './types';
 
 const NO_TOOLS = { toolOf: () => undefined };
@@ -93,5 +93,39 @@ describe('freeName', () => {
     expect(freeName('Phylogenetics', ['Read mapping'])).toBe('Phylogenetics');
     expect(freeName('Phylogenetics', ['Phylogenetics'])).toBe('Phylogenetics 2');
     expect(freeName('Phylogenetics', ['Phylogenetics', 'Phylogenetics 2'])).toBe('Phylogenetics 3');
+  });
+});
+
+describe('two blocks with the same name', () => {
+  const view = (id: string, y: number): CanvasNode => ({ id, type: 'workflowNode', position: { x: 0, y }, data: { label: 'View (BCFtools)' } });
+  const item = (node: string) => ({ node, handle: 'out', label: 'View (BCFtools)' });
+
+  it('say the workflow each is in, when each is in another', () => {
+    const canvas: Canvas = { nodes: [view('a', 0), view('b', 0), block('sort', 100)], edges: [edge('a', 'sort')] };
+    const names: Names = { a: 'New workflow', b: 'Workflow 2' };
+    expect(apart(canvas, [item('a'), item('b'), { node: 'sort', handle: 'out', label: 'sort' }], names).map((each) => each.label)).toEqual([
+      'View (BCFtools), in New workflow',
+      'View (BCFtools), in Workflow 2',
+      'sort',
+    ]);
+  });
+
+  it('say the order in which each runs, when they are in the same workflow', () => {
+    const canvas: Canvas = { nodes: [view('second', 100), view('first', 0)], edges: [edge('first', 'second')] };
+    expect(apart(canvas, [item('second'), item('first')], {}).map((each) => each.label)).toEqual(['View (BCFtools), the second', 'View (BCFtools), the first']);
+  });
+});
+
+describe('a name another workflow has', () => {
+  const canvas: Canvas = { nodes: [block('a', 0), block('b', 0, 300), block('c', 0, 600)], edges: [] };
+  const names: Names = { a: 'Variants', b: 'Workflow 2', c: 'Workflow 3' };
+
+  it('gets a number, as an import gives', () => {
+    expect(rename(canvas, ['b'], names, 'Variants').b).toBe('Variants 2');
+    expect(rename(canvas, ['a'], names, 'Variants').a).toBe('Variants');
+  });
+
+  it('goes to the next free number when the builder gave it', () => {
+    expect(rename(canvas, ['a'], names, 'Workflow 2').a).toBe('Workflow 4');
   });
 });

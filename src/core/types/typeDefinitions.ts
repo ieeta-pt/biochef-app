@@ -423,20 +423,20 @@ export const typeDefinitions: TypeDefinition[] = [
     example: 'PNUSH*X',
   },
   {
-    id: 'BIN',
-    validator: 'bin',
-    defaultExtension: '.bin',
-    uploadExtensions: ['.bin'],
-    edgeColor: '#123456',
-    example: '0\n1\n0',
-  },
-  {
     id: 'NUM',
     validator: 'num',
     defaultExtension: '.num',
     uploadExtensions: ['.num'],
     edgeColor: '#3498db',
     example: '0.123\n3.432\n2.341\n1.323\n7.538\n4.122\n0.242\n0.654\n5.633',
+  },
+  {
+    id: 'BIN',
+    validator: 'bin',
+    defaultExtension: '.bin',
+    uploadExtensions: ['.bin'],
+    edgeColor: '#123456',
+    example: '0\n1\n0',
   },
   {
     id: 'DNA',

@@ -1,9 +1,9 @@
 import type { Edge, Node } from '@xyflow/react';
 import { Play } from 'lucide-react';
 import { useState } from 'react';
-import { sourcesFor } from '../../core/workflow/connections';
+import { sourcesFor, typesOfData } from '../../core/workflow/connections';
 import { workflows } from '../../core/workflow/graph';
-import { nameOf, type Names } from '../../core/workflow/names';
+import { apart, nameOf, type Names } from '../../core/workflow/names';
 import { workflowLacks } from '../../core/workflow/lacks';
 import { hasValue, lacksOf, setParameter, shownParameters, type Values } from '../../core/workflow/parameters';
 import { fileNameOf, kindOf, type ResultKind } from '../../core/result';
@@ -14,7 +14,8 @@ import { listed } from '../../core/workflow/notices';
 import { isExample, ownName } from '../../core/workflow/tryTool';
 import type { CanvasNode, InputNode, ToolNode, ToolParameter, ToolPort } from '../../core/workflow/types';
 import { chooseFiles, download, readFiles, type ReadFile } from '../../services/files';
-import { getTool } from '../../services/registry/catalog';
+import { getAllTools, getTool } from '../../services/registry/catalog';
+import { settings } from '../../services/settings';
 import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Checkbox } from '../../ui/Checkbox';
@@ -178,7 +179,7 @@ function StepPanel(props: StepProps) {
 const NOTHING = '';
 const sourceLabel = (node: CanvasNode) => (node.type === 'inputWorkflowNode' && node.data.fileName ? `${node.data.label}, ${node.data.fileName}` : node.data.label);
 
-function InputTab({ node, nodes, edges, workflow }: StepProps) {
+function InputTab({ node, nodes, edges, names, workflow }: StepProps) {
   const canvas = asCanvas(nodes, edges);
   const inputs = workflowRules.toolOf(node.data.label)?.io?.inputs ?? [];
   if (inputs.length === 0) return <p className="m-0 text-sm leading-5 text-muted">This step takes nothing in.</p>;
@@ -186,7 +187,7 @@ function InputTab({ node, nodes, edges, workflow }: StepProps) {
     <div className="flex flex-col gap-5">
       {inputs.map((input) => {
         const edge = canvas.edges.find((candidate) => candidate.target === node.id && candidate.targetHandle === input.name);
-        const fitting = sourcesFor(canvas, node.id, input.name, workflowRules);
+        const fitting = apart(canvas, sourcesFor(canvas, node.id, input.name, workflowRules), names);
         const current = edge ? `${edge.source}\n${edge.sourceHandle ?? 'out'}` : NOTHING;
         // The block it comes from stays in the list when it does not fit, so that it can be seen.
         const from = edge && !fitting.some((source) => `${source.node}\n${source.handle}` === current) ? canvas.nodes.find((candidate) => candidate.id === edge.source) : undefined;
@@ -224,6 +225,11 @@ function InputTab({ node, nodes, edges, workflow }: StepProps) {
   );
 }
 
+// What an empty field says: that it is needed, or the value the recipe runs with until the person
+// changes it, which does not go into the command, or that it is not set.
+const placeholderOf = (parameter: ToolParameter) =>
+  parameter.required ? 'Needed' : hasValue(parameter.default) ? `${String(parameter.default)} unless you change it` : 'Not set';
+
 function ParametersTab({ node, workflow, recipe }: StepProps & { recipe: string }) {
   const tool = workflowRules.toolOf(node.data.label);
   const values: Values = node.data.paramValues ?? {};
@@ -248,7 +254,7 @@ function ParametersTab({ node, workflow, recipe }: StepProps & { recipe: string 
           <Field key={parameter.name} label={label} error={lack?.text}>
             <Input
               value={text}
-              placeholder={parameter.required ? 'Needed' : 'Not set'}
+              placeholder={placeholderOf(parameter)}
               inputMode={parameter.type === 'integer' ? 'numeric' : parameter.type === 'float' ? 'decimal' : undefined}
               onChange={(event) => change(parameter, event.target.value)}
             />
@@ -326,11 +332,14 @@ function OutputTab({ node, nodes, edges, workflow }: StepProps) {
           <Row name="Gives">
             <Types types={output.types} />
           </Row>
-          <Checkbox
-            label="Send this back from the nodes"
-            checked={coming.includes(output.name)}
-            onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
-          />
+          {/* Without studies no node runs it, so nothing comes back from one. */}
+          {settings().studies && (
+            <Checkbox
+              label="Send this back from the nodes"
+              checked={coming.includes(output.name)}
+              onCheckedChange={(checked) => setRefused(workflow.setResultOf(node.id, output.name, checked))}
+            />
+          )}
           {!perNode && shown.run && !shown.run.failed && <OutputView step={node.data.label} output={output} value={shown.outputs?.[output.name]} many={outputs.length > 1} />}
         </section>
       ))}
@@ -367,6 +376,12 @@ export function Failure({ run }: { run: StepRun }) {
 
 type DataProps = PanelProps & { node: InputNode };
 
+// The text types some step of the catalogue takes, apart from the ones the content fits already.
+function otherTextTypes(fits: string[]): string[] {
+  const taken = getAllTools().flatMap((tool) => tool.inputTypes ?? tool.io?.inputs?.flatMap((input) => input.types) ?? []);
+  return [...new Set(taken)].filter((type) => type !== 'TEXT' && !fits.includes(type) && !workflowRules.isBinaryType(type)).sort();
+}
+
 function DataPanel(props: DataProps) {
   const { node, nodes, edges, tab, setTab, workflow, phone } = props;
   const value = node.data.outputs?.out;
@@ -375,6 +390,10 @@ function DataPanel(props: DataProps) {
   const empty = size === 0;
   const example = isExample(node.data.label);
   const types = empty ? [] : workflowRules.detectTypes(value);
+  const given = empty ? [] : typesOfData(node, workflowRules);
+  // Text can be read as any text type a step of the catalogue takes, after the ones its content fits.
+  const textual = !empty && (value as { kind?: unknown } | undefined)?.kind === 'text';
+  const others = textual ? otherTextTypes(types) : [];
   const meta = [node.data.fileName, empty ? '' : sizeOf(size)].filter(Boolean).join(', ');
   const current = ['about', 'preview'].includes(tab) ? tab : 'about';
 
@@ -392,17 +411,18 @@ function DataPanel(props: DataProps) {
         <Row name="Name">{node.data.fileName ?? (empty ? 'No file yet' : example ? 'From BioChef' : 'Typed here')}</Row>
         <Row name="Size">{empty ? 'Empty' : sizeOf(size)}</Row>
         <Row name="Type">
-          <Types types={node.data.readAs && types.includes(node.data.readAs) ? [node.data.readAs] : types.slice(0, 1)} />
+          <Types types={given.slice(0, 1)} />
         </Row>
+        {node.data.unzippedFrom && <p className="m-0 mt-1.5 text-[13px] leading-[18px] text-muted">Unzipped here from {node.data.unzippedFrom}</p>}
       </div>
-      {types.length > 1 && (
+      {(types.length > 1 || others.length > 0) && (
         <div>
           <label htmlFor={`read-as-${node.id}`} className="block text-[13px] leading-[18px] font-semibold text-soft">
             Read as
           </label>
           <select
             id={`read-as-${node.id}`}
-            value={node.data.readAs && types.includes(node.data.readAs) ? node.data.readAs : types[0]}
+            value={given[0]}
             onChange={(event) => workflow.update(node.id, { readAs: event.target.value })}
             className={`${controlStyle} mt-1.5 cursor-pointer narrow:text-base`}
           >
@@ -411,8 +431,19 @@ function DataPanel(props: DataProps) {
                 {type}
               </option>
             ))}
+            {others.length > 0 && (
+              <optgroup label="Other types">
+                {others.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
-          <p className="m-0 mt-1.5 text-[13px] leading-[18px] text-muted">Its content fits more than one type. The steps after it read it as this one.</p>
+          <p className="m-0 mt-1.5 text-[13px] leading-[18px] text-muted">
+            {types.length > 1 ? 'Its content fits more than one type. ' : ''}The steps after it read it as this one.
+          </p>
         </div>
       )}
       {workflow.testWith === 'files' ? (
@@ -427,7 +458,7 @@ function DataPanel(props: DataProps) {
       )}
       {!node.data.fileName && (text !== null || empty) && (text ?? '').length <= TYPING_LIMIT && (
         <Field label={empty ? 'Or type it here' : example ? 'What it holds' : 'Typed here'}>
-          <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { label: ownName(node.data.label), outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined })} />
+          <TextArea rows={6} value={text ?? ''} onChange={(event) => workflow.update(node.id, { label: ownName(node.data.label), outputs: { out: { kind: 'text', data: event.target.value } }, readAs: undefined, unzippedFrom: undefined })} />
         </Field>
       )}
     </div>

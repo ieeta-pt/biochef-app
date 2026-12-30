@@ -4,7 +4,7 @@ import { RadioGroup } from '@base-ui/react/radio-group';
 import { X } from 'lucide-react';
 import { workflows } from '../../core/workflow/graph';
 import { nameOf, type Names } from '../../core/workflow/names';
-import { calledIn, fileProblem, filesOf, hasFiles, nodeName, nodesOf, type TestWith as Choice } from '../../core/workflow/nodeFiles';
+import { calledIn, fileProblem, filesOf, hasFiles, nodeName, nodesOf, runsOn, type TestWith as Choice } from '../../core/workflow/nodeFiles';
 import { needsFile } from '../../core/workflow/parameters';
 import { bytesOf, sizeOf } from '../../core/workflow/run';
 import type { InputNode } from '../../core/workflow/types';
@@ -22,7 +22,7 @@ export interface TestWithWorkflow {
 }
 
 const CHOICES: { value: Choice; label: string; help: string }[] = [
-  { value: 'example', label: 'Example data', help: 'The data in each block, run once.' },
+  { value: 'example', label: 'The data in each block', help: '' },
   { value: 'files', label: 'My files, one per node', help: 'Each file runs as if it were one node.' },
 ];
 
@@ -126,7 +126,7 @@ export function TestWith({ nodes, edges, names, workflow }: { nodes: Node[]; edg
             </Radio.Root>
             <span className="flex flex-col">
               <span className="text-sm leading-5 font-semibold text-ink">{choice.label}</span>
-              <span className="text-[13px] leading-[18px] text-muted">{choice.help}</span>
+              <span className="text-[13px] leading-[18px] text-muted">{choice.value === 'example' ? runsOn(all.flatMap(({ blocks }) => blocks)) : choice.help}</span>
             </span>
           </label>
         ))}

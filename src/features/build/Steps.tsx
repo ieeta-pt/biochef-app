@@ -22,22 +22,32 @@ interface StepsProps<T extends ToolSummary> {
   draggable?: boolean;
   // The types to show first on each row: the one the chosen block gives, then the most used.
   order: string[];
+  // The steps that do not fit, which a search also finds, under their heading, after the others.
+  others?: { tools: T[]; heading: string; add: (tool: T) => void };
 }
 
 // The steps, the first few of them, and all of them by what they do. Give it a new key when the
 // list changes, so it goes back to the first view.
-export function Steps<T extends ToolSummary>({ tools, query, shown, add, loading, nothingMatches, draggable = false, order }: StepsProps<T>) {
+export function Steps<T extends ToolSummary>({ tools, query, shown, add, loading, nothingMatches, draggable = false, order, others }: StepsProps<T>) {
   const [view, setView] = useState<{ groups: boolean; group: string | null }>({ groups: false, group: null });
-  const row = (tool: T) => <StepRow key={tool.name} tool={tool} add={add} loading={loading.includes(tool.name)} draggable={draggable} order={order} />;
+  const row = (tool: T, adding = add) => <StepRow key={tool.name} tool={tool} add={adding} loading={loading.includes(tool.name)} draggable={draggable} order={order} />;
 
   if (query.trim()) {
     const found = searchTools(tools, query);
-    if (found.length === 0) return <p className={smallStyle}>{nothingMatches}</p>;
-    const more = found.length - shown;
+    const elsewhere = others ? searchTools(others.tools, query) : [];
+    if (found.length === 0 && elsewhere.length === 0) return <p className={smallStyle}>{nothingMatches}</p>;
+    const more = (list: T[]) => list.length > shown && <p className={smallStyle}>{list.length - shown} more match. Type a little more to narrow them.</p>;
     return (
       <>
-        {found.slice(0, shown).map(row)}
-        {more > 0 && <p className={smallStyle}>{more} more match. Type a little more to narrow them.</p>}
+        {found.slice(0, shown).map((tool) => row(tool))}
+        {more(found)}
+        {others && elsewhere.length > 0 && (
+          <>
+            <h3 className="m-0 mt-2 px-2 py-1 text-xs leading-4 font-semibold text-soft">{others.heading}</h3>
+            {elsewhere.slice(0, shown).map((tool) => row(tool, others.add))}
+            {more(elsewhere)}
+          </>
+        )}
       </>
     );
   }
@@ -50,7 +60,7 @@ export function Steps<T extends ToolSummary>({ tools, query, shown, add, loading
           Back to the groups
         </button>
         <h3 className="m-0 px-2 py-1 text-xs leading-4 font-semibold text-soft">{view.group}</h3>
-        {group?.tools.map(row)}
+        {group?.tools.map((tool) => row(tool))}
       </>
     );
   }
@@ -80,7 +90,7 @@ export function Steps<T extends ToolSummary>({ tools, query, shown, add, loading
 
   return (
     <>
-      {tools.slice(0, shown).map(row)}
+      {tools.slice(0, shown).map((tool) => row(tool))}
       {tools.length > shown && (
         <button type="button" className={linkStyle} onClick={() => setView({ groups: true, group: null })}>
           See all {tools.length} by what they do
