@@ -82,6 +82,42 @@ describe('a step that gave nothing', () => {
   });
 });
 
+describe('what the tool wrote', () => {
+  const log = '0\t98\n';
+  const read = () => {
+    const details = document.querySelector('details')!;
+    act(() => {
+      details.open = true;
+      fireEvent(details, new Event('toggle'));
+    });
+    return document.querySelector('[aria-label="The log"]')?.textContent;
+  };
+
+  it('can be read in a step that went well and gave nothing', () => {
+    open('t');
+    act(() => workflow.update('t', { run: { failed: false, message: '0\t98', log }, outputs: { out: { kind: 'text', data: '' } } }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
+    expect(screen.getByText('It gave nothing.')).toBeTruthy();
+    expect(document.querySelector('[aria-label="The log"]')).toBeNull();
+    expect(read()).toBe(log);
+  });
+
+  it('can be read for each node', () => {
+    open('t');
+    act(() => workflow.update('t', { run: { failed: false, message: '', log: '' }, outputs: {}, nodeRuns: [{ name: 'Node A', files: 'a.txt', outputs: {}, run: { failed: false, message: '0\t98', log } }] }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
+    expect(document.querySelectorAll('details')).toHaveLength(1);
+    expect(read()).toBe(log);
+  });
+
+  it('is not offered when it wrote nothing', () => {
+    open('t');
+    act(() => workflow.update('t', { run: { failed: false, message: '', log: '' }, outputs: { out: { kind: 'text', data: 'a\n' } } }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
+    expect(document.querySelector('details')).toBeNull();
+  });
+});
+
 describe('Comes from', () => {
   it('connects, switches and takes away what feeds an input', () => {
     open('s');

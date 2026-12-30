@@ -307,7 +307,12 @@ function NodeOutputs({ step, runs, outputs }: { step: string; runs: NodeResult[]
             {result.run.failed ? (
               <Failure run={result.run} />
             ) : (
-              outputs.map((output) => <OutputView key={output.name} step={step} output={output} value={result.outputs[output.name]} many={outputs.length > 1} node={result.name} />)
+              <>
+                {outputs.map((output) => (
+                  <OutputView key={output.name} step={step} output={output} value={result.outputs[output.name]} many={outputs.length > 1} node={result.name} />
+                ))}
+                <Log text={result.run.log} />
+              </>
             )}
           </section>
         ) : null,
@@ -351,28 +356,35 @@ function OutputTab({ node, nodes, edges, workflow }: StepProps) {
           {refused}
         </p>
       )}
+      {/* A tool that went well can say why it gave little, or nothing. */}
+      {!perNode && shown.run && !shown.run.failed && <Log text={shown.run.log} />}
       {perNode && <NodeOutputs step={node.data.label} runs={shown.nodeRuns!} outputs={outputs} />}
     </div>
   );
 }
 
-// The log opens closed, and its text is put on the page only once it is opened.
-export function Failure({ run }: { run: StepRun }) {
+// All that the tool wrote while it ran. It opens closed, and its text is put on the page only once it is opened.
+function Log({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
+  if (!text.trim()) return null;
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className={`cursor-pointer py-2 text-sm leading-5 font-semibold text-action ${focusRing}`}>Show the log</summary>
+      {open && (
+        <pre tabIndex={0} aria-label="The log" className={`m-0 max-h-80 overflow-auto rounded-lg bg-ink p-3 font-mono text-xs leading-[18px] text-white ${focusRing}`}>
+          {text}
+        </pre>
+      )}
+    </details>
+  );
+}
+
+export function Failure({ run }: { run: StepRun }) {
   return (
     <div className="flex flex-col gap-2">
       <p className="m-0 text-sm leading-5 font-semibold text-bad">It failed. The tool said:</p>
       <pre className="m-0 max-h-60 overflow-auto rounded-lg bg-bad-bg p-3 font-mono text-xs leading-[18px] whitespace-pre-wrap text-ink">{run.message}</pre>
-      {run.log && (
-        <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-          <summary className={`cursor-pointer py-2 text-sm leading-5 font-semibold text-action ${focusRing}`}>Show the log</summary>
-          {open && (
-            <pre tabIndex={0} aria-label="The log" className={`m-0 max-h-80 overflow-auto rounded-lg bg-ink p-3 font-mono text-xs leading-[18px] text-white ${focusRing}`}>
-              {run.log}
-            </pre>
-          )}
-        </details>
-      )}
+      <Log text={run.log} />
     </div>
   );
 }
