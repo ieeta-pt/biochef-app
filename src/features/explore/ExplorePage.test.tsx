@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tool } from '../../services/registry/types';
 import ExplorePage from './ExplorePage';
@@ -40,9 +40,11 @@ const TOOLS = [
 ];
 
 let where = '';
+let how = '';
 function Where() {
   const location = useLocation();
   where = location.pathname + location.search;
+  how = useNavigationType();
   return null;
 }
 
@@ -150,17 +152,50 @@ describe('the list', () => {
   });
 });
 
+describe('the list in the address', () => {
+  it('keeps the search there, without an entry in the history for each key', async () => {
+    await open('/explore/tools');
+    search('extra');
+    expect(where).toBe('/explore/tools?q=extra');
+    expect(how).toBe('REPLACE');
+    search('');
+    expect(where).toBe('/explore/tools');
+  });
+
+  it('keeps the group open there, and shows the same list when it opens again', async () => {
+    await open('/explore/tools');
+    fireEvent.click(screen.getByRole('button', { name: `See all ${TOOLS.length} by what they do` }));
+    expect(where).toBe('/explore/tools?groups=');
+    fireEvent.click(screen.getByRole('button', { name: /^Other/ }));
+    expect(where).toBe('/explore/tools?group=Other');
+    cleanup();
+    await open('/explore/tools?group=Other');
+    expect(screen.getByText('Other, 1 tool')).toBeTruthy();
+    expect(rows()).toEqual(['mystery']);
+    cleanup();
+    await open('/explore/tools?groups=');
+    expect(screen.getByRole('button', { name: /^Genomic Operations/ })).toBeTruthy();
+  });
+
+  it('comes back with the search and the tool that was open', async () => {
+    await open('/explore/tools/extra.3?q=extra');
+    expect((screen.getByPlaceholderText(/^Search/) as HTMLInputElement).value).toBe('extra');
+    expect(rows()).toHaveLength(12);
+    expect(within(screen.getByRole('complementary')).getByRole('heading', { name: 'Extra 03' })).toBeTruthy();
+  });
+});
+
 describe('the sheet of a tool', () => {
   it('opens with its own address, and closing it leaves the search and the filter as they were', async () => {
     await open('/explore/tools?type=TEXT');
     search('extra');
     fireEvent.click(screen.getByRole('button', { name: /Extra 03/ }));
-    expect(where).toBe('/explore/tools/extra.3?type=TEXT');
+    expect(where).toBe('/explore/tools/extra.3?type=TEXT&q=extra');
     const sheet = screen.getByRole('complementary');
     expect(within(sheet).getByRole('heading', { name: 'Extra 03' })).toBeTruthy();
     expect(within(sheet).getByText('1.0-bc.1, signed')).toBeTruthy();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
-    expect(where).toBe('/explore/tools?type=TEXT');
+    expect(where).toBe('/explore/tools?type=TEXT&q=extra');
     expect((screen.getByPlaceholderText(/^Search/) as HTMLInputElement).value).toBe('extra');
     expect(rows()).toHaveLength(12);
   });
@@ -192,8 +227,16 @@ describe('the sheet of a tool', () => {
     const toggle = await screen.findByRole('button', { name: /In templates/ });
     await waitFor(() => expect(toggle.textContent).toBe('In templates 1'));
     fireEvent.click(toggle);
-    expect(within(toggle.closest('section')!).getByText('Read mapping')).toBeTruthy();
+    expect(within(toggle.closest('section')!).getByRole('link', { name: 'Read mapping' }).getAttribute('href')).toBe('/build?template=read-mapping.json');
     expect(within(toggle.closest('section')!).getByText('takes FASTQ and FASTA')).toBeTruthy();
+  });
+
+  it('names the tab after the tool it has open, and gives the tab back when it closes', async () => {
+    document.title = 'Tools · BioChef';
+    await open('/explore/tools/minimap2.align');
+    expect(document.title).toBe('Align (minimap2) · BioChef');
+    fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Close' }));
+    expect(document.title).toBe('Tools · BioChef');
   });
 
   it('says no template uses a tool that none has', async () => {
@@ -253,6 +296,29 @@ describe('the sheet of a tool', () => {
     catalogue.tools = TOOLS.map((candidate) => (candidate === tool ? { ...tool, io: { inputs: [{ name: 'reads', types: ['NO_EXAMPLE', 'FASTQ'] }], outputs: [] } } : candidate)) as Tool[];
     await open('/explore/tools/minimap2.align');
     expect(await screen.findByRole('link', { name: 'Try it in the browser' })).toBeTruthy();
+  });
+
+  it('offers to try a tool only when it runs with the values it starts with, and says what to give it', async () => {
+    const tool = TOOLS.find((candidate) => candidate.id === 'minimap2.align')!;
+    const needs = (parameters: object[]) => TOOLS.map((candidate) => (candidate === tool ? { ...tool, parameters } : candidate)) as Tool[];
+    catalogue.tools = needs([{ name: 'format', type: 'string', flag: '-f', required: true }, { name: 'preset', type: 'string', flag: '-x', required: true }]);
+    await open('/explore/tools/minimap2.align');
+    expect(await screen.findByText('To try it, use it in a workflow and give it a value for format and preset.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Try it in the browser' })).toBeNull();
+    cleanup();
+    catalogue.tools = needs([{ name: 'format', type: 'string', flag: '-f', required: true, default: 'sam' }]);
+    await open('/explore/tools/minimap2.align');
+    expect(await screen.findByRole('link', { name: 'Try it in the browser' })).toBeTruthy();
+    expect(screen.queryByText(/To try it/)).toBeNull();
+  });
+
+  it('does not offer to try a tool that the example data does not suit', async () => {
+    catalogue.tools = [...TOOLS, make('coreutils.cut', 'Cut (coreutils)', ['TEXT'], ['TEXT'])];
+    await open('/explore/tools/coreutils.cut');
+    await screen.findByText('1.0-bc.1, signed');
+    expect(screen.getByRole('link', { name: 'Use in a workflow' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Try it in the browser' })).toBeNull();
+    expect(screen.queryByText(/To try it/)).toBeNull();
   });
 
   it('says when it could not load the parameters', async () => {

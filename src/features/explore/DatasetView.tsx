@@ -9,6 +9,7 @@ import { TypeTag } from '../../ui/TypeTag';
 import { ExpiredNotice } from './NodesTab';
 import { useCatalogue } from '../../services/useCatalogue';
 import { settings } from '../../services/settings';
+import { usePageTitle } from '../../ui/pageTitle';
 
 const ASK_FOR_A_TOOL = 'https://github.com/ieeta-pt/biochef-recipes/issues/new';
 const link = `rounded-sm font-sans font-medium text-action-dark underline underline-offset-3 hover:text-deep ${focusRing}`;
@@ -55,6 +56,7 @@ export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteL
   const index = list.nodes.findIndex((candidate) => candidate.node === nodeName);
   const node = list.nodes[index];
   const dataset = node?.datasets.find((candidate) => candidate.id === id);
+  usePageTitle(dataset?.title);
 
   const crumbs = (
     <nav aria-label="Where you are" className="mb-3 flex flex-wrap items-center gap-2 text-sm leading-5">

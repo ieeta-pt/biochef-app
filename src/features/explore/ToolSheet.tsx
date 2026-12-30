@@ -4,6 +4,9 @@ import { Link, useLocation } from 'react-router-dom';
 import { toolsThatFit } from '../../core/tools';
 import type { Template } from '../../core/workflow/templates';
 import { examplesFor } from '../../core/workflow/tryTool';
+import { lacksOf, startingValues } from '../../core/workflow/parameters';
+import { listed } from '../../core/workflow/notices';
+import { NOT_WITH_EXAMPLES } from '../../core/notWithExamples';
 import { getTool, loadTool } from '../../services/registry/catalog';
 import { workflowRules } from '../../services/workflowRules';
 import type { Tool } from '../../services/registry/types';
@@ -11,6 +14,7 @@ import { templatesUsing } from '../../services/templates';
 import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
 import { Spinner } from '../../ui/Spinner';
+import { usePageTitle } from '../../ui/pageTitle';
 import { TypeTag } from '../../ui/TypeTag';
 import { getTypeExampleInput } from '../../core/types/typeDefinitions';
 
@@ -173,7 +177,9 @@ function InTemplates({ tool }: { tool: Tool }) {
           <ul className="m-0 list-none p-0 pb-2">
             {found.map((template) => (
               <li key={template.file} className="flex items-baseline gap-2 border-0 border-t border-solid border-line-soft py-1.5 text-sm leading-5">
-                <span className="font-medium">{template.name}</span>
+                <Link to={`/build?template=${encodeURIComponent(template.file)}`} className={`rounded-sm font-medium text-action-dark underline-offset-3 hover:underline ${focusRing}`}>
+                  {template.name}
+                </Link>
                 <span className="ml-auto text-muted">takes {template.takes.join(' and ')}</span>
               </li>
             ))}
@@ -197,6 +203,7 @@ interface ToolSheetProps {
 export function ToolSheet({ id, tool, tools, onClose, floating }: ToolSheetProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [id]);
+  usePageTitle(tool?.name);
 
   return (
     <aside
@@ -234,8 +241,12 @@ function ToolFacts({ tool, tools }: { tool: Tool; tools: Tool[] }) {
   const [bundle, retry] = useBundle(tool.name);
   // An older development index has no versions, and the bundle does.
   const { version } = bundle.state === 'ready' ? bundle.tool : tool;
-  // It can be tried when each of its inputs has example data, which the bundle tells.
-  const tryable = bundle.state === 'ready' && examplesFor(bundle.tool.io?.inputs ?? [], (type) => getTypeExampleInput(type) as string) !== null;
+  // It can be tried when each of its inputs has example data, which the bundle tells, the example
+  // suits it, and it runs with the values it starts with.
+  const ready = bundle.state === 'ready' ? bundle.tool : null;
+  const withExamples = ready !== null && !NOT_WITH_EXAMPLES.has(tool.id ?? '') && examplesFor(ready.io?.inputs ?? [], (type) => getTypeExampleInput(type) as string) !== null;
+  const lacks = ready ? lacksOf(ready, startingValues(ready)).map((lack) => lack.parameter) : [];
+  const tryable = withExamples && lacks.length === 0;
   const id = encodeURIComponent(tool.id ?? '');
   return (
     <>
@@ -262,6 +273,9 @@ function ToolFacts({ tool, tools }: { tool: Tool; tools: Tool[] }) {
           </Link>
         )}
       </div>
+      {withExamples && lacks.length > 0 && (
+        <p className="m-0 mb-4 text-sm leading-5 text-soft">To try it, use it in a workflow and give it a value for {listed(lacks, lacks.length)}.</p>
+      )}
       <Parameters bundle={bundle} retry={retry} />
       <ComesAfter tool={tool} tools={tools} />
       <InTemplates tool={tool} />

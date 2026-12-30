@@ -26,9 +26,22 @@ export default function BuildPage() {
 
   const onToolAdded = useCallback(() => setToolToAdd(null), []);
 
+  // /build?template=<file> opens the templates with that one chosen, and the address loses it the
+  // same way. Nothing joins the canvas until the person puts it there.
+  const [templateToShow, setTemplateToShow] = useState<string | null>(null);
+  useEffect(() => {
+    const template = params.get('template');
+    if (!template) return;
+    setTemplateToShow(template);
+    const rest = new URLSearchParams(params);
+    rest.delete('template');
+    setParams(rest, { replace: true });
+  }, [params, setParams]);
+  const onTemplateShown = useCallback(() => setTemplateToShow(null), []);
+
   return (
     <ReactFlowProvider>
-      <BuilderPage toolToAdd={toolToAdd} onToolAdded={onToolAdded} />
+      <BuilderPage toolToAdd={toolToAdd} onToolAdded={onToolAdded} templateToShow={templateToShow} onTemplateShown={onTemplateShown} />
     </ReactFlowProvider>
   );
 }

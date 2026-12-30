@@ -62,3 +62,20 @@ describe('a draft the canvas would not let anyone make', () => {
     expect(toasts).toEqual(['Randbase (SEQTK) took two things in the same input. The line from um.fa was left out.']);
   });
 });
+
+describe('a draft opened twice at once, as when the page mounts twice', () => {
+  it('is shown and said by the last opening only', async () => {
+    draft.canvas = { nodes: [data('um', 'um.fa'), data('dois', 'dois.fa'), block('randbase', 'Randbase (SEQTK)')], edges: [line('um', 'randbase'), line('dois', 'randbase')] };
+    render(
+      <ReactFlowProvider>
+        <Harness />
+      </ReactFlowProvider>,
+    );
+    await act(async () => {
+      await Promise.all([workflow.openDraft(), workflow.openDraft()]);
+    });
+    expect(workflow.opened).toBe(true);
+    expect(workflow.nodes).toHaveLength(3);
+    expect(toasts).toEqual(['Randbase (SEQTK) took two things in the same input. The line from um.fa was left out.']);
+  });
+});

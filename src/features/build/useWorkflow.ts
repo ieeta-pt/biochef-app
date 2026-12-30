@@ -3,7 +3,7 @@ import type { Edge, EdgeChange, Node, NodeChange, Viewport, XYPosition } from '@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { COMBINE_KINDS, COMBINE_NAMES } from '../../core/combine';
 import { resolveCollisions } from '../../core/workflow/collisions';
-import { besideWorkflows, placeBeside, placeUnder, UNDER } from '../../core/workflow/graph';
+import { besideWorkflows, BLOCK_HEIGHT, BLOCK_WIDTH, placeBeside, placeUnder, UNDER } from '../../core/workflow/graph';
 import { connectInput, joinWhenAdded } from '../../core/workflow/connections';
 import { MOST_NODES, type WorkflowFile } from '../../core/workflow/file';
 import { filesOf, holding, type TestWith } from '../../core/workflow/nodeFiles';
@@ -23,9 +23,6 @@ import { workflowRules } from '../../services/workflowRules';
 import { toast } from '../../ui/Toasts';
 import { getTypeExampleInput } from '../../core/types/typeDefinitions';
 
-const BLOCK_WIDTH = 150;
-// With a name of one line. A longer name takes two and makes it taller.
-const BLOCK_HEIGHT = 62;
 // Enough for two frames side by side, the head of one and the edge of the other.
 const FRAME_ROOM = 80;
 
@@ -103,16 +100,22 @@ export function useWorkflow(chosen: string | null) {
     [setViewport],
   );
 
+  // Each opening has a turn. One that is no longer the last, as when the page mounts twice,
+  // shows nothing and says nothing, so it cannot open the draft over what joined since.
+  const turn = useRef(0);
   const openDraft = useCallback(
     async (without: string[] = []) => {
+      const mine = ++turn.current;
       setNotLoaded([]);
       const draft = await loadDraft();
+      if (mine !== turn.current) return;
       if (draft && 'error' in draft) {
         toast({ title: 'The workflow saved in this browser could not be opened.', body: draft.error, kind: 'error' });
       }
       let canvas: WorkflowFile = { nodes: [], edges: [] };
       if (draft && 'canvas' in draft) {
         const result = await openWorkflow(draft.canvas, without);
+        if (mine !== turn.current) return;
         // The canvas stays closed, because opening it would save the draft without those steps.
         if ('notLoaded' in result) {
           setNotLoaded([...without, ...result.notLoaded]);
@@ -292,7 +295,7 @@ export function useWorkflow(chosen: string | null) {
       const untouched = untouchedStart(latest.current.nodes) !== null;
       const current = untouched ? { nodes: [], edges: [] } : asCanvas(latest.current.nodes, latest.current.edges);
       const fresh = freshIds(incoming, current.nodes.map((node) => node.id), (label) => getTool(label)?.id);
-      const nodes = untouched ? fresh.nodes : placeBeside(current, fresh.nodes, centre(), { width: BLOCK_WIDTH, height: BLOCK_HEIGHT }, FRAME_ROOM);
+      const nodes = untouched ? fresh.nodes : placeBeside(current, fresh.nodes, centre(), FRAME_ROOM);
       const named = Object.keys(fresh.names ?? {}).length > 0;
       const top = [...nodes].sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)[0];
       setChoice(null);

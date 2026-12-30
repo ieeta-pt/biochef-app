@@ -58,6 +58,12 @@ describe('the addresses', () => {
     expect(screen.getByText('The builder')).toBeTruthy();
   });
 
+  it('takes /explore to the tools', async () => {
+    await open('#/explore');
+    expect(window.location.hash).toBe('#/explore/tools');
+    expect(screen.getByText('The tools')).toBeTruthy();
+  });
+
   it('takes /workflow to /build', async () => {
     await open('#/workflow');
     expect(window.location.hash).toBe('#/build');

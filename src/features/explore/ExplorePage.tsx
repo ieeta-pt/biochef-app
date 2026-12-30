@@ -1,5 +1,5 @@
 import { ChevronRight, Search, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { groupTools, orderTools, searchTools, toolsThatTake, toolsWithType, typesInCatalogue } from '../../core/tools';
@@ -58,10 +58,35 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   // From a dataset the list has only the tools that take its type. The filter has the ones that give it too.
   const takes = params.get('takes');
   const chosen = takes ?? params.get('type');
-  const [query, setQuery] = useState('');
+  // The search and the group open are kept in the address, so that the way back, or a reload,
+  // shows the same list. The field reads its own state, because the address changes a moment
+  // after each key, and a key does not make an entry in the history.
+  const [query, setText] = useState(() => params.get('q') ?? '');
+  const setQuery = (text: string) => {
+    setText(text);
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (text) next.set('q', text);
+      else next.delete('q');
+      return next;
+    }, { replace: true });
+  };
+  const view: 'common' | 'groups' | string = params.get('group') ?? (params.has('groups') ? 'groups' : 'common');
+  const withView = (next: URLSearchParams, to: string) => {
+    next.delete('group');
+    next.delete('groups');
+    if (to === 'groups') next.set('groups', '');
+    else if (to !== 'common') next.set('group', to);
+    return next;
+  };
+  const setView = (to: string) => setParams((current) => withView(new URLSearchParams(current), to));
   const [filterOpen, setFilterOpen] = useState(chosen !== null);
-  const [view, setView] = useState<'common' | 'groups' | string>('common');
   const list = useRef<HTMLDivElement>(null);
+  // The tool open when the page comes back is in view in the list.
+  useEffect(() => {
+    if (id) list.current?.querySelector(`[data-tool="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+    // Only when the page comes, and not when a tool is chosen in it.
+  }, []);
   const besideTheList = useWideEnough(1280);
 
   const types = useMemo(() => typesInCatalogue(tools), [tools]);
@@ -79,8 +104,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
     next.delete('takes');
     if (type) next.set('type', type);
     else next.delete('type');
-    setParams(next);
-    setView('common');
+    setParams(withView(next, 'common'));
   };
   const open = (tool: Tool) => navigate({ pathname: `/explore/tools/${encodeURIComponent(tool.id ?? '')}`, search: location.search });
   const close = () => {

@@ -95,6 +95,9 @@ interface BuilderPageProps {
   // /build?tool=<id> asks for this tool on the canvas, once.
   toolToAdd: ToolToAdd | null;
   onToolAdded: () => void;
+  // /build?template=<file> asks for the templates with this one chosen, once.
+  templateToShow?: string | null;
+  onTemplateShown?: () => void;
 }
 
 function Centred({ children }: { children: ReactNode }) {
@@ -111,7 +114,7 @@ export default function BuilderPage(props: BuilderPageProps) {
   return <Builder {...props} tools={catalogue.tools} />;
 }
 
-function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: Tool[] }) {
+function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShown, tools }: BuilderPageProps & { tools: Tool[] }) {
   const phone = useNarrow();
   const withLeft = useWideEnough(NO_LEFT + 1);
   const withRight = useWideEnough(NO_RIGHT + 1);
@@ -256,8 +259,14 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
   useEffect(() => {
     if (!opened || asked.current) return;
     asked.current = true;
-    if (!toolToAdd && !waitsForBuilder() && (nodes.length === 0 || untouchedStart(nodes))) openStart();
-  }, [opened, toolToAdd, nodes, openStart]);
+    if (!toolToAdd && !templateToShow && !waitsForBuilder() && (nodes.length === 0 || untouchedStart(nodes))) openStart();
+  }, [opened, toolToAdd, templateToShow, nodes, openStart]);
+  // A template sent from Explore opens chosen in the templates, over the canvas as it was.
+  useEffect(() => {
+    if (!opened || !templateToShow) return;
+    showChooser({ view: 'templates', template: templateToShow });
+    onTemplateShown?.();
+  }, [opened, templateToShow, showChooser, onTemplateShown]);
 
   // Where the panel goes over the canvas, only a click or Enter on a block opens it. A block that
   // comes chosen, such as a new step, leaves the canvas in view.
@@ -293,26 +302,30 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
 
   // A tool sent from Explore joins once the saved workflow is on the canvas, under the block
   // that came chosen. One sent to try runs on example data, and its panel opens on Output.
-  const adding = useRef(false);
+  // The request already taken, so that each is handled once however often the effect runs.
+  const taken = useRef<ToolToAdd | null>(null);
   const [trying, setTrying] = useState<{ step: string; members: string[] } | null>(null);
   useEffect(() => {
-    if (!toolToAdd || !opened || adding.current) return;
+    if (!toolToAdd || !opened || taken.current === toolToAdd) return;
+    taken.current = toolToAdd;
     const tool = tools.find((candidate) => candidate.id === toolToAdd.id);
     if (!tool) {
       toast({ title: `There is no tool called "${toolToAdd.id}" in the catalogue.`, kind: 'error' });
       onToolAdded();
       return;
     }
-    adding.current = true;
     const earlier = toolToAdd.tryIt ? earlierTry(asCanvas(nodes, edges), names, tool.name) : null;
-    const added = earlier ? Promise.resolve(earlier) : toolToAdd.tryIt ? workflow.addTry(tool.name) : Promise.resolve(addTool(tool.name)).then(() => null);
+    // It comes into view as one from the list does, and the canvas stays where it is when it is in view.
+    const add = () =>
+      Promise.resolve(addTool(tool.name)).then(() => {
+        showNew(null);
+        return null;
+      });
+    const added = earlier ? Promise.resolve(earlier) : toolToAdd.tryIt ? workflow.addTry(tool.name) : add();
     added
       .then((tried) => tried && setTrying(tried))
-      .finally(() => {
-        adding.current = false;
-        onToolAdded();
-      });
-  }, [toolToAdd, opened, tools, addTool, onToolAdded, nodes, edges, names, workflow]);
+      .finally(onToolAdded);
+  }, [toolToAdd, opened, tools, addTool, onToolAdded, nodes, edges, names, workflow, showNew]);
   // Back from the page that runs it, where the person chose this browser, the workflow runs here once.
   const ranHere = useRef(false);
   useEffect(() => {
@@ -330,9 +343,9 @@ function Builder({ toolToAdd, onToolAdded, tools }: BuilderPageProps & { tools: 
     if (!trying || !trying.members.every((id) => nodes.some((node) => node.id === id))) return;
     setTrying(null);
     showStep(trying.step);
-    bringIntoView(trying.members);
+    showNew(trying.members);
     run(trying.members);
-  }, [trying, nodes, showStep, run, bringIntoView]);
+  }, [trying, nodes, showStep, run, showNew]);
 
   // What can come after the chosen block, or the common steps. The sentence names the first
   // type it gives, and the list takes them all.
