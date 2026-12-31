@@ -26,6 +26,12 @@ describe('what a data block gives', () => {
     expect(connectionFits(data('NA00001\nNA00002\n'), 'out', samples, 'samples', rules)).toBe(false);
   });
 
+  it('is of the type a block without data was made for', () => {
+    const empty = (readAs?: string): InputNode => ({ id: 'd', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', readAs } });
+    expect(typesOfData(empty('BAM'), rules)).toEqual(['BAM']);
+    expect(typesOfData(empty(), rules)).toEqual([]);
+  });
+
   it('does not take a binary type for text, and reads the content instead', () => {
     const binary = Object.keys(getAllTypeExampleInputs()).find(isTypeBinary) ?? 'BAM';
     expect(typesOfData(data('>a\nACGT\n', binary), rules)).toEqual(typesOfData(data('>a\nACGT\n'), rules));

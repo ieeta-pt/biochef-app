@@ -30,7 +30,8 @@ export function typesOfData(node: InputNode, rules: Pick<Rules, 'detectTypes' | 
   const types = rules.detectTypes(value);
   const { readAs } = node.data;
   if (!readAs) return types;
-  if (types.includes(readAs)) return [readAs];
+  // One still without its data is of the type it was made for, as when it stands for a dataset of a node.
+  if (value === undefined || types.includes(readAs)) return [readAs];
   const sameKind = (value?.kind === 'text' && !rules.isBinaryType(readAs)) || (value?.kind === 'binary' && rules.isBinaryType(readAs));
   return sameKind ? [readAs] : types;
 }

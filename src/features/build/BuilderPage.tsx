@@ -90,6 +90,17 @@ export const blockOf = (state: unknown): string | null => {
   return sideOf(state) === 'panel' && typeof block === 'string' ? block : null;
 };
 
+// The dataset of a node that Explore asks to start from.
+interface FromDataset {
+  type: string;
+  title: string;
+  node: string;
+}
+const datasetOf = (state: unknown): FromDataset | null => {
+  const from = (state as { startFrom?: Partial<FromDataset> } | null)?.startFrom;
+  return typeof from?.type === 'string' && typeof from.title === 'string' && typeof from.node === 'string' ? (from as FromDataset) : null;
+};
+
 // What a workflow starts from, or the templates, open over the canvas. `depth` is how many entries
 // of the history a phone has for it, so that closing goes back past all of them.
 export interface Chooser {
@@ -357,8 +368,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   useEffect(() => {
     if (!opened || asked.current) return;
     asked.current = true;
-    if (!toolToAdd && !templateToShow && !waitsForBuilder() && (nodes.length === 0 || untouchedStart(nodes))) openStart();
-  }, [opened, toolToAdd, templateToShow, nodes, openStart]);
+    if (!toolToAdd && !templateToShow && !waitsForBuilder() && !datasetOf(location.state) && (nodes.length === 0 || untouchedStart(nodes))) openStart();
+  }, [opened, toolToAdd, templateToShow, nodes, openStart, location.state]);
   // A template sent from Explore opens chosen in the templates, over the canvas as it was.
   useEffect(() => {
     if (!opened || !templateToShow) return;
@@ -478,6 +489,19 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       onClose={stopPlacing}
     />
   );
+  // A dataset of Explore starts a workflow of its own, once.
+  const startsFrom = datasetOf(location.state);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!opened || started.current || !startsFrom) return;
+    started.current = true;
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+    const { type, title: called, node } = startsFrom;
+    const id = workflow.startFrom(type, called);
+    showNew([id]);
+    const example = (nodeType: string) => (EXAMPLE_TYPES.includes(nodeType) ? `This is example ${nodeType} to build with.` : `BioChef has no example of ${nodeType}, so to test here you need a file of your own.`);
+    toast({ title: `Started from ${called}`, body: `${example(type)} The data of ${node} stays in the node, and the workflow runs on it in a study.` });
+  }, [opened, startsFrom, location, navigate, workflow, showNew]);
   // Back from the page that runs it, where the person chose this browser, the workflow runs here once.
   const ranHere = useRef(false);
   useEffect(() => {

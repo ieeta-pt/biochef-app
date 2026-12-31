@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { nodeLetter, sizeText } from '../../core/siteData';
-import { toolsThatTake } from '../../core/tools';
+import { firstType, orderTools, toolsThatTake, typesInCatalogue } from '../../core/tools';
+import type { Template } from '../../core/workflow/templates';
 import type { SiteList } from '../../services/siteList';
 import { focusRing } from '../../ui/focus';
 import { NodeMark } from '../../ui/NodeMark';
@@ -9,15 +10,24 @@ import { TypeTag } from '../../ui/TypeTag';
 import { ExpiredNotice } from './NodesTab';
 import { useCatalogue } from '../../services/useCatalogue';
 import { settings } from '../../services/settings';
+import { loadTemplates } from '../../services/templates';
+import { linkAsButton } from '../../ui/Button';
 import { usePageTitle } from '../../ui/pageTitle';
 
+// The tools shown before the link to all of them.
+const FIRST = 5;
 const ASK_FOR_A_TOOL = 'https://github.com/ieeta-pt/biochef-recipes/issues/new';
 const link = `rounded-sm font-sans font-medium text-action-dark underline underline-offset-3 hover:text-deep ${focusRing}`;
 const tag = 'box-border inline-flex h-[22px] items-center rounded-md bg-line-soft px-2 text-xs leading-[22px] text-soft whitespace-nowrap';
 const box = 'box-border flex min-w-0 flex-col gap-2 rounded-2xl bg-rail p-[18px]';
 
-function ToolsForType({ type }: { type: string }) {
-  const { catalogue, retry } = useCatalogue();
+// "VCF", or "VCF and 4 more", with the type most tools use first.
+function givesWords(gives: string[], order: string[]): string {
+  const { type, more } = firstType(gives, null, order)!;
+  return more > 0 ? `${type} and ${more} more` : type;
+}
+
+function ToolsForType({ type, catalogue, retry }: { type: string } & ReturnType<typeof useCatalogue>) {
   if (catalogue.state === 'loading') return <p className="m-0 text-sm leading-5 text-soft">Counting the tools that take {type}…</p>;
   if (catalogue.state !== 'ready') {
     return (
@@ -27,7 +37,8 @@ function ToolsForType({ type }: { type: string }) {
       </p>
     );
   }
-  const count = toolsThatTake(catalogue.tools, type).length;
+  const takes = orderTools(toolsThatTake(catalogue.tools, type));
+  const count = takes.length;
   if (count === 0) {
     return (
       <p className="m-0 text-sm leading-5">
@@ -38,11 +49,49 @@ function ToolsForType({ type }: { type: string }) {
       </p>
     );
   }
+  const search = `?takes=${encodeURIComponent(type)}`;
+  const types = typesInCatalogue(catalogue.tools);
   return (
-    <p className="m-0 text-sm leading-5">
-      {count.toLocaleString('en-US')} {count === 1 ? 'tool takes' : 'tools take'} {type}.{' '}
-      <Link to={{ pathname: '/explore/tools', search: `?takes=${encodeURIComponent(type)}` }} className={link}>See them</Link>
-    </p>
+    <>
+      <p className="m-0 text-sm leading-5">
+        {count.toLocaleString('en-US')} {count === 1 ? 'tool takes' : 'tools take'} {type}.
+        {count > FIRST && <> <Link to={{ pathname: '/explore/tools', search }} className={link}>See them all</Link></>}
+      </p>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {takes.slice(0, FIRST).map((tool) => (
+          <li key={tool.id ?? tool.name} className="flex flex-wrap items-baseline justify-between gap-x-3 border-0 border-t border-solid border-line-soft py-1.5 text-sm leading-5">
+            <Link to={{ pathname: `/explore/tools/${encodeURIComponent(tool.id ?? '')}`, search }} className={link}>{tool.name}</Link>
+            {tool.outputTypes && tool.outputTypes.length > 0 && <span className="text-[13px] leading-[18px] text-soft">gives {givesWords(tool.outputTypes, types)}</span>}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// The templates that take the type. Without the list of them there is nothing to say.
+function TemplatesForType({ type }: { type: string }) {
+  const [templates, setTemplates] = useState<Template[]>([]);
+  useEffect(() => {
+    let live = true;
+    loadTemplates().then(
+      (all) => live && setTemplates(all.filter((template) => template.takes.includes(type))),
+      (error: unknown) => console.warn('The templates were not read', error),
+    );
+    return () => {
+      live = false;
+    };
+  }, [type]);
+  if (templates.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <h4 className="m-0 text-sm leading-5 font-semibold">Templates that take it</h4>
+      <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm leading-5">
+        {templates.map((template) => (
+          <li key={template.file}><Link to={{ pathname: '/build', search: `?template=${encodeURIComponent(template.file)}` }} className={link}>{template.name}</Link></li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -57,6 +106,9 @@ export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteL
   const node = list.nodes[index];
   const dataset = node?.datasets.find((candidate) => candidate.id === id);
   usePageTitle(dataset?.title);
+  const { catalogue, retry } = useCatalogue();
+  // Nothing can be built from a type that no tool takes.
+  const starts = dataset?.data_type !== undefined && !(catalogue.state === 'ready' && toolsThatTake(catalogue.tools, dataset.data_type).length === 0);
 
   const crumbs = (
     <nav aria-label="Where you are" className="mb-3 flex flex-wrap items-center gap-2 text-sm leading-5">
@@ -99,11 +151,18 @@ export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteL
         {dataset.references?.map((reference) => <span key={reference} className={tag}>{reference}</span>)}
         {dataset.size && <span className={tag}>{sizeText(dataset.size)}</span>}
       </p>
-      {settings().studies && !expired && (
-        <p className="m-0 mt-3">
-          <Link to={{ pathname: '/studies/new', search: `?${new URLSearchParams({ node: node.node, dataset: dataset.id })}` }} className={link}>
-            Use it in a study
-          </Link>
+      {(starts || (settings().studies && !expired)) && (
+        <p className="m-0 mt-3 flex flex-wrap gap-2">
+          {starts && (
+            <Link to="/build" state={{ startFrom: { type: dataset.data_type, title: dataset.title, node: node.node } }} className={linkAsButton('primary')}>
+              Start from this data
+            </Link>
+          )}
+          {settings().studies && !expired && (
+            <Link to={{ pathname: '/studies/new', search: `?${new URLSearchParams({ node: node.node, dataset: dataset.id })}` }} className={linkAsButton()}>
+              Use it in a study
+            </Link>
+          )}
         </p>
       )}
 
@@ -126,7 +185,8 @@ export function DatasetView({ list, expired, node: nodeName, id }: { list: SiteL
           {dataset.data_type ? (
             <>
               <p className="m-0 text-sm leading-5">{node.node} gave this type.</p>
-              <ToolsForType type={dataset.data_type} />
+              <ToolsForType type={dataset.data_type} catalogue={catalogue} retry={retry} />
+              <TemplatesForType type={dataset.data_type} />
             </>
           ) : (
             <p className="m-0 text-sm leading-5 text-soft">Type not given</p>

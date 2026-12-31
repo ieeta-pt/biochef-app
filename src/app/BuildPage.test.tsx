@@ -3,9 +3,12 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, onTestFinished, beforeEach, describe, expect, it, vi } from 'vitest';
+import { typesOfData } from '../core/workflow/connections';
 import type { WorkflowFile } from '../core/workflow/file';
+import type { InputNode } from '../core/workflow/types';
 import type { Tool } from '../services/registry/types';
 import { loadSettings } from '../services/settings';
+import { workflowRules } from '../services/workflowRules';
 import BuildPage from './BuildPage';
 
 const sort = { id: 'sort', name: 'Sort', repo: 'sort', io: { inputs: [{ name: 'in', types: ['TEXT'] }], outputs: [{ name: 'out', types: ['TEXT'] }] }, parameters: [] } as unknown as Tool;
@@ -36,13 +39,15 @@ const toasts = vi.hoisted(() => [] as string[]);
 vi.mock('../ui/Toasts', () => ({ toast: (notice: { title: string }) => toasts.push(notice.title), closeToast: () => undefined }));
 
 let where = '';
+let entry: unknown = null;
 function Where() {
   const location = useLocation();
   where = location.pathname + location.search;
+  entry = location.state;
   return null;
 }
 
-async function openAt(address: string) {
+async function openAt(address: string | { pathname: string; state: unknown }) {
   render(
     <StrictMode>
       <MemoryRouter initialEntries={[address]}>
@@ -86,6 +91,41 @@ describe('a tool sent from Explore, with the page mounted twice', () => {
   it('says once that a tool is not in the catalogue', async () => {
     await openAt('/build?tool=nowhere');
     expect(toasts.filter((title) => title.includes('nowhere'))).toEqual(['There is no tool called "nowhere" in the catalogue.']);
+  });
+});
+
+describe('a dataset sent from Explore', () => {
+  const from = (type: string) => ({ pathname: '/build', state: { startFrom: { type, title: 'Exome variants, adults', node: 'Node A' } } });
+
+  it('starts one workflow with its name and example data of its type, and asks nothing', async () => {
+    await openAt(from('VCF'));
+    const last = drafts.saved.at(-1)!;
+    expect(last.nodes.map((node) => [node.data.label, (node.data as { readAs?: string }).readAs])).toEqual([['Example VCF', 'VCF']]);
+    expect(Object.values(last.names!)).toEqual(['Exome variants, adults']);
+    expect(toasts).toEqual(['Started from Exome variants, adults']);
+    expect(screen.queryByRole('dialog', { name: 'What do you start from?' })).toBeNull();
+  });
+
+  it('leaves nothing in the entry of the history, so that a reload does not start another', async () => {
+    await openAt(from('VCF'));
+    expect(entry).toBeNull();
+    expect(where).toBe('/build');
+    expect(drafts.saved.at(-1)!.nodes).toHaveLength(1);
+  });
+
+  it('waits for a file when there is no example of its type, and is still of that type', async () => {
+    await openAt(from('BAM'));
+    const [block] = drafts.saved.at(-1)!.nodes;
+    expect(block.data).toMatchObject({ label: 'Input', outputs: {}, readAs: 'BAM' });
+    expect(typesOfData(block as InputNode, workflowRules)).toEqual(['BAM']);
+  });
+
+  it('stands beside what is on the canvas, with a number when its name is taken', async () => {
+    drafts.open = { nodes: [{ id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', outputs: { out: { kind: 'text', data: 'a' } } } }], edges: [], names: { 'input-1': 'Exome variants, adults' } };
+    await openAt(from('VCF'));
+    const last = drafts.saved.at(-1)!;
+    expect(last.nodes).toHaveLength(2);
+    expect(Object.values(last.names!).sort()).toEqual(['Exome variants, adults', 'Exome variants, adults 2']);
   });
 });
 
