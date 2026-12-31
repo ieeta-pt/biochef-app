@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COMMON_TOOLS } from './commonTools';
-import { examplesInOrder, firstType, groupTools, orderTools, searchTools, toolsThatFit, toolsThatTake, toolsWithType, typesInCatalogue } from './tools';
+import { examplesInOrder, firstType, groupTools, orderTools, searchTools, sideWithTools, toolsThatFit, toolsThatGive, toolsThatTake, typesInCatalogue } from './tools';
 import { connectionProblem, joinWhenAdded, lineOf, typeOnEdge, typesGiven } from './workflow/connections';
 import type { CanvasNode, Rules } from './workflow/types';
 
@@ -37,7 +37,7 @@ describe('searching', () => {
   });
 
   it('with the type filter, and with nothing found', () => {
-    const fastq = toolsWithType(all, 'FASTQ');
+    const fastq = toolsThatTake(all, 'FASTQ');
     expect(searchTools(fastq, 'align').map((t) => t.id)).toEqual(['minimap2.align']);
     expect(searchTools(fastq, 'grep')).toEqual([]);
     expect(searchTools(all, '   ')).toBe(all);
@@ -45,16 +45,19 @@ describe('searching', () => {
 });
 
 describe('the type filter', () => {
-  it('keeps only the tools that take the type, for what can start from it', () => {
-    const tools = [{ name: 'a', inputTypes: ['VCF'] }, { name: 'b', outputTypes: ['VCF'] }, { name: 'c' }];
-    expect(toolsThatTake(tools, 'VCF').map((tool) => tool.name)).toEqual(['a']);
+  it('keeps the tools that take the type, or the ones that give it', () => {
+    expect(toolsThatTake(all, 'VCF').map((t) => t.id)).toEqual(['bedtools.complement', 'bcftools.view']);
+    expect(toolsThatGive(all, 'VCF').map((t) => t.id)).toEqual(['bcftools.view']);
+    expect(toolsThatGive(all, 'NUM').map((t) => t.id)).toEqual(['coreutils.seq']);
+    expect([toolsThatTake(all, 'NOPE'), toolsThatGive([{ name: 'no types' }], 'VCF')]).toEqual([[], []]);
   });
 
-  it('keeps the tools that take the type or give it', () => {
-    expect(toolsWithType(all, 'SAM').map((t) => t.id)).toEqual(['minimap2.align']);
-    expect(toolsWithType(all, 'NUM').map((t) => t.id)).toEqual(['coreutils.seq']);
-    expect(toolsWithType(all, 'VCF').map((t) => t.id)).toEqual(['bedtools.complement', 'bcftools.view']);
-    expect(toolsWithType(all, 'NOPE')).toEqual([]);
+  it('opens on the side asked for, unless only the other has tools', () => {
+    expect(sideWithTools(all, 'VCF', 'takes')).toBe('takes');
+    expect(sideWithTools(all, 'VCF', 'gives')).toBe('gives');
+    expect(sideWithTools(all, 'NUM', 'takes')).toBe('gives');
+    expect(sideWithTools(all, 'FAI', 'gives')).toBe('takes');
+    expect(sideWithTools(all, 'NOPE', 'takes')).toBe('takes');
   });
 
   it('lists the types by how many tools use them', () => {
