@@ -48,6 +48,7 @@ import { boxOf, frameAround } from './Frames';
 import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
 import { asCanvas, message, showNotices, untouchedStart, useWorkflow } from './useWorkflow';
+import { useLibrary } from './useLibrary';
 import { useOnlyWindow } from './useOnlyWindow';
 import { useRecent } from './useRecent';
 import { useRun } from './useRun';
@@ -204,7 +205,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   // One window of this browser has the canvas at a time. Only that one opens and saves it.
   const only = useOnlyWindow();
   const workflow = useWorkflow(chosen, phone, only.mine);
-  const { nodes, edges, names, opened, openDraft, addTool, show, onNodesChange } = workflow;
+  const { nodes, edges, names, links, opened, openDraft, addTool, show, onNodesChange } = workflow;
+  const { remove: removeKept, works: keeps } = useLibrary(workflow, opened && only.mine);
   const { getViewport, getNodes, setViewport, fitBounds, fitView } = useReactFlow();
   const edgesNow = useRef(workflow.edges);
   edgesNow.current = workflow.edges;
