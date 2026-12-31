@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
-import { download, readFiles } from './files';
+import { download, jsonText, readFiles } from './files';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -41,6 +41,24 @@ it('reads each file of a .zip as chosen, and says which files it cannot read', a
     ['c.fa', 6, 'text'],
   ]);
   expect(problems).toEqual(['tool.exe is not a kind of file BioChef reads.']);
+});
+
+it('says that a file is too big before it reads any of it, and reads the rest', async () => {
+  const read = vi.fn();
+  const big = (name: string) => ({ name, size: 2_100_000_000, arrayBuffer: read }) as unknown as File;
+  const found = await readFiles([big('reads.fastq'), big('all.zip'), new File(['>A\nACGT\n'], 'a.fa')]);
+  expect(found.problems).toEqual(['reads.fastq is too big for this browser. It has 2.1 GB, and a file here can have 500 MB.', 'all.zip is too big for this browser. It has 2.1 GB, and a file here can have 500 MB.']);
+  expect(found.files.map((file) => file.name)).toEqual(['a.fa']);
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('reads a JSON file let go of over the canvas only when it is not too big', async () => {
+  const read = vi.fn(async () => '{}');
+  const json = (size: number) => ({ name: 'variants.json', size, text: read }) as unknown as File;
+  expect(await jsonText(json(2_100_000_000))).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  expect(await jsonText(json(2))).toBe('{}');
+  expect(await jsonText(new File(['{}'], 'a.fa'))).toBeNull();
 });
 
 it('says it does not know a picture, and reads the rest', async () => {

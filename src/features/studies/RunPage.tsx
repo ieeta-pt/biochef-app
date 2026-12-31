@@ -4,6 +4,8 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { workflows } from '../../core/workflow/graph';
 import { holderOf, isFreshName, nameOf } from '../../core/workflow/names';
 import { listed } from '../../core/workflow/notices';
+import { goingIn, ROOM } from '../../core/workflow/room';
+import { sizeOf } from '../../core/workflow/run';
 import { oneWorkflow, studyForm } from '../../core/workflow/studyForm';
 import type { WorkflowFile } from '../../core/workflow/file';
 import { loadDraft } from '../../services/drafts';
@@ -23,7 +25,7 @@ import { Problem } from '../../ui/Problem';
 import { useNarrow } from '../../ui/screen';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
-import { card, heading, Place, RunShell } from './runParts';
+import { card, CheckLine, heading, Place, RunShell } from './runParts';
 import { useRunChoices } from './runKept';
 import { Centred, RunInStudy } from './RunInStudy';
 import type { Catalogue } from './RunInStudy';
@@ -224,6 +226,7 @@ function FromBuilder() {
       </label>
     ) : null;
   const title = name ? `Run ${name}` : 'Run this workflow';
+  const bytes = goingIn(canvas, members, canvas.testWith);
 
   if (form && 'workflow' in form && target) {
     return (
@@ -253,6 +256,11 @@ function FromBuilder() {
       <section aria-labelledby="here-heading" className={card}>
         <h2 id="here-heading" className={heading}>Run it in this browser</h2>
         <p className="m-0 mt-2 text-soft">It runs on the files on the canvas, as Test does in the builder, and nothing leaves this browser.</p>
+        {bytes > ROOM && (
+          <ul className="m-0 mt-3 list-none p-0">
+            <CheckLine check={{ mark: 'warn', text: `${sizeOf(bytes)} goes in, and a test here has room for about ${ROOM / 1_000_000} MB, so it may stop halfway. It has room for more when the steps give back little.` }} />
+          </ul>
+        )}
         {!narrow && <div className="mt-4"><Button variant="primary" onClick={() => navigate('/build', { state: { runHere: members } })}>Run in this browser</Button></div>}
       </section>
     );
