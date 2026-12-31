@@ -136,6 +136,8 @@ const NAMES = 124;
 const ROWS = { wide: 24, narrow: 44 };
 const BAR = 14;
 const RIGHT = 12;
+// What a number of the axis takes, at its size.
+const widthOf = (tick: number) => String(tick).length * 6;
 const NAME_LETTERS = 17;
 
 // One bar for each row, from zero. Each bar says its value when it is pointed at, tapped or
@@ -150,7 +152,10 @@ function ResultBars({ table }: { table: Table }) {
   if (!bars) return null;
   const values = table.rows.map((row) => Number(row[column] === '' ? 0 : row[column]));
   const axis = axisOf(values);
-  const plot = WIDTH - NAMES - RIGHT;
+  // Each number of the axis is written around its line: there is room at the right for half of the
+  // last one, and some are left out when they are too long to stand side by side.
+  const plot = WIDTH - NAMES - Math.max(RIGHT, widthOf(axis.ticks[axis.ticks.length - 1]) / 2 + 2);
+  const every = Math.ceil((Math.max(...axis.ticks.map(widthOf)) + 4) / (plot / (axis.ticks.length - 1)));
   const x = (value: number) => NAMES + ((value - axis.low) / (axis.high - axis.low)) * plot;
   const height = table.rows.length * ROW + 28;
   const title = table.columns[column];
@@ -172,12 +177,14 @@ function ResultBars({ table }: { table: Table }) {
         </div>
       )}
       <svg viewBox={`0 0 ${WIDTH} ${height}`} className="h-auto w-full max-w-[560px] font-sans" role="group" aria-label={`${title}, one bar for each ${table.columns[bars.names].toLowerCase()}`}>
-        {axis.ticks.map((tick) => (
+        {axis.ticks.map((tick, at) => (
           <g key={tick} aria-hidden="true">
             <line x1={x(tick)} x2={x(tick)} y1={0} y2={table.rows.length * ROW} className={tick === 0 ? 'stroke-line' : 'stroke-line-soft'} />
-            <text x={x(tick)} y={table.rows.length * ROW + 16} textAnchor="middle" fontSize="10" className="fill-muted">
-              {tick}
-            </text>
+            {at % every === 0 && (
+              <text x={x(tick)} y={table.rows.length * ROW + 16} textAnchor="middle" fontSize="10" className="fill-muted">
+                {tick}
+              </text>
+            )}
           </g>
         ))}
         {table.rows.map((row, at) => {

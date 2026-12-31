@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import vectors from '../signed/vectors.json';
 import { digest } from '../signed';
 import { fromFile, type CatalogueTool, type WorkflowFile } from './file';
+import { workflows } from './graph';
+import { freshIds } from './ids';
 import { ONE_RESULT } from './results';
 import {
   drawingMatches,
@@ -225,6 +227,45 @@ describe('the drawing that goes with it', () => {
     expect(ys[VIEW_ID]).toBeLessThan(ys[QUERY_ID]);
     expect(tool(drawn, QUERY_ID).data).toMatchObject({ repo: tool(fromVectors(), QUERY_ID).data.repo, results: ['out'] });
     expect(drawn.edges).toHaveLength(2);
+  });
+});
+
+describe('a workflow made beside another that uses the same tools', () => {
+  const TOOL_IDS: Record<string, string> = { 'View (BCFtools)': 'bcftools.view', 'Query (BCFtools)': 'bcftools.query' };
+  const beside = (canvas: WorkflowFile, incoming: WorkflowFile): WorkflowFile => {
+    const added = freshIds(incoming, canvas.nodes.map((node) => node.id), (label) => TOOL_IDS[label]);
+    return { nodes: [...canvas.nodes, ...added.nodes], edges: [...canvas.edges, ...added.edges], names: { ...canvas.names, ...added.names } };
+  };
+  const EMPTY: WorkflowFile = { nodes: [], edges: [] };
+  const sent = (canvas: WorkflowFile, which: number) => formDigest(oneWorkflow(canvas, workflows(canvas)[which]));
+
+  it('goes to a study with the digest it has when it is alone', async () => {
+    const alone = beside(EMPTY, fromVectors());
+    const two = beside(alone, fromVectors());
+    expect(two.nodes.map((node) => node.id)).toContain('bcftools.view-2');
+    expect([await sent(two, 0), await sent(two, 1)]).toEqual([await sent(alone, 0), await sent(alone, 0)]);
+  });
+
+  it('comes back from the study as the one the nodes approved, beside another too', async () => {
+    const two = beside(beside(EMPTY, fromVectors()), fromVectors());
+    const one = oneWorkflow(two, workflows(two)[1]);
+    const read = fromFile(JSON.stringify(drawingOf(one, rules)));
+    if ('error' in read) throw new Error(read.error);
+    expect(await sent(beside(two, read.canvas), 2)).toBe(await formDigest(one));
+  });
+
+  it('comes back as the same one without its drawing, with more than nine steps of one tool', async () => {
+    const chain = (count: number): WorkflowFile => ({
+      nodes: [
+        { id: 'input-1', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input' } },
+        ...Array.from({ length: count }, (_, i): ToolNode => ({ id: `bcftools.view-${i + 1}`, type: 'workflowNode', position: { x: 0, y: (i + 1) * 100 }, data: { label: 'View (BCFtools)', repo: `biochef-plugins-bcftools.view@${VIEW}`, paramValues: { threads: { enabled: true, value: String(i + 1) } } } })),
+      ],
+      edges: Array.from({ length: count }, (_, i) => ({ id: `e${i}`, source: i === 0 ? 'input-1' : `bcftools.view-${i}`, sourceHandle: 'out', target: `bcftools.view-${i + 1}`, targetHandle: 'in' })),
+    });
+    const approved = formOf(chain(11), rules);
+    const drawn = drawingOfApproved(approved);
+    const named = { ...drawn, nodes: drawn.nodes.map((node) => (node.type === 'workflowNode' ? { ...node, data: { ...node.data, label: 'View (BCFtools)' } } : node)) } as WorkflowFile;
+    expect(await sent(beside(EMPTY, named), 0)).toBe(await digest(approved));
   });
 });
 

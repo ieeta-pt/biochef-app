@@ -91,6 +91,21 @@ describe('ResultView', () => {
     expect(screen.getByRole('region', { name: 'What Out gave' })).toBeTruthy();
   });
 
+  it('writes the numbers of the axis whole and apart, however long', () => {
+    for (const most of ['9', '45000', '12000000', '45000000', '4500000000']) {
+      const { container, unmount } = show(`name\treads\na\t1\nb\t${most}\n`);
+      const chart = container.querySelector('figure svg')!;
+      const width = Number(chart.getAttribute('viewBox')!.split(' ')[2]);
+      // A digit takes about 6 of the drawing's units at this size.
+      const written = [...chart.querySelectorAll('text[text-anchor=middle]')].map((text) => ({ at: Number(text.getAttribute('x')), half: (text.textContent!.length * 6) / 2 }));
+      expect(written.length).toBeGreaterThan(1);
+      written.forEach(({ at, half }, index) => {
+        expect(at + half).toBeLessThanOrEqual(index + 1 < written.length ? written[index + 1].at - written[index + 1].half : width);
+      });
+      unmount();
+    }
+  });
+
   it('starts again when a new test gives other columns, fewer rows or fewer parts', () => {
     const two = '# SN\t[2]key\t[3]n\nSN\ta\t1\n# ST\t[2]type\t[3]count\nST\tA>C\t4\n';
     const tables = (text: string) => <ResultTables name="Result" tables={readTables(text)!} />;

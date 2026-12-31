@@ -49,6 +49,7 @@ import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
 import { asCanvas, message, showNotices, untouchedStart, useWorkflow } from './useWorkflow';
 import { useOnlyWindow } from './useOnlyWindow';
+import { useRecent } from './useRecent';
 import { useRun } from './useRun';
 import { withJoins } from './join';
 import { WhereItGoes } from './WhereItGoes';
@@ -133,6 +134,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   // Which block is chosen, apart from whether its panel is open: on a phone the panel
   // closes and the block stays chosen.
   const [chosen, setChosen] = useState<string | null>(null);
+  const recent = useRecent(chosen);
   const [panelShown, setPanelShown] = useState(false);
   const [listShown, setListShown] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -403,6 +405,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       onToolAdded();
       return;
     }
+    // The start can be open when it comes, as after the canvas is cleared, and would stay over it.
+    setChooserShown(null);
     if (!toolToAdd.tryIt) {
       // It comes into view as one from the list does, and the canvas stays where it is when it is in view.
       void loadTool(tool.name)
@@ -538,6 +542,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       return null;
     }
     const added = workflow.bring(result.canvas, name);
+    recent.current = added[0] ?? recent.current;
     showAdded(added);
     showNotices(result.notices);
     return added;
@@ -550,6 +555,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       return;
     }
     const added = await bring(read.canvas);
+    if (added?.length) closeStart();
     if (added) toast(added.length > 0 ? { title: 'Workflow imported successfully' } : { title: 'There is nothing in that file to put on the canvas.', kind: 'error' });
   };
 
@@ -652,7 +658,10 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   useEffect(() => {
     if (!opened || resumed.current) return;
     resumed.current = true;
-    if (takeReturn(SHARE) && withStudies) openShare();
+    const back = takeReturn(SHARE);
+    if (!back || !withStudies) return;
+    if (typeof back.then.block === 'string') recent.current = back.then.block;
+    openShare();
   });
   const canvasTypes = [...new Set(nodes.flatMap((node) => {
     const canvasNode = node as unknown as CanvasNode;
@@ -671,7 +680,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   const runIn = runLabel && {
     label: runLabel,
     go: () =>
-      void goToRun(session() !== null, chosen, navigate).catch((error: unknown) => toast({ title: error instanceof Error ? error.message : String(error), kind: 'error' })),
+      void goToRun(session() !== null, recent.current, navigate).catch((error: unknown) => toast({ title: error instanceof Error ? error.message : String(error), kind: 'error' })),
   };
   // What goes under More when the header has no room for a button for each.
   const files = [
@@ -799,6 +808,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         open={sharing}
         onClose={closeShare}
         canvas={{ ...asCanvas(nodes, edges), names, testWith: workflow.testWith }}
+        block={recent.current}
         phone={phone}
         onExport={() => {
           closeShare();

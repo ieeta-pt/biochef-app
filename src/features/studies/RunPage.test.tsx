@@ -6,8 +6,10 @@ import type { AtNode } from '../../core/decisions';
 import { digest, keysNonce, versionDigest } from '../../core/signed';
 import { fromFile } from '../../core/workflow/file';
 import type { WorkflowFile } from '../../core/workflow/file';
+import { formOf, oneWorkflow } from '../../core/workflow/studyForm';
 import { NeedsLogin } from '../../services/http';
 import type { ReadList } from '../../services/siteList';
+import { workflowRules } from '../../services/workflowRules';
 import type { StoredWorkflow, StudySummary, StudyView } from '../../services/studies';
 import { at, nodeKeys, summary, V, version, view } from './fixtures';
 import RunPage from './RunPage';
@@ -114,6 +116,16 @@ vi.mock('../../services/registry/catalog', () => {
 });
 
 const NODES = ['node-a', 'node-b', 'node-c'];
+const canvasOf = () => {
+  const read = fromFile(JSON.stringify(V.canvas_file));
+  if ('error' in read) throw new Error(read.error);
+  return read.canvas;
+};
+// The workflow of that canvas as the builder shares it.
+const shared = () => {
+  const canvas = canvasOf();
+  return formOf(oneWorkflow(canvas, canvas.nodes.map((node) => node.id)), workflowRules);
+};
 type Decide = (node: string) => { version?: AtNode['state'] | 'swapped'; workflow?: AtNode['state'] | 'swapped' };
 
 async function make({ decide = () => ({ version: 'approved', workflow: 'approved' }), datasets = {}, asked = true, withdrawn = false, inStudy = true, expired = false }: {
@@ -128,7 +140,7 @@ async function make({ decide = () => ({ version: 'approved', workflow: 'approved
   const listed = (node: string) => datasets[node] ?? [{ id: `${node}-variants`, title: `Variants of ${node}`, data_type: 'VCF', references: ['GRCh38'] }];
   const sv = { ...V.version, nodes: NODES.map((node) => ({ ...V.version.nodes[0], node, datasets: listed(node).map((d) => d.id) })) };
   const studyDigest = await versionDigest(sv as never);
-  const workflow = V.canvas_workflow;
+  const workflow = shared();
   const own = await digest(workflow);
   const sign = async (node: string, subject: string, state: AtNode['state'] | 'swapped', extra: Record<string, unknown> = {}) => {
     const action = state === 'refused' ? 'refuse' : state === 'withdrawn' ? 'withdraw' : 'approve';
@@ -356,11 +368,6 @@ describe('a workflow the study does not run yet', () => {
 });
 
 describe('the two addresses', () => {
-  const canvasOf = () => {
-    const read = fromFile(JSON.stringify(V.canvas_file));
-    return 'canvas' in read ? read.canvas : null;
-  };
-
   it('give the same page for the same workflow, from the builder and from the study', async () => {
     const { own } = await make({ decide: (node) => (node === 'node-b' ? { version: 'approved' } : { version: 'approved', workflow: 'approved' }) });
     svc.draft = canvasOf();
@@ -514,7 +521,7 @@ describe('sending it', () => {
       fireEvent.click(send);
       fireEvent.click(send);
     });
-    expect(svc.plans).toEqual([{ studyId: V.study_id, digest: own, nodes: [{ node: 'node-a', inputs: { 'input-1766432000000': 'node-a-variants' } }, { node: 'node-c', inputs: { 'input-1766432000000': 'node-c-variants' } }] }]);
+    expect(svc.plans).toEqual([{ studyId: V.study_id, digest: own, nodes: [{ node: 'node-a', inputs: { 'input-1': 'node-a-variants' } }, { node: 'node-c', inputs: { 'input-1': 'node-c-variants' } }] }]);
     await act(async () => svc.release!());
     await settle();
     // The study of the run, whatever study the page had.
@@ -547,7 +554,7 @@ describe('running it again in one node', () => {
 
   it('ticks only that node, with the data of the last time when it was sent from this browser', async () => {
     const { own } = await make({ datasets: two });
-    svc.last = { 'node-b': { 'input-1766432000000': 'node-b-old' } };
+    svc.last = { 'node-b': { 'input-1': 'node-b-old' } };
     again(own);
     await settle();
     expect((screen.getByRole('checkbox', { name: 'Run in node-a' }) as HTMLInputElement).checked).toBe(false);
