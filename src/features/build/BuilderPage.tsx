@@ -19,7 +19,7 @@ import { calledInList, savedWords, toKeep, type KeptWorkflow } from '../../core/
 import { startingValues, valuesSet } from '../../core/workflow/parameters';
 import type { Place } from '../../core/workflow/places';
 import type { CanvasNode, ToolNode } from '../../core/workflow/types';
-import { chooseFile, chooseFiles, download, readFiles } from '../../services/files';
+import { chooseFile, chooseFiles, download, jsonText, readFiles } from '../../services/files';
 import { keysWarning } from '../../services/keys';
 import { library } from '../../services/library';
 import { openWorkflow } from '../../services/openWorkflow';
@@ -628,7 +628,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     closeStart();
     const data: File[] = [];
     for (const file of files) {
-      const text = file.name.toLowerCase().endsWith('.json') ? await file.text() : null;
+      const text = await jsonText(file);
       if (text !== null && looksLikeWorkflow(text)) await importText(text);
       else data.push(file);
     }

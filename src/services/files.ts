@@ -2,6 +2,8 @@ import JSZip from 'jszip';
 import { makeBinaryDataValue, makeTextDataValue, type DataValue } from '../core/types/dataValue';
 import { detectAllDataTypes, detectIsBinaryFile } from '../core/types/detectDataType';
 import { gunzip, isGzip, TooLarge } from '../core/gunzip';
+import { FILE_LIMIT } from '../core/workflow/room';
+import { sizeOf } from '../core/workflow/run';
 
 // The browser's own windows to choose a file and to save one.
 
@@ -47,8 +49,11 @@ export interface ReadFile {
   unzippedFrom?: string;
 }
 
-const ZIP_LIMIT = 500 * 1000 * 1000;
 const ZIP_FILES = 100;
+
+// The text of a JSON file let go of over the canvas, to tell whether it is a workflow. One too big for
+// this browser is not read here: it goes on as data, and readFiles says why it does not enter.
+export const jsonText = async (file: File): Promise<string | null> => (file.name.toLowerCase().endsWith('.json') && file.size <= FILE_LIMIT ? file.text() : null);
 
 // Text has no zero byte, and a file with one near its start is something else.
 const isText = (bytes: Uint8Array) => !bytes.subarray(0, 8000).includes(0);
@@ -72,7 +77,7 @@ export async function readFiles(files: File[]): Promise<{ files: ReadFile[]; pro
     // A .gz of a type BioChef does not know compressed, as nearly every FASTQ is, holds text.
     if (isGzip(bytes) && detectAllDataTypes(makeBinaryDataValue(bytes)).length === 0) {
       try {
-        const inside = gunzip(bytes, ZIP_LIMIT);
+        const inside = gunzip(bytes, FILE_LIMIT);
         if (isText(inside)) {
           read.push({ name: name.replace(/\.gz$/i, ''), size: inside.length, value: makeTextDataValue(new TextDecoder('utf-8').decode(inside)), unzippedFrom: name });
           return;
@@ -88,12 +93,13 @@ export async function readFiles(files: File[]): Promise<{ files: ReadFile[]; pro
   };
   for (const file of files) {
     try {
-      if (!file.name.toLowerCase().endsWith('.zip')) {
-        take(file.name, new Uint8Array(await file.arrayBuffer()));
+      // Said before any of it is read.
+      if (file.size > FILE_LIMIT) {
+        problems.push(`${file.name} is too big for this browser. It has ${sizeOf(file.size)}, and a file here can have ${FILE_LIMIT / 1_000_000} MB.`);
         continue;
       }
-      if (file.size > ZIP_LIMIT) {
-        problems.push(`${file.name} is larger than 500 MB.`);
+      if (!file.name.toLowerCase().endsWith('.zip')) {
+        take(file.name, new Uint8Array(await file.arrayBuffer()));
         continue;
       }
       const zip = await JSZip.loadAsync(await file.arrayBuffer());
