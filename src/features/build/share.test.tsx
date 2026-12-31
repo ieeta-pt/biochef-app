@@ -38,6 +38,7 @@ const svc = vi.hoisted(() => ({
   left: [] as unknown[],
   opened: [] as unknown[],
   notLoaded: [] as string[],
+  its: undefined as string | undefined,
 }));
 vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
@@ -123,6 +124,7 @@ beforeEach(() => {
   svc.left = [];
   svc.opened = [];
   svc.notLoaded = [];
+  svc.its = undefined;
   toasts.length = 0;
 });
 afterEach(cleanup);
@@ -212,7 +214,7 @@ describe('the Share dialog', () => {
   const show = (canvas: WorkflowFile, phone = false, block: string | null = null) =>
     render(
       <MemoryRouter>
-        <ShareDialog open onClose={() => undefined} canvas={canvas} phone={phone} onExport={() => undefined} block={block} onNamed={(ids, name) => named.push([ids, name])} />
+        <ShareDialog open onClose={() => undefined} canvas={canvas} phone={phone} onExport={() => undefined} block={block} studyOf={() => svc.its} onShared={(ids, name) => named.push([ids, name])} />
       </MemoryRouter>,
     );
 
@@ -335,6 +337,21 @@ describe('the Share dialog', () => {
     expect(screen.getByRole('dialog', { name: 'Share “Find lines”' })).toBeTruthy();
   });
 
+  it('has the study the workflow is in already chosen, unless it cannot take it', async () => {
+    svc.list = [summary({ study_id: 'first', name: 'Another study' }), summary()];
+    svc.views.set('first', { ...view(), study_id: 'first' });
+    show(withFiles());
+    expect(await screen.findByRole('button', { name: 'Share with Another study' })).toBeTruthy();
+    cleanup();
+    svc.its = ID;
+    show(withFiles());
+    expect(await screen.findByRole('button', { name: 'Share with Rare variants' })).toBeTruthy();
+    cleanup();
+    svc.its = 'one-that-ended';
+    show(withFiles());
+    expect(await screen.findByRole('button', { name: 'Share with Another study' })).toBeTruthy();
+  });
+
   it('opens with the workflow of the block it is given', () => {
     const canvas = withFiles();
     const grep = { id: 'grep-1', type: 'workflowNode', position: { x: 900, y: 0 }, data: { label: 'Grep', paramValues: {} } } as WorkflowFile['nodes'][0];
@@ -356,7 +373,7 @@ describe('the Share dialog', () => {
     const closed = vi.fn();
     render(
       <MemoryRouter>
-        <ShareDialog open onClose={closed} canvas={withFiles()} phone onExport={() => undefined} block={null} onNamed={() => undefined} />
+        <ShareDialog open onClose={closed} canvas={withFiles()} phone onExport={() => undefined} block={null} studyOf={() => undefined} onShared={() => undefined} />
       </MemoryRouter>,
     );
     const sheet = screen.getByRole('dialog', { name: 'Share “Allele frequency”' });

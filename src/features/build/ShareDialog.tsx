@@ -7,6 +7,7 @@ import { isFreshName, nameOf } from '../../core/workflow/names';
 import { heldText } from '../../core/workflow/results';
 import { drawingOf, oneWorkflow, studyForm } from '../../core/workflow/studyForm';
 import type { WorkflowFile } from '../../core/workflow/file';
+import type { InStudy } from '../../core/workflow/inStudy';
 import { NeedsLogin } from '../../services/http';
 import { PHRASES, session, startLogin, tokenForAction, whenSignedOut } from '../../services/login/login';
 import { catalogueTools } from '../../services/registry/catalog';
@@ -18,7 +19,7 @@ import { Input } from '../../ui/Input';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
 import { Back, Foot } from './PanelParts';
-import { plainName, SHARE, sharedNameProblem, shareProblem, shareTargets, shareWith, typesNeeded, versionNow, type Target } from '../../services/share';
+import { asShared, plainName, SHARE, sharedNameProblem, shareProblem, shareTargets, shareWith, typesNeeded, versionNow, type Target } from '../../services/share';
 
 interface ShareDialogProps {
   open: boolean;
@@ -26,10 +27,12 @@ interface ShareDialogProps {
   canvas: WorkflowFile;
   // A block of the workflow it opens with.
   block: string | null;
+  // The study a workflow is in already, which comes chosen.
+  studyOf: (members: string[]) => string | undefined;
   phone: boolean;
   onExport: () => void;
-  // The name it was shared with, for the workflow on the canvas.
-  onNamed: (members: string[], name: string) => void;
+  // The name it was shared with, for the workflow on the canvas, and where it is now.
+  onShared: (members: string[], name: string, study: InStudy) => void;
 }
 
 const option = 'flex cursor-pointer items-start gap-2.5 rounded-[10px] border border-solid border-line px-3.5 py-2.5 has-checked:border-action has-checked:bg-tint has-focus-visible:outline-2 has-focus-visible:outline-action has-disabled:cursor-default has-disabled:opacity-70';
@@ -57,7 +60,7 @@ const SHOWN = 3;
 
 // Shares one workflow of the canvas with a study. The members see it there, and no node hears of
 // it until someone presses Run.
-export function ShareDialog({ open, onClose, canvas, block, phone, onExport, onNamed }: ShareDialogProps) {
+export function ShareDialog({ open, onClose, canvas, block, studyOf, phone, onExport, onShared }: ShareDialogProps) {
   const navigate = useNavigate();
   const now = () => (session() ? 'in' : 'out');
   const [login, setLogin] = useState<'in' | 'out' | 'ended'>(now);
@@ -118,6 +121,11 @@ export function ShareDialog({ open, onClose, canvas, block, phone, onExport, onN
     };
   }, [open, login, neededKey, tries]);
 
+  const itsStudy = studyOf(members);
+  useEffect(() => {
+    if (open && itsStudy && (!targets || targets.some((t) => t.id === itsStudy && !t.why))) setChosen(itsStudy);
+    // When the workflow changes. After that the person chooses.
+  }, [open, itsStudy]);
   const target = targets?.find((t) => t.id === chosen && !t.why) ?? null;
   const nameWrong = sharedNameProblem(name);
   const share = async () => {
@@ -126,8 +134,8 @@ export function ShareDialog({ open, onClose, canvas, block, phone, onExport, onN
     setSending(true);
     setProblem(null);
     try {
-      await shareWith(target, form.workflow, { name: plainName(name), canvas: drawingOf(one, workflowRules) });
-      onNamed(members, plainName(name));
+      const digest = await shareWith(target, form.workflow, { name: plainName(name), canvas: drawingOf(one, workflowRules) });
+      onShared(members, plainName(name), asShared(target, name, form.workflow, digest));
       onClose();
       const who = target.members.map((m) => m.name);
       toast({

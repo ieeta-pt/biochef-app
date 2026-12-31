@@ -152,6 +152,30 @@ describe('the workflows this browser keeps', () => {
     expect(steps().sort()).toEqual(['One > Two', 'Two']);
   });
 
+  it('give the canvas the name one was shared with from another page, once', async () => {
+    await come();
+    await add('One', { alone: true });
+    await rest();
+    cleanup();
+    const [one] = kept.all.values();
+    kept.all.set(one.id, { ...one, name: 'Read counts', study: { id: 's1', name: 'Reads', workflow: { nodes: [], edges: [] }, digest: 'sha256:w', version: 1, next: 2, approved: [], same: true }, named: true });
+    const view = await come();
+    await rest();
+    expect(workflow.names).toEqual({ 'one-1': 'Read counts' });
+    expect(kept.all.get(one.id)).toMatchObject({ name: 'Read counts', study: { id: 's1' } });
+    // A new name given on the canvas is not lost to the one of the library, as when the page closes
+    // before the library has it.
+    act(() => workflow.setNames(() => ({ 'one-1': 'Mine' })));
+    const old = kept.all.get(one.id)!;
+    view.unmount();
+    await rest();
+    kept.all.set(one.id, old);
+    await come();
+    await rest();
+    expect(workflow.names).toEqual({ 'one-1': 'Mine' });
+    expect(kept.all.get(one.id)!.name).toBe('Mine');
+  });
+
   it('have none of a window that does not have the canvas', async () => {
     await come(false);
     await add('One', { alone: true });

@@ -7,8 +7,8 @@ import type { ReactNode } from 'react';
 import { examplesInOrder, orderTools, toolsThatFit, typesInCatalogue, type ToolSummary } from '../../core/tools';
 import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, looksLikeWorkflow, toFile, type WorkflowFile } from '../../core/workflow/file';
-import { fileNameOf, nameOf, rename, titleOf } from '../../core/workflow/names';
-import { oneWorkflow } from '../../core/workflow/studyForm';
+import { fileNameOf, holderOf, nameOf, rename, titleOf } from '../../core/workflow/names';
+import { oneWorkflow, type StudyWorkflow } from '../../core/workflow/studyForm';
 import { boundsOf, workflows } from '../../core/workflow/graph';
 import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
@@ -209,7 +209,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   const only = useOnlyWindow();
   const workflow = useWorkflow(chosen, phone, only.mine);
   const { nodes, edges, names, links, opened, openDraft, addTool, show, onNodesChange } = workflow;
-  const { remove: removeKept, works: keeps } = useLibrary(workflow, opened && only.mine);
+  const { placed, put, remove: removeKept, setStudy, works: keeps } = useLibrary(workflow, opened && only.mine);
   const { getViewport, getNodes, setViewport, fitBounds, fitView } = useReactFlow();
   const edgesNow = useRef(workflow.edges);
   edgesNow.current = workflow.edges;
@@ -561,6 +561,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     showChooser(null);
     const read = fromFile(kept.file);
     if ('error' in read) return void toast({ title: `${calledInList(kept)} could not be opened.`, body: read.error, kind: 'error' });
+    if (kept.study) setStudy(kept.id, kept.study);
     if (!(await bring(read.canvas, undefined, kept.id))) return;
     const when = savedWords(kept.savedAt);
     toast({ title: `Opened ${calledInList(kept)}`, body: `It is as it was ${/^(Today|Yesterday)/.test(when) ? when.toLowerCase().replace(', ', ' at ') : `on ${when}`}.${kept.files.length > 0 ? ` Choose ${listed(kept.files)} again, because your files are not kept with it.` : ''}` });
@@ -668,7 +669,14 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     sharedCanvas(item, workflowRules)
       .then(async (shared) => {
         if ('error' in shared) return void toast({ title: shared.error, kind: 'error' });
-        if ((await bring(shared.canvas, item.name)) && shared.notice) toast({ title: shared.notice });
+        // One that the library has as the study has it goes on being that one, and is not added twice.
+        const all = await library.all().catch((): KeptWorkflow[] => []);
+        const id = all.find((each) => each.study?.digest === item.digest && each.study.same)?.id ?? crypto.randomUUID();
+        const there = workflows(asCanvas(nodes, edges)).find((ids) => ids.some((block) => links[block] === id));
+        if (there) return showNew(there);
+        if (item.study) setStudy(id, { ...item.study, workflow: item.workflow as StudyWorkflow, digest: item.digest, same: true });
+        if (!(await bring(shared.canvas, item.name, id))) return;
+        if (shared.notice) toast({ title: shared.notice });
       })
       .catch((error: unknown) => {
         console.error(error);
@@ -836,7 +844,15 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
           closeShare();
           askOrExport();
         }}
-        onNamed={(members, name) => workflow.setNames(rename(asCanvas(nodes, edges), members, names, name))}
+        studyOf={(members) => placed.find((each) => each.members[0] === members[0])?.study.id}
+        onShared={(members, name, study) => {
+          const canvas = asCanvas(nodes, edges);
+          const holder = holderOf(canvas, members, names);
+          const id = (holder && links[holder]) || crypto.randomUUID();
+          if (holder) workflow.setLinks((now) => ({ ...now, [holder]: id }));
+          setStudy(id, study);
+          workflow.setNames(rename(canvas, members, names, name));
+        }}
       />
       )}
 

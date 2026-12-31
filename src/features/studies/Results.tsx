@@ -23,6 +23,7 @@ import { Tabs } from '../../ui/Tabs';
 import { toast } from '../../ui/Toasts';
 import { markOpened } from './opened';
 import { problemText, takesRuns, type Study } from './study';
+import { forBuilder } from './workflowActions';
 
 // What was opened stays in memory, for as long as the page is open, and never on the disk of the browser.
 const opened = new Map<string, Promise<Checked>>();
@@ -309,7 +310,7 @@ function Held({ row, checked, study }: { row: Row; checked: Opened; study: Study
             {words.action === 'change' && (
               <Button
                 onClick={() => {
-                  sendToBuilder({ name: row.stored.about?.name ?? UNNAMED, drawing: row.stored.about?.canvas ?? null, workflow: row.stored.workflow, digest: row.stored.digest });
+                  sendToBuilder(forBuilder(study, row.stored));
                   navigate('/build');
                 }}
               >

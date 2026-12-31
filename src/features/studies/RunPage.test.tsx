@@ -6,6 +6,7 @@ import type { AtNode } from '../../core/decisions';
 import { digest, keysNonce, versionDigest } from '../../core/signed';
 import { fromFile } from '../../core/workflow/file';
 import type { WorkflowFile } from '../../core/workflow/file';
+import type { KeptWorkflow } from '../../core/workflow/library';
 import { formOf, oneWorkflow } from '../../core/workflow/studyForm';
 import { NeedsLogin } from '../../services/http';
 import type { ReadList } from '../../services/siteList';
@@ -18,6 +19,8 @@ import { settle } from './settle';
 const BCF = { view: `sha256:${'b'.repeat(64)}`, query: `sha256:${'d'.repeat(64)}` };
 const svc = vi.hoisted(() => ({
   summary: null as unknown as StudySummary,
+  others: [] as StudySummary[],
+  kept: [] as KeptWorkflow[],
   view: null as unknown as StudyView,
   list: null as unknown as ReadList,
   sites: [] as { node: string; status: string }[] | null,
@@ -67,7 +70,7 @@ vi.mock('../../services/login/login', async (original) => ({
 }));
 vi.mock('../../services/studies', () => ({
   studies: {
-    list: async () => [svc.summary],
+    list: async () => [svc.summary, ...svc.others],
     view: async () => {
       if (svc.viewFails) throw svc.viewFails;
       return svc.view;
@@ -93,6 +96,9 @@ vi.mock('../../services/keys', async (original) => ({
 }));
 vi.mock('../../services/coordinator', () => ({
   coordinator: () => ({ GET: async () => (svc.sites ? { data: svc.sites } : Promise.reject(new Error('down'))) }),
+}));
+vi.mock('../../services/library', () => ({
+  library: { all: async () => svc.kept, put: async (each: KeptWorkflow) => void (svc.kept = [...svc.kept.filter((kept) => kept.id !== each.id), each]) },
 }));
 vi.mock('../../services/drafts', () => ({ loadDraft: async () => (svc.draft ? { canvas: svc.draft } : null) }));
 vi.mock('../../services/registry/catalog', () => {
@@ -201,7 +207,7 @@ const said = (element: HTMLElement) => {
 };
 const lines = () => within(screen.getByRole('region', { name: 'Before it runs' })).getAllByRole('listitem').map(said);
 
-beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'], plans: [], unsent: [], agained: [], release: null, hang: false, last: null }));
+beforeEach(() => Object.assign(svc, { sites: [], viewFails: null, added: [], draft: null, gives: ['TEXT'], plans: [], unsent: [], agained: [], release: null, hang: false, last: null, others: [], kept: [] }));
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
@@ -353,6 +359,35 @@ describe('a workflow the study does not run yet', () => {
     await settle();
     expect(svc.added).toHaveLength(1);
     expect(svc.added[0]).toMatchObject({ ask: true, about: { name: 'Allele frequency' } });
+  });
+
+  it('keeps with the workflow of this browser the name and the study it was shared with', async () => {
+    await make({ inStudy: false, decide: () => ({ version: 'approved' }) });
+    svc.draft = { ...canvasOf(), names: { 'input-1766432000000': 'New workflow' }, links: { 'input-1766432000000': 'mine' } };
+    svc.kept = [{ id: 'mine', name: null, steps: [], savedAt: '2026-12-30T10:00:00Z', file: '', files: [] }];
+    show('/build/run');
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Share it and ask for approval' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Allele frequency' } });
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Share and ask' })));
+    await settle();
+    expect(svc.kept).toEqual([expect.objectContaining({ id: 'mine', name: 'Allele frequency', savedAt: '2026-12-30T10:00:00Z', study: expect.objectContaining({ id: V.study_id, name: 'Rare variants', version: 1, next: 2, approved: [], digest: await digest(shared()) }) })]);
+  });
+
+  it('comes with the study the workflow is in already chosen', async () => {
+    await make({ inStudy: false });
+    svc.others = [{ ...svc.summary, study_id: 'another', name: 'Another study' }];
+    const draft = { ...canvasOf(), names: { 'input-1766432000000': 'Counts' }, links: { 'input-1766432000000': 'mine' } };
+    svc.draft = draft;
+    svc.kept = [{ id: 'mine', name: 'Counts', steps: [], savedAt: '2026-12-30T10:00:00Z', file: '', files: [], study: { id: 'another', name: 'Another study', workflow: shared(), digest: 'sha256:w', version: 1, next: 2, approved: [], same: true } }];
+    show('/build/run', { block: 'input-1766432000000' });
+    await settle();
+    expect((screen.getByRole('radio', { name: /The study Another study/ }) as HTMLInputElement).checked).toBe(true);
+    // What the person chooses here stays.
+    fireEvent.click(screen.getByRole('radio', { name: /The study Rare variants/ }));
+    await settle();
+    expect((screen.getByRole('radio', { name: /The study Rare variants/ }) as HTMLInputElement).checked).toBe(true);
   });
 
   it('goes back to the builder to run it in this browser', async () => {

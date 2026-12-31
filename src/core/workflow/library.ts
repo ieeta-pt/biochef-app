@@ -2,6 +2,7 @@ import canonicalize from 'canonicalize';
 import type { DataValue } from '../types/dataValue';
 import { written, type WorkflowFile } from './file';
 import { workflows } from './graph';
+import type { InStudy } from './inStudy';
 import { isFreshName, nameOf, type Names } from './names';
 import { listed } from './notices';
 import { triedStep } from './tryTool';
@@ -19,6 +20,10 @@ export interface KeptWorkflow {
   file: string;
   // The names of the files it had. The files are not kept with it.
   files: string[];
+  // The study it came from, or was shared with last.
+  study?: InStudy;
+  // It got its name where it was shared, and the canvas does not have it yet.
+  named?: true;
 }
 
 // Longer text stays out, as a file does.

@@ -1,5 +1,6 @@
 // A workflow of a study that a member opens in the builder, handed over in this tab only.
-export type ForBuilder = { name: string; drawing: unknown; workflow: unknown; digest: string };
+// `study` says which one it is of, and how it stands there.
+export type ForBuilder = { name: string; drawing: unknown; workflow: unknown; digest: string; study?: { id: string; name: string; version: number; next: number; approved: string[] } };
 
 const KEY = 'biochef.for-builder';
 

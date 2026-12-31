@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { workflows } from '../../core/workflow/graph';
-import { isFreshName, nameOf } from '../../core/workflow/names';
+import { holderOf, isFreshName, nameOf } from '../../core/workflow/names';
 import { listed } from '../../core/workflow/notices';
 import { oneWorkflow, studyForm } from '../../core/workflow/studyForm';
 import type { WorkflowFile } from '../../core/workflow/file';
 import { loadDraft } from '../../services/drafts';
+import { library } from '../../services/library';
 import { NeedsLogin } from '../../services/http';
 import { PHRASES, session, startLogin, takeReturn, tokenForAction, whenSignedOut } from '../../services/login/login';
 import { openWorkflow } from '../../services/openWorkflow';
@@ -53,7 +54,8 @@ function FromStudy() {
   );
 }
 
-type Opened = { canvas: WorkflowFile } | { problem: string } | null;
+// With the study each workflow of the library of this browser is in.
+type Opened = { canvas: WorkflowFile; studies: Map<string, string> } | { problem: string } | null;
 
 // The draft of the builder, with its tools ready, as the builder opens it.
 function useDraft(ready: boolean): Opened {
@@ -66,7 +68,8 @@ function useDraft(ready: boolean): Opened {
       if (!read || 'error' in read) return { problem: 'There is nothing on the canvas of the builder to run.' };
       const tools = await openWorkflow(read.canvas);
       if ('notLoaded' in tools) return { problem: `${listed(tools.notLoaded)} could not be loaded. Try again in a moment.` };
-      return { canvas: { ...tools.canvas, names: read.canvas.names } };
+      const kept = await library.all().catch(() => []);
+      return { canvas: { ...tools.canvas, names: read.canvas.names, links: read.canvas.links }, studies: new Map(kept.flatMap((each) => (each.study ? [[each.id, each.study.id]] : []))) };
     })().then(
       (next) => live && setOpened(next),
       (error: unknown) => {
@@ -106,7 +109,10 @@ function FromBuilder() {
   const came = (location.state as { block?: unknown } | null) ?? signedIn;
   const fromBlock = came ? groups.findIndex((ids) => ids.includes(String(came.block))) : -1;
   const picked = Math.min(fromBlock === -1 ? (choices.picked ?? 0) : fromBlock, Math.max(groups.length - 1, 0));
-  const chosenWhere = came && choices.where === HERE ? undefined : choices.where;
+  // Which one of the library of this browser each is, and the study it is in already, which comes chosen.
+  const keptOf = (index: number) => canvas?.links?.[holderOf(canvas, groups[index] ?? [], canvas.names ?? {}) ?? ''];
+  const studyOf = (index: number) => (opened && 'studies' in opened ? opened.studies.get(keptOf(index) ?? '') : undefined);
+  const chosenWhere = came ? (studyOf(picked) ?? (choices.where === HERE ? undefined : choices.where)) : choices.where;
   useEffect(() => {
     if (!came || !canvas) return;
     choose((now) => ({ ...now, picked, where: chosenWhere }));
@@ -207,7 +213,7 @@ function FromBuilder() {
           value={picked}
           onChange={(event) => {
             const next = Number(event.target.value);
-            choose((now) => ({ ...now, picked: next }));
+            choose((now) => ({ ...now, picked: next, where: studyOf(next) ?? now.where }));
           }}
           className="box-border min-h-11 w-full max-w-[420px] rounded-lg border border-solid border-field bg-white px-3 font-sans text-base leading-6 text-ink"
         >
@@ -223,7 +229,7 @@ function FromBuilder() {
     return (
       <RunInStudy
         id={target.id}
-        source={{ kind: 'draft', one, workflow: form.workflow, name, target }}
+        source={{ kind: 'draft', one, workflow: form.workflow, name, target, kept: keptOf(picked) }}
         catalogue={catalogue}
         narrow={narrow}
         back={back}

@@ -6,6 +6,8 @@ import type { ApprovedWorkflow } from '../../core/approvals';
 import { digest } from '../../core/signed';
 import { ended, names } from '../../core/studyNews';
 import { sendToBuilder } from '../../services/forBuilder';
+import type { ForBuilder } from '../../services/forBuilder';
+import { versionIn } from '../../services/inStudy';
 import { session } from '../../services/login/login';
 import { managersRead } from '../../services/managersRead';
 import { studies } from '../../services/studies';
@@ -17,10 +19,24 @@ import { WhatManagersRead } from '../../ui/WhatManagersRead';
 import { wrongOf } from './again';
 import type { Wrong } from './again';
 import { WrongLine } from './parts';
-import { personName } from './study';
+import { personName, studyName } from './study';
 import type { Study } from './study';
 
 export const NOT_ITS_DIGEST = 'The registry gives this workflow a digest that is not its own, so the nodes were not asked. Reload the page, or share it again from the builder.';
+
+// A workflow of the study as the builder takes it, with how it stands in the study.
+export const forBuilder = (study: Study, w: StoredWorkflow): ForBuilder => ({
+  name: w.about?.name ?? UNNAMED,
+  drawing: w.about?.canvas ?? null,
+  workflow: w.workflow,
+  digest: w.digest,
+  study: {
+    id: study.summary.study_id,
+    name: studyName(study.summary),
+    ...versionIn(study.view!, w.digest),
+    approved: (study.approvals?.find((each) => each.stored.digest === w.digest)?.cells ?? []).filter((cell) => cell.state === 'approved').map((cell) => cell.node),
+  },
+});
 
 export type Actions = {
   // Who shared it, "you" or their name.
@@ -72,7 +88,7 @@ export function useWorkflowActions(study: Study, version: StoredVersion, reload:
   const takeBack = send(() => studies.withdrawWorkflow(study.summary.study_id, taking!.digest), () => setTaking(null));
 
   const open = (w: StoredWorkflow) => {
-    sendToBuilder({ name: w.about?.name ?? UNNAMED, drawing: w.about?.canvas ?? null, workflow: w.workflow, digest: w.digest });
+    sendToBuilder(forBuilder(study, w));
     navigate('/build');
   };
   const mayTakeBack = (w: StoredWorkflow) => !w.withdrawn && (w.added_by === me || study.summary.role === 'proposer');
