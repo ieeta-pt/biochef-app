@@ -3,15 +3,14 @@ import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { byName, UNNAMED } from '../../core/approvals';
 import { columnsOf, combine, type ColumnUse, type CombineKind, type Sent } from '../../core/combine';
-import { checkPartial, LOCKED, NO_KEYS, withheldWords, type Checked, type Partial } from '../../core/partial';
+import { NO_KEYS, withheldWords, type Checked } from '../../core/partial';
 import { fileNameOf, kindOf, typesOf } from '../../core/result';
 import { dayOf, fromWords, keptWords, listed, missingWords, notLeft, outputsOf, resultRuns, type FromNode, type Output } from '../../core/results';
 import { whatHappened, type Task } from '../../core/runs';
 import { download } from '../../services/files';
 import { sendToBuilder } from '../../services/forBuilder';
-import { currentKeys, openResult } from '../../services/keys';
-import { session, whenSignedOut } from '../../services/login/login';
-import { readPartials } from '../../services/results';
+import { session } from '../../services/login/login';
+import { keyOf, openFrom } from '../../services/openedResults';
 import type { ReadList } from '../../services/siteList';
 import type { StoredWorkflow } from '../../services/studies';
 import { Button, linkAsButton } from '../../ui/Button';
@@ -24,49 +23,6 @@ import { toast } from '../../ui/Toasts';
 import { markOpened } from './opened';
 import { problemText, takesRuns, type Study } from './study';
 import { forBuilder } from './workflowActions';
-
-// What was opened stays in memory, for as long as the page is open, and never on the disk of the browser.
-const opened = new Map<string, Promise<Checked>>();
-const partials = new Map<string, ReturnType<typeof readPartials>>();
-whenSignedOut(() => {
-  opened.clear();
-  partials.clear();
-});
-const keyOf = (from: FromNode) => `${from.job.job_id}/${from.node}`;
-
-function partialsOf(jobId: string) {
-  const found = partials.get(jobId) ?? readPartials(jobId);
-  partials.set(jobId, found);
-  found.catch(() => partials.delete(jobId));
-  return found;
-}
-
-export const NOT_THERE = (node: string) => `${node}'s result is not at the coordinator any more.`;
-
-function openFrom(from: FromNode, study: Study, list: ReadList): Promise<Checked> {
-  const key = keyOf(from);
-  const known = opened.get(key);
-  if (known) return known;
-  const checking = (async (): Promise<Checked> => {
-    const newest = (all: Partial[]) => all.filter((p) => p.node === from.node).sort((a, b) => b.attempt - a.attempt)[0];
-    // What a run has grows as its nodes send: a node not there yet is asked for again.
-    let sent = newest(await partialsOf(from.job.job_id));
-    if (!sent) {
-      partials.delete(from.job.job_id);
-      sent = newest(await partialsOf(from.job.job_id));
-    }
-    if (!sent) return { problem: NOT_THERE(from.node) };
-    const digest = study.view?.versions.find((v) => v.version === from.job.study_version)?.digest ?? '';
-    const run = { request_id: from.job.request_id, study_digest: digest, workflow_digest: from.job.workflow_digest };
-    const found = await checkPartial(sent, run, { nodes: list.list.nodes, expired: list.expired }, openResult);
-    if ('problem' in found && found.problem === LOCKED && !(await currentKeys())) return { problem: NO_KEYS };
-    return found;
-  })();
-  opened.set(key, checking);
-  // What did not open is tried again, as once the person brings their keys or there is a new list.
-  checking.then((found) => 'problem' in found && opened.delete(key), () => opened.delete(key));
-  return checking;
-}
 
 // `from` is what each node sent, `held` what it held back since, and `newest` when the run of the last of them was sent.
 type Row = { stored: StoredWorkflow; name: string; version: number; from: FromNode[]; held: FromNode[]; asked: Map<string, Task>; newest: string };
@@ -193,7 +149,7 @@ function ResultPanel({ row: read, study, list, phone, onBack }: { row: Row; stud
   const { row, checked } = shown ?? { row: read, checked: null };
   useEffect(() => {
     let live = true;
-    void Promise.all([...read.from, ...read.held].map(async (f) => [keyOf(f), await openFrom(f, study, list).catch((error: unknown): Checked => ({ problem: problemText(error) }))] as const)).then((entries) => {
+    void Promise.all([...read.from, ...read.held].map(async (f) => [keyOf(f), await openFrom(f, study.view?.versions ?? [], list).catch((error: unknown): Checked => ({ problem: problemText(error) }))] as const)).then((entries) => {
       if (!live) return;
       const found = new Map(entries);
       setShown((last) => ({ row: read, checked: keepSame(last?.checked ?? null, found) }));

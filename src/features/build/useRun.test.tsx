@@ -25,7 +25,8 @@ vi.mock('../../services/browserRuntime', () => {
     },
   };
 });
-vi.mock('../../ui/Toasts', () => ({ toast: () => '', closeToast: () => {} }));
+const toasts = vi.hoisted((): { title: string; closed?: boolean }[] => []);
+vi.mock('../../ui/Toasts', () => ({ toast: (notice: { title: string }) => String(toasts.push(notice) - 1), closeToast: (id: string) => void (toasts[Number(id)].closed = true) }));
 
 const nodes = [
   { id: 'in', type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data: { label: 'Input', outputs: { out: { kind: 'text', data: '>A\nACGT\n' } } } },
@@ -53,5 +54,20 @@ describe('a test of a workflow', () => {
     expect(runtime.signal?.aborted).toBe(false);
     view.unmount();
     expect(runtime.signal?.aborted).toBe(true);
+  });
+
+  it('takes away what it said when asked, as when a dialog opens', async () => {
+    toasts.length = 0;
+    render(<Harness />);
+    await act(async () => {
+      const over = run.run(['in', 'step']);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      run.stop();
+      await over;
+    });
+    expect(toasts).toMatchObject([{ title: 'Stopped' }]);
+    expect(toasts[0].closed).toBeUndefined();
+    run.hush();
+    expect(toasts[0].closed).toBe(true);
   });
 });

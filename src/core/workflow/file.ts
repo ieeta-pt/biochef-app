@@ -122,8 +122,9 @@ export function written(canvas: WorkflowFile, rules: Pick<Rules, 'toolOf'>, keep
 }
 
 // The data of the input nodes stays out unless asked for: the file is meant to be shared.
-export function toFile(canvas: WorkflowFile, { withData, rules }: { withData: boolean; rules: Pick<Rules, 'toolOf'> }): string {
-  return JSON.stringify(written(canvas, rules, (value) => (withData && isText(value) ? value : undefined)), null, 2);
+// With `runs`, what ran of it goes too, apart, where an editor that opens the workflow does not look.
+export function toFile(canvas: WorkflowFile, { withData, rules, runs }: { withData: boolean; rules: Pick<Rules, 'toolOf'>; runs?: unknown[] }): string {
+  return JSON.stringify({ ...written(canvas, rules, (value) => (withData && isText(value) ? value : undefined)), ...(runs && { runs }) }, null, 2);
 }
 
 // Written only when it is not the usual.

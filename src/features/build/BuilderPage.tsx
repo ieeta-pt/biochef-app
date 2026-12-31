@@ -9,15 +9,16 @@ import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, looksLikeWorkflow, toFile, type WorkflowFile } from '../../core/workflow/file';
 import { fileNameOf, holderOf, nameOf, rename, titleOf } from '../../core/workflow/names';
 import { oneWorkflow, type StudyWorkflow } from '../../core/workflow/studyForm';
+import { testRan } from '../../core/workflow/whatRan';
 import { blocksOf, boundsOf, workflows } from '../../core/workflow/graph';
 import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
 import { changesOf } from '../../core/workflow/changes';
 import { calledInList, isKept, savedWords, toKeep, type KeptWorkflow } from '../../core/workflow/library';
-import { startingValues } from '../../core/workflow/parameters';
+import { startingValues, valuesSet } from '../../core/workflow/parameters';
 import type { Place } from '../../core/workflow/places';
-import type { CanvasNode } from '../../core/workflow/types';
+import type { CanvasNode, ToolNode } from '../../core/workflow/types';
 import { chooseFile, chooseFiles, download, readFiles } from '../../services/files';
 import { keysWarning } from '../../services/keys';
 import { library } from '../../services/library';
@@ -27,10 +28,11 @@ import { loadTemplate } from '../../services/templates';
 import { loadTool } from '../../services/registry/catalog';
 import type { Tool } from '../../services/registry/types';
 import { useCatalogue } from '../../services/useCatalogue';
+import { ranInStudy, studyRanWords } from '../../services/whatRan';
 import { workflowRules } from '../../services/workflowRules';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogClose } from '../../ui/Dialog';
-import { ExportDialog, type ExportPart } from './ExportDialog';
+import { ExportDialog, type ExportPart, type WhatRan } from './ExportDialog';
 import { SHARE, sharedCanvas } from '../../services/share';
 import { goToRun, runInLabel } from './runIn';
 import { ShareDialog } from './ShareDialog';
@@ -324,7 +326,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   useEffect(() => {
     if (undone > 0) closeChooser.current(null);
   }, [undone]);
-  const { run, stop, running } = useRun({ nodes, edges, testWith: workflow.testWith, update: workflow.update, showStep });
+  const { run, stop, running, hush } = useRun({ nodes, edges, testWith: workflow.testWith, update: workflow.update, showStep });
   // Once for each change of the canvas, and not once in each block.
   const old = useMemo(() => outOfDate(asCanvas(nodes, edges), workflowRules, workflow.testWith), [nodes, edges, workflow.testWith]);
 
@@ -644,11 +646,24 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     }
   };
 
-  const exportWorkflow = (fileName: string, withData: boolean, members: string[] | null) => {
+  const exportWorkflow = (fileName: string, withData: boolean, members: string[] | null, runs?: unknown[]) => {
     setExporting(false);
     const whole = { ...asCanvas(nodes, edges), names };
     const canvas = members ? oneWorkflow(whole, members) : whole;
-    download(fileName, toFile({ ...canvas, viewport: getViewport(), testWith: workflow.testWith }, { withData, rules: workflowRules }));
+    download(fileName, toFile({ ...canvas, viewport: getViewport(), testWith: workflow.testWith }, { withData, rules: workflowRules, runs }));
+  };
+  // The last test here of one workflow, and what the nodes let out of it when it is in a study.
+  const readRan = async (members: string[]): Promise<WhatRan> => {
+    const blocks = blocksOf(asCanvas(nodes, edges), members);
+    const { nodes: counted } = oneWorkflow(blocks, members);
+    const tests = await testRan(blocks, old, (id) => counted[blocks.nodes.findIndex((node) => node.id === id)].id);
+    const started = tests[0]?.started_at && savedWords(tests[0].started_at);
+    const lines = tests.length > 0 ? [`${tests.length > 1 ? `A test on ${tests.length} files` : 'A test'} in this browser${started ? `, ${started.replace(/^(Today|Yesterday), /, (_, day: string) => `${day.toLowerCase()} at `)}` : ''}.`] : ['No test in this browser of the workflow as it is now.'];
+    const study = placed.find((each) => each.members[0] === members[0])?.study;
+    if (!study) return { runs: tests, lines, missing: [] };
+    if (!session()) return { runs: tests, lines, missing: [`Sign in to add what ran in ${study.name}.`] };
+    const { runs, missing } = await ranInStudy(study);
+    return { runs: [...tests, ...runs], lines: [...lines, ...runs.map(studyRanWords), ...(runs.length + missing.length === 0 ? [`No node of ${study.name} sent anything yet.`] : [])], missing };
   };
   // Each workflow, and all of them in one file, when there is more than one. It opens with the one
   // of the chosen block, or with all of them when no block is chosen.
@@ -656,15 +671,28 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     const canvas = asCanvas(nodes, edges);
     const all = workflows(canvas);
     const whole: ExportPart = { title, fileName: fileNameOf(title), blocks: nodes.length, withText: inputsWithData(canvas), members: null };
-    if (all.length < 2) return { parts: [whole], start: 0 };
     const each = all.map((ids): ExportPart => {
       const called = nameOf(canvas, ids, names);
-      return { title: called, fileName: fileNameOf(called), blocks: ids.length, withText: inputsWithData(oneWorkflow({ ...canvas, names }, ids)), members: ids };
+      const steps = canvas.nodes.filter((node): node is ToolNode => node.type === 'workflowNode' && ids.includes(node.id));
+      return {
+        title: called,
+        fileName: fileNameOf(called),
+        blocks: ids.length,
+        withText: inputsWithData(blocksOf(canvas, ids)),
+        members: ids,
+        steps: steps.length,
+        values: steps.reduce((sum, { data }) => sum + valuesSet(workflowRules.toolOf(data.label), data.paramValues ?? {}), 0),
+        ran: steps.some((node) => 'run' in node.data && node.data.run && !old.has(node.id)) || placed.some((placed) => placed.members[0] === ids[0]),
+      };
     });
+    if (all.length < 2) return { parts: each.length > 0 ? each : [whole], start: 0 };
     const at = chosen ? all.findIndex((ids) => ids.includes(chosen)) : -1;
     return { parts: [...each, whole], start: at >= 0 ? at : each.length };
   };
-  const askOrExport = () => setExporting(true);
+  const askOrExport = () => {
+    hush();
+    setExporting(true);
+  };
 
   // A workflow a member opens from a study joins the canvas once, beside what is there.
   const handed = useRef(false);
@@ -735,6 +763,9 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   );
 
   const title = titleOf(asCanvas(nodes, edges), names);
+  // Worked out only while the dialog is open, which goes on showing it as it closes.
+  const exportable = useRef<ReturnType<typeof exportParts>>({ parts: [], start: 0 });
+  if (exporting) exportable.current = exportParts();
   // Whether what is cleared can be opened again. A tool being tried is not kept.
   const opensAgain = keeps && workflows(asCanvas(nodes, edges)).some((members) => isKept(asCanvas(nodes, edges), members, names));
   // Running in a study needs an account, and studies in the settings.
@@ -868,7 +899,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
           </>
         }
       />
-      <ExportDialog open={exporting} onOpenChange={setExporting} {...exportParts()} onExport={exportWorkflow} />
+      <ExportDialog open={exporting} onOpenChange={setExporting} {...exportable.current} readRan={readRan} onExport={exportWorkflow} />
       {withStudies && (
       <ShareDialog
         open={sharing}

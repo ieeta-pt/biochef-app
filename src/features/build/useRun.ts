@@ -32,9 +32,11 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
   const stop = useCallback(() => controller.current?.abort(), []);
   // Leaving the builder stops a test, as the stop button does: nothing would be there to take what it gives.
   useEffect(() => stop, [stop]);
-  // A new test takes away what the last one said, so that an old error is not left beside a new result.
+  // A new test takes away what the last one said, so that an old error is not left beside a new
+  // result. So does opening the file dialog, which it would lie over.
   const said = useRef<string[]>([]);
   const toast = useCallback((notice: ToastOptions) => void said.current.push(show(notice)), []);
+  const hush = useCallback(() => said.current.splice(0).forEach(closeToast), []);
 
   const run = useCallback(
     async (members: string[]) => {
@@ -42,12 +44,13 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
         toast({ title: 'A workflow is running. Stop it before you test another.', kind: 'error' });
         return;
       }
-      for (const id of said.current.splice(0)) closeToast(id);
+      hush();
       const canvas = asCanvas(latest.current.nodes, latest.current.edges);
       const perNode = latest.current.testWith === 'files' && hasFiles(canvas, members);
       const aborter = new AbortController();
       controller.current = aborter;
       const started = performance.now();
+      const at = new Date().toISOString();
       const results: Record<string, NodeResult[]> = {};
       let finishedSteps = 0;
       let steps: string[] = [];
@@ -65,7 +68,11 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
             if (index === 0) setRunning(members);
             const progress = count > 1 ? `${nodeName(index)}, ${index + 1} of ${count}` : undefined;
             // Each step keeps what it runs on, to tell later whether its result is from before a change.
-            for (const id of ids) update(id, { ran: ranOn(canvas, id, workflowRules, perNode ? 'files' : 'example'), isRunning: true, progress, ...(index === 0 ? { outputs: {}, run: undefined, nodeRuns: undefined } : {}) });
+            const on = (id: string) => {
+              const ran = ranOn(canvas, id, workflowRules, perNode ? 'files' : 'example');
+              return ran && { ...ran, at };
+            };
+            for (const id of ids) update(id, { ran: on(id), isRunning: true, progress, ...(index === 0 ? { outputs: {}, run: undefined, nodeRuns: undefined } : {}) });
           },
           finished: (id, index, result) => {
             finishedSteps += 1;
@@ -120,7 +127,7 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
       const on = data.length > 0 ? ` on ${listed([...new Set(data)])}` : '';
       toast({ title: `Tested${on} in ${time}`, body: SEE_OUTPUT });
     },
-    [update, showStep, toast],
+    [update, showStep, toast, hush],
   );
-  return { run, stop, running };
+  return { run, stop, running, hush };
 }

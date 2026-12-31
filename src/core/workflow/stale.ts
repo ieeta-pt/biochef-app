@@ -3,6 +3,8 @@ import type { Canvas, Rules } from './types';
 
 // What a step ran on: its build, the values that go to the command, and what fed each input.
 export interface RanOn {
+  // When the test started, which does not count to tell whether something changed.
+  at?: string;
   tool: string;
   values: string;
   inputs: { input: string; from: string; handle: string; data?: unknown[]; readAs?: string }[];

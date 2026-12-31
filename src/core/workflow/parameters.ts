@@ -58,6 +58,10 @@ export function shownParameters(tool: ToolShape | undefined, values: Values = {}
   return shown.map((parameter, index) => ({ parameter, index })).sort((a, b) => rank(a.parameter) - rank(b.parameter) || a.index - b.index).map(({ parameter }) => parameter);
 }
 
+// How many of the parameters the panel shows have a value.
+export const valuesSet = (tool: ToolShape | undefined, values: Values): number =>
+  shownParameters(tool, values).filter((parameter) => isSet(parameter, values[parameter.name])).length;
+
 // The values a new step starts with: every default, turned on when the parameter is required.
 export function startingValues(tool: ToolShape | undefined): Values {
   return Object.fromEntries((tool?.parameters ?? []).map((parameter) => [parameter.name, { enabled: parameter.required ?? false, value: parameter.default ?? '' }]));
