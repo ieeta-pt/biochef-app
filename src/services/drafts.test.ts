@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WorkflowFile } from '../core/workflow/file';
+import { fromFile, toFile, type WorkflowFile } from '../core/workflow/file';
 
 const blobs = vi.hoisted(() => new Map<string, { bytes: unknown; type: string }>());
 vi.mock('./blobStore', () => ({
@@ -37,6 +37,17 @@ describe('the draft in the browser', () => {
     saveDraft({ ...canvas({}), names: { step: 'Allele frequency' } });
     const read = await loadDraft();
     expect(read && 'canvas' in read && read.canvas.names).toEqual({ step: 'Allele frequency' });
+  });
+
+  it('keeps which workflow of the library each one is, which an export never has', async () => {
+    const mine = { ...canvas({}), names: { step: 'Allele frequency' }, links: { step: 'one-of-mine' } };
+    saveDraft(mine);
+    const read = await loadDraft();
+    expect(read && 'canvas' in read && read.canvas.links).toEqual({ step: 'one-of-mine' });
+    const exported = toFile(mine, { withData: true, rules: { toolOf: () => undefined } });
+    expect(exported).not.toContain('one-of-mine');
+    const imported = fromFile(JSON.stringify({ ...JSON.parse(exported), links: { step: 'of-another-browser' } }));
+    expect('canvas' in imported && imported.canvas.links).toBeUndefined();
   });
 
   it('keeps a block that joins what the nodes sent, apart from the workflow', async () => {
