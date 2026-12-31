@@ -31,22 +31,33 @@ function genId() {
   return `b_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// Kept as a Blob, which the browser writes apart: a text or bytes written as they are can have 133 MB
+// in Chrome, and a longer one is not kept.
 export async function putBlob(id: string, bytes: Uint8Array | string, type: StoredBlob["type"] = "binary") {
   const db = await openDB();
-  return new Promise<string>((resolve, reject) => {
-    const req = tx(db, "readwrite").put({ id, bytes, type, createdAt: Date.now() });
-    req.onsuccess = () => resolve(id);
-    req.onerror = () => reject(req.error);
-  });
+  const put = (value: Blob | Uint8Array | string) =>
+    new Promise<string>((resolve, reject) => {
+      const store = tx(db, "readwrite");
+      store.put({ id, bytes: value, type, createdAt: Date.now() });
+      // What does not fit is refused after the request itself went well.
+      store.transaction.oncomplete = () => resolve(id);
+      store.transaction.onabort = () => reject(store.transaction.error);
+    });
+  // A browser that keeps no Blob, as some do not in a private window, gets it as it is.
+  return put(new Blob([bytes as BlobPart])).catch(() => put(bytes));
 }
 
 export async function getBlob(id: string) {
   const db = await openDB();
-  return new Promise<StoredBlob | null>((resolve, reject) => {
+  const found = await new Promise<(StoredBlob & { bytes: unknown }) | null>((resolve, reject) => {
     const req = tx(db).get(id);
     req.onsuccess = () => resolve(req.result || null);
     req.onerror = () => reject(req.error);
   });
+  // One kept by an earlier version is as it was.
+  if (!found || !((found.bytes as unknown) instanceof Blob)) return found;
+  const blob = found.bytes as unknown as Blob;
+  return { ...found, bytes: found.type === 'text' ? await blob.text() : new Uint8Array(await blob.arrayBuffer()) } as StoredBlob;
 }
 
 export async function deleteBlob(id: string) {
