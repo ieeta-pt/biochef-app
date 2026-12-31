@@ -1,5 +1,11 @@
 import type { Canvas, CanvasNode } from './types';
 
+// Only these blocks, and the lines between them.
+export function blocksOf(canvas: Canvas, members: string[]): Canvas {
+  const ids = new Set(members);
+  return { nodes: canvas.nodes.filter((node) => ids.has(node.id)), edges: canvas.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) };
+}
+
 // Each workflow on the canvas, its nodes in the order they run: a node comes
 // after every node that feeds it. A loop, which the canvas does not let anyone make, still
 // gives each of its nodes once.

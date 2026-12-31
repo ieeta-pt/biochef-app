@@ -9,11 +9,12 @@ import { typesGiven } from '../../core/workflow/connections';
 import { fromFile, inputsWithData, looksLikeWorkflow, toFile, type WorkflowFile } from '../../core/workflow/file';
 import { fileNameOf, holderOf, nameOf, rename, titleOf } from '../../core/workflow/names';
 import { oneWorkflow, type StudyWorkflow } from '../../core/workflow/studyForm';
-import { boundsOf, workflows } from '../../core/workflow/graph';
+import { blocksOf, boundsOf, workflows } from '../../core/workflow/graph';
 import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
-import { calledInList, savedWords, type KeptWorkflow } from '../../core/workflow/library';
+import { changesOf } from '../../core/workflow/changes';
+import { calledInList, savedWords, toKeep, type KeptWorkflow } from '../../core/workflow/library';
 import { startingValues } from '../../core/workflow/parameters';
 import type { Place } from '../../core/workflow/places';
 import type { CanvasNode } from '../../core/workflow/types';
@@ -51,6 +52,8 @@ import { boxOf, frameAround } from './Frames';
 import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
 import { asCanvas, message, showNotices, untouchedStart, useWorkflow } from './useWorkflow';
+import { ApprovedChange } from './ApprovedChange';
+import { useApproved, type Changed } from './useApproved';
 import { useLibrary } from './useLibrary';
 import { useOnlyWindow } from './useOnlyWindow';
 import { useRecent } from './useRecent';
@@ -210,6 +213,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   const workflow = useWorkflow(chosen, phone, only.mine);
   const { nodes, edges, names, links, opened, openDraft, addTool, show, onNodesChange } = workflow;
   const { placed, put, remove: removeKept, setStudy, works: keeps } = useLibrary(workflow, opened && only.mine);
+  const { changed, answer } = useApproved(workflow, placed, setStudy);
   const { getViewport, getNodes, setViewport, fitBounds, fitView } = useReactFlow();
   const edgesNow = useRef(workflow.edges);
   edgesNow.current = workflow.edges;
@@ -703,6 +707,29 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     openStart();
   };
   const startWorkflow = { ...workflow, addData: openStart, clear: clearCanvas };
+  // A copy to test: what is on the canvas becomes a workflow of its own, and the one the nodes
+  // approved goes back to the library as the study has it.
+  const copyToTest = ({ id, members, study, was }: Changed) => {
+    const canvas = asCanvas(nodes, edges);
+    const holder = holderOf(canvas, members, names);
+    if (!holder) return;
+    const original = oneWorkflow({ ...asCanvas(was.nodes, was.edges), names: was.names }, was.members);
+    put({ id, ...toKeep(original, workflowRules), study: { ...study, same: true }, savedAt: new Date().toISOString() });
+    workflow.setLinks((now) => ({ ...now, [holder]: crypto.randomUUID() }));
+    workflow.setNames(rename(canvas, members, names, `${nameOf(canvas, members, names)}, copy`));
+    toast({ title: 'A copy to test', body: `Version ${study.version} in ${study.name} stays as it is, and it is in your workflows.` });
+  };
+  const approvedChange = changed && (
+    <ApprovedChange
+      name={nameOf(asCanvas(nodes, edges), changed.members, names)}
+      study={changed.study}
+      changes={changesOf(blocksOf(asCanvas(changed.was.nodes, changed.was.edges), changed.was.members), blocksOf(asCanvas(nodes, edges), changed.members), workflowRules)}
+      covered={panelOpen && !phone && !withRight}
+      onNew={() => answer(changed.id)}
+      onCopy={() => copyToTest(changed)}
+      onUndo={() => workflow.putBack(changed.members, changed.was, changed.was.members)}
+    />
+  );
 
   const title = titleOf(asCanvas(nodes, edges), names);
   // Running in a study needs an account, and studies in the settings.
@@ -893,8 +920,9 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
           onDropFiles={dropFiles}
           onJoin={(step) => setPlacing({ tool: (nodes.find((node) => node.id === step)?.data as { label: string }).label, step })}
           looked={looked}
-          overlay={
-            whereItGoes ||
+          overlay={<>
+            {approvedChange}
+            {whereItGoes ||
             chooser &&
             (chooser.view === 'templates' ? (
               <Templates
@@ -936,8 +964,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
                 warning={keysWarning() && 'This browser deletes them after seven days without opening BioChef. Export the ones you want to keep.'}
                 onClose={() => showChooser(null)}
               />
-            ))
-          }
+            ))}
+          </>}
         />
 
         {showRight && (

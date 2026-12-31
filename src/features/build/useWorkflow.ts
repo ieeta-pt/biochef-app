@@ -126,6 +126,16 @@ export function remembered(was: Snapshot, now: Snapshot): Snapshot {
 // A test stops when the builder is left, so a step kept while it ran no longer runs.
 const quiet = (node: Node): Node => ({ ...node, dragging: false, ...(node.type === 'workflowNode' ? { data: { ...node.data, isRunning: false, progress: undefined } } : {}) });
 
+// A block as it was, with what a test gave the one that is there now. One that was taken away since is
+// not left running, and nothing comes back chosen.
+function withResults(node: Node, here: Node | undefined): Node {
+  if (!here) return { ...quiet(node), selected: false };
+  const measured = here.measured ?? node.measured;
+  if (node.type !== 'workflowNode') return { ...node, dragging: false, selected: false, measured };
+  const gave = Object.fromEntries(RUN_FIELDS.map((field) => [field, (here.data as Data)[field]]));
+  return { ...node, dragging: false, selected: false, measured, data: { ...node.data, ...gave } };
+}
+
 // The canvas, its names and its draft, and the ways to change them. `chosen` is the block the
 // person chose last, kept apart from whether a panel shows it. `saves` is false in a window that does
 // not have the canvas, so that it cannot write over the work of the one that does.
@@ -162,8 +172,8 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   const present = useRef<Snapshot | null>(null);
   const tidied = useRef(false);
   const lastChange = useRef({ what: '', at: 0 });
-  // The examples of a try that leave by themselves, and a Clear, which say nothing or say it otherwise.
-  const examplesLeft = useRef(false);
+  // What leaves with nothing said, as the examples of a try, and a Clear, which says it otherwise.
+  const unsaid = useRef(false);
   const clearing = useRef(false);
   // Goes up at each undo, so that the page can close what it asked on an empty canvas.
   const [undone, setUndone] = useState(0);
@@ -247,13 +257,13 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     if (again) return;
     past.current = [...past.current, remembered(was, now)].slice(-MOST_PAST);
     closeRemoved();
-    if (what === 'removed' && !examplesLeft.current) {
+    if (what === 'removed' && !unsaid.current) {
       const gone = was.nodes.filter((node) => !now.nodes.some((each) => each.id === node.id));
       const title = clearing.current ? 'Cleared the canvas' : gone.length === 1 ? `Removed ${(gone[0].data as { label: string }).label}` : `Removed ${gone.length} blocks`;
       removedNotice.current = toast({ title, actions: [{ label: 'Undo', onClick: () => undoNow.current() }] });
     }
     clearing.current = false;
-    examplesLeft.current = false;
+    unsaid.current = false;
   }, [nodes, edges, names, links, testWith, opened, draggingBox]);
 
   // Each change keeps one name on each workflow.
@@ -349,7 +359,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     heldBlock.current = edge.target;
     const leaves = between ? null : exampleLeft(edge);
     if (leaves) {
-      examplesLeft.current = true;
+      unsaid.current = true;
       setNodes((previous) => previous.filter((node) => node.id !== leaves));
     }
     const sameInput = (other: Edge) => other.target === edge.target && (other.targetHandle ?? null) === (edge.targetHandle ?? null);
@@ -586,7 +596,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
         return block;
       });
       if (!asked) setChoice(null);
-      if (left.size > 0) examplesLeft.current = true;
+      if (left.size > 0) unsaid.current = true;
       heldBlock.current = target?.id ?? placed[0]?.id ?? null;
       // The step stays chosen, for its next input. Text to type is chosen itself, to be typed.
       const typing = data.some(needsFile);
@@ -629,7 +639,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   const setInput = useCallback((step: string, input: string, source: { node: string; handle: string } | null) => {
     const leaves = source && exampleLeft({ source: source.node, sourceHandle: source.handle, target: step, targetHandle: input });
     if (leaves) {
-      examplesLeft.current = true;
+      unsaid.current = true;
       setNodes((previous) => previous.filter((node) => node.id !== leaves));
     }
     setEdges((previous) => asEdges(connectInput(previous as CanvasEdge[], step, input, source)));
@@ -761,7 +771,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     const at = placeUnder(rest, source, { width: step.measured?.width ?? BLOCK_WIDTH, height: step.measured?.height ?? BLOCK_HEIGHT });
     setChoice(null);
     heldBlock.current = place.node;
-    if (examples.size > 0) examplesLeft.current = true;
+    if (examples.size > 0) unsaid.current = true;
     setNodes((previous) => previous.filter((node) => !examples.has(node.id)).map((node) => (node.id === id ? { ...node, position: at, selected: true } : { ...node, selected: false })));
     setEdges((previous) => previous.filter((edge) => !examples.has(edge.source)));
     if (joining && 'edge' in joining) connect(joining.edge);
@@ -779,6 +789,28 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     setNodes((previous) => previous.map((node) => { const by = moved.get(node.id); return by ? { ...node, position: { x: node.position.x + by.x, y: node.position.y + by.y } } : node; }));
   }, [opened, draggingBox, nodes, edges, names, phone, canJoin]);
 
+  // Puts one workflow as it was in an earlier canvas, with what a test gave since. What was added to it
+  // since goes, and another workflow that was joined to it is again one of its own, with its name. It
+  // can be undone as any change.
+  const putBack = useCallback((members: string[], was: Pick<Snapshot, 'nodes' | 'edges' | 'names' | 'links'>, its: string[]) => {
+    const { nodes: current, edges: currentEdges } = latest.current;
+    const now = new Map(current.map((node) => [node.id, node]));
+    const there = new Set(was.nodes.map((node) => node.id));
+    const gone = new Set([...its, ...members.filter((id) => !there.has(id))]);
+    const left = current.filter((node) => !gone.has(node.id));
+    const ids = new Set([...its, ...left.map((node) => node.id)]);
+    const again = (then: Record<string, string>) => (kept: Record<string, string>) => ({
+      ...Object.fromEntries(Object.entries(then).filter(([id]) => ids.has(id))),
+      ...Object.fromEntries(Object.entries(kept).filter(([id]) => !gone.has(id))),
+    });
+    setNodes([...left, ...was.nodes.filter((node) => its.includes(node.id)).map((node) => ({ ...withResults(node, now.get(node.id)), selected: now.get(node.id)?.selected ?? false }))]);
+    setEdges([...currentEdges.filter((edge) => !gone.has(edge.source) && !gone.has(edge.target)), ...was.edges.filter((edge) => its.includes(edge.source) && its.includes(edge.target))]);
+    setNames(again(was.names));
+    setLinks(again(was.links));
+    setChoice(null);
+    unsaid.current = true;
+  }, []);
+
   // Puts the canvas as it was before the last change, with what a test gave since. A step that comes
   // back from before it was taken away is not left running. Nothing comes back chosen, so that on a
   // phone the panel stays closed.
@@ -787,14 +819,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     if (!was) return false;
     closeRemoved();
     const now = new Map(latest.current.nodes.map((node) => [node.id, node]));
-    const back = was.nodes.map((node) => {
-      const here = now.get(node.id);
-      if (!here) return { ...quiet(node), selected: false };
-      const measured = here.measured ?? node.measured;
-      if (node.type !== 'workflowNode') return { ...node, dragging: false, selected: false, measured };
-      const gave = Object.fromEntries(RUN_FIELDS.map((field) => [field, (here.data as Data)[field]]));
-      return { ...node, dragging: false, selected: false, measured, data: { ...node.data, ...gave } };
-    });
+    const back = was.nodes.map((node) => withResults(node, now.get(node.id)));
     present.current = { ...was, nodes: back };
     setNodes(back);
     setEdges(was.edges);
@@ -811,6 +836,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   return {
     undo,
     undone,
+    putBack,
     moveBy,
     placesOf,
     canJoin,

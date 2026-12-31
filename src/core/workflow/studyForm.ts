@@ -1,7 +1,7 @@
 import { digest } from '../signed';
 import { connectionFits, handlesOf } from './connections';
 import { fromFile, splitCombine, toFile, type CatalogueTool, type WorkflowFile } from './file';
-import { workflows } from './graph';
+import { blocksOf, workflows } from './graph';
 import { countedAlone } from './ids';
 import type { Names } from './names';
 import { hasValue, lacksOf } from './parameters';
@@ -115,12 +115,7 @@ export function studyForm(canvas: Canvas, rules: Rules, catalogue: CatalogueTool
 export function oneWorkflow(canvas: WorkflowFile, members: string[]): WorkflowFile {
   const ids = new Set(members);
   const names: Names = Object.fromEntries(Object.entries(canvas.names ?? {}).filter(([id]) => ids.has(id)));
-  return countedAlone({
-    nodes: canvas.nodes.filter((node) => ids.has(node.id)),
-    edges: canvas.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)),
-    names,
-    ...(canvas.testWith ? { testWith: canvas.testWith } : {}),
-  });
+  return countedAlone({ ...blocksOf(canvas, members), names, ...(canvas.testWith ? { testWith: canvas.testWith } : {}) });
 }
 
 // The drawing the members open in the builder: what an export without the data writes. No data
