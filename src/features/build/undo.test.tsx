@@ -218,7 +218,7 @@ describe('undo', () => {
 
   it('keeps what a test gave only with a step that was taken away', () => {
     const tested = { id: 'one', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'One', outputs: { out: { kind: 'text', data: 'given' } }, run: { failed: false, message: '', log: '' } } };
-    const was = { nodes: [tested], edges: [], names: {}, testWith: 'example' as const };
+    const was = { nodes: [tested], edges: [], names: {}, links: {}, testWith: 'example' as const };
     expect(remembered(was, was).nodes[0].data).toEqual({ label: 'One' });
     expect(remembered(was, { ...was, nodes: [] }).nodes[0].data).toEqual(tested.data);
   });

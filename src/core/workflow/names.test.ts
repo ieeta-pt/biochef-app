@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromFile, toFile } from './file';
-import { FIRST_NAME, apart, fileNameOf, freeName, rename, settleNames, titleOf, type Names, isFreshName } from './names';
+import { FIRST_NAME, apart, fileNameOf, freeName, rename, settleLinks, settleNames, titleOf, type Names, isFreshName } from './names';
 import type { Canvas, CanvasEdge, CanvasNode } from './types';
 
 const NO_TOOLS = { toolOf: () => undefined };
@@ -70,6 +70,28 @@ describe('the names of the workflows', () => {
     expect('canvas' in read && read.canvas.names).toEqual({ a: 'Mine' });
     const odd = fromFile(JSON.stringify({ nodes: [block('a', 0)], edges: [], names: { a: 3 } }));
     expect('canvas' in odd && odd.canvas.names).toEqual({});
+  });
+});
+
+describe('which one of the library each workflow is', () => {
+  const whole: Canvas = { nodes: [block('a', 0), block('b', 100), block('c', 200)], edges: [edge('a', 'b'), edge('b', 'c')] };
+  const names = { a: 'Allele frequency' };
+
+  it('goes where its name goes: with the part that keeps it, and to the block that takes it', () => {
+    expect(settleLinks(whole, { ...whole, edges: [edge('a', 'b')] }, names, { a: 'one' })).toEqual({ a: 'one' });
+    expect(settleLinks(whole, { nodes: whole.nodes.slice(1), edges: [edge('b', 'c')] }, names, { a: 'one' })).toEqual({ b: 'one' });
+  });
+
+  it('stays on the topmost block of one that came in without a name', () => {
+    expect(settleLinks({ nodes: [], edges: [] }, whole, {}, { a: 'one' })).toEqual({ a: 'one' });
+    expect(settleNames({ nodes: [], edges: [] }, whole, {})).toEqual({ a: FIRST_NAME });
+  });
+
+  it('stays with the topmost name when two join, and leaves with the workflow', () => {
+    const apart: Canvas = { ...whole, edges: [edge('a', 'b')] };
+    const both = { a: 'Allele frequency', c: 'Counts' };
+    expect(settleLinks(apart, whole, both, { a: 'one', c: 'two' })).toEqual({ a: 'one' });
+    expect(settleLinks(apart, { nodes: [block('c', 200)], edges: [] }, both, { a: 'one', c: 'two' })).toEqual({ c: 'two' });
   });
 });
 

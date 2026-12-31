@@ -10,7 +10,7 @@ import { placesFor, type Place } from '../../core/workflow/places';
 import { MOST_NODES, type WorkflowFile } from '../../core/workflow/file';
 import { filesOf, holding, type TestWith } from '../../core/workflow/nodeFiles';
 import { freshIds, newId } from '../../core/workflow/ids';
-import { freeName, settleNames, type Names } from '../../core/workflow/names';
+import { freeName, settleLinks, settleNames, type Links, type Names } from '../../core/workflow/names';
 import type { Notice } from '../../core/workflow/notices';
 import { needsFile, startingValues } from '../../core/workflow/parameters';
 import { setResult } from '../../core/workflow/results';
@@ -73,9 +73,9 @@ type Where = { position?: XYPosition; from?: { node: string; handle: string }; a
 // page of the browser is open, so that going to another page and back shows it all as it was.
 // `text` is what was written then. When it is no longer what is saved, another window changed it,
 // and what is saved opens.
-let kept: { text: string | null; nodes: Node[]; edges: Edge[]; names: Names; testWith: TestWith; viewport: Viewport; past: Snapshot[] } | null = null;
+let kept: { text: string | null; nodes: Node[]; edges: Edge[]; names: Names; links: Links; testWith: TestWith; viewport: Viewport; past: Snapshot[] } | null = null;
 // What can be undone: the canvas as it was before each change of the person, the last 50 of them.
-interface Snapshot { nodes: Node[]; edges: Edge[]; names: Names; testWith: TestWith }
+interface Snapshot { nodes: Node[]; edges: Edge[]; names: Names; links: Links; testWith: TestWith }
 const MOST_PAST = 50;
 // What a test gave a step. Undo leaves it as it is now, and the rule of results from before a change says the rest.
 const RUN_FIELDS = ['outputs', 'run', 'nodeRuns', 'ran', 'isRunning', 'progress'] as const;
@@ -133,6 +133,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const [names, setNames] = useState<Names>({});
+  const [links, setLinks] = useState<Links>({});
   const [testWith, setTestWith] = useState<TestWith>('example');
   const [opened, setOpened] = useState(false);
   const [startViewport, setStartViewport] = useState<Viewport | undefined>();
@@ -180,6 +181,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
       setNodes(asNodes(canvas.nodes));
       setEdges(asEdges(canvas.edges));
       setNames(settleNames(null, canvas, canvas.names ?? {}));
+      setLinks(settleLinks(null, canvas, canvas.names ?? {}, canvas.links ?? {}));
       setTestWith(canvas.testWith ?? 'example');
       before.current = canvas;
       if (mounted && canvas.viewport) setViewport(canvas.viewport);
@@ -198,7 +200,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
       const last = kept && savedText() === kept.text ? kept : null;
       // What is kept still goes through openWorkflow, because each page reads the catalogue anew and
       // the tools come back without their recipe.
-      const draft = last ? { canvas: { ...asCanvas(last.nodes.map(quiet), last.edges), names: last.names, testWith: last.testWith, viewport: last.viewport } } : await loadDraft();
+      const draft = last ? { canvas: { ...asCanvas(last.nodes.map(quiet), last.edges), names: last.names, links: last.links, testWith: last.testWith, viewport: last.viewport } } : await loadDraft();
       if (mine !== turn.current) return;
       if (draft && 'error' in draft) {
         toast({ title: 'The workflow saved in this browser could not be opened.', body: draft.error, kind: 'error' });
@@ -229,7 +231,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   // that move one on.
   useEffect(() => {
     if (!opened || draggingBox || nodes.some((node) => node.dragging)) return;
-    const now = { nodes, edges, names, testWith };
+    const now = { nodes, edges, names, links, testWith };
     const was = present.current;
     present.current = now;
     if (!was) return;
@@ -252,7 +254,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     }
     clearing.current = false;
     examplesLeft.current = false;
-  }, [nodes, edges, names, testWith, opened, draggingBox]);
+  }, [nodes, edges, names, links, testWith, opened, draggingBox]);
 
   // Each change keeps one name on each workflow.
   useEffect(() => {
@@ -260,6 +262,10 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     const previous = before.current;
     const canvas = asCanvas(nodes, edges);
     before.current = canvas;
+    setLinks((current) => {
+      const next = settleLinks(previous, canvas, namesNow.current, current);
+      return sameNames(next, current) ? current : next;
+    });
     setNames((current) => {
       const next = settleNames(previous, canvas, current);
       if (sameNames(next, current)) return current;
@@ -282,7 +288,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   const saveFailureShown = useRef(false);
   useEffect(() => {
     if (!opened || !saves) return;
-    const now = { nodes, edges, names, testWith, viewport: getViewport() };
+    const now = { nodes, edges, names, links, testWith, viewport: getViewport() };
     try {
       kept = { text: saveDraft({ ...now, ...asCanvas(nodes, edges) }), ...now, past: past.current };
       setSavedAt(new Date());
@@ -297,7 +303,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
         toast({ title: 'The workflow could not be saved in the browser, so it will not survive a reload.', body: message(error), kind: 'error' });
       }
     }
-  }, [nodes, edges, names, testWith, opened, saves, getViewport]);
+  }, [nodes, edges, names, links, testWith, opened, saves, getViewport]);
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
     // Dragged, or moved with the arrow keys.
@@ -491,9 +497,10 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
   }, [centre]);
 
   // A workflow from a file or a template joins the canvas as one more workflow, with new ids, and
-  // takes the place of the empty starting block. Gives the ids of its blocks.
+  // takes the place of the empty starting block. One from the library goes on being that one (`link`).
+  // Gives the ids of its blocks.
   const bring = useCallback(
-    (incoming: WorkflowFile, name?: string): string[] => {
+    (incoming: WorkflowFile, name?: string, link?: string): string[] => {
       const untouched = untouchedStart(latest.current.nodes) !== null;
       const current = untouched ? { nodes: [], edges: [] } : asCanvas(latest.current.nodes, latest.current.edges);
       const fresh = freshIds(incoming, current.nodes.map((node) => node.id), (label) => getTool(label)?.id);
@@ -509,6 +516,8 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
         for (const [id, text] of Object.entries(wanted)) names[id] = freeName(text, Object.values(names));
         return names;
       });
+      const holder = Object.keys(wanted)[0] ?? top?.id;
+      setLinks((previous) => ({ ...(untouched ? {} : previous), ...(link && holder ? { [holder]: link } : {}) }));
       if (untouched && incoming.viewport) setViewport(incoming.viewport);
       return nodes.map((node) => node.id);
     },
@@ -715,6 +724,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     setNodes([]);
     setEdges([]);
     setNames({});
+    setLinks({});
     setTestWith('example');
     setChoice(null);
   }, []);
@@ -789,6 +799,8 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     setNodes(back);
     setEdges(was.edges);
     setNames(was.names);
+    // One kept since goes on being the same in the library.
+    setLinks((now) => ({ ...now, ...was.links }));
     setTestWith(was.testWith);
     setChoice(null);
     setUndone((count) => count + 1);
@@ -807,6 +819,8 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     edges,
     names,
     setNames,
+    links,
+    setLinks,
     testWith,
     setTestWith,
     opened,

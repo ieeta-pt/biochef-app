@@ -42,38 +42,48 @@ export function freeName(name: string, taken: string[]): string {
   for (let n = 2; ; n += 1) if (!taken.includes(`${name} ${n}`)) return `${name} ${n}`;
 }
 
-// Each workflow ends with one name, on its topmost named block. When two join, the topmost
-// name stays. When one splits, the part with the named block keeps it and the other gets a
-// new one. When the named block goes, its name passes to the topmost block left of its workflow.
-export function settleNames(before: Canvas | null, after: Canvas, names: Names): Names {
+// Where each workflow has its name after a change, and the block that had it before: the same one,
+// one that is gone, or none when the workflow is new. When two join, the topmost name stays. When
+// one splits, the part with the named block keeps it. When the named block goes, its name passes to
+// the topmost block left of its workflow.
+function holdersAfter(before: Canvas | null, after: Canvas, names: Names): Map<string, string | null> {
   const live = new Set(after.nodes.map((node) => node.id));
-  const groups = workflows(after);
-  const settled: Names = {};
-
-  // The names whose block is gone, each with the block of its old workflow that is now topmost.
+  // The blocks that had a name and are gone, by the block of their old workflow that is now topmost.
   const heirs = new Map<string, string>();
   if (before) {
     for (const ids of workflows(before)) {
       const holder = holderOf(before, ids, names);
       if (!holder || live.has(holder)) continue;
       const heir = topmost(membersOf(after, ids));
-      if (heir) heirs.set(heir.id, names[holder]);
+      if (heir) heirs.set(heir.id, holder);
     }
   }
-
-  const unnamed: string[][] = [];
-  for (const ids of groups) {
+  const held = new Map<string, string | null>();
+  for (const ids of workflows(after)) {
     const holder = holderOf(after, ids, names);
     const heir = ids.find((id) => heirs.has(id));
-    if (holder) settled[holder] = names[holder];
-    else if (heir) settled[heir] = heirs.get(heir)!;
-    else unnamed.push(ids);
+    if (holder) held.set(holder, holder);
+    else if (heir) held.set(heir, heirs.get(heir)!);
+    else held.set(topmost(membersOf(after, ids))!.id, null);
   }
-  for (const ids of unnamed) {
-    const name = freshName(new Set(Object.values(settled)), groups.length === 1);
-    settled[topmost(membersOf(after, ids))!.id] = name;
-  }
+  return held;
+}
+
+// Each workflow ends with one name, on its topmost named block. One that is new gets a new name.
+export function settleNames(before: Canvas | null, after: Canvas, names: Names): Names {
+  const held = [...holdersAfter(before, after, names)];
+  const settled: Names = {};
+  for (const [holder, from] of held) if (from) settled[holder] = names[from];
+  for (const [holder, from] of held) if (!from) settled[holder] = freshName(new Set(Object.values(settled)), held.length === 1);
   return settled;
+}
+
+// Which workflow of the library each one on the canvas is, kept on the block that has its name, and
+// going with it: block id to library id. One that is new has none yet, and one that came in without
+// a name has it on the block that gets one.
+export type Links = Record<string, string>;
+export function settleLinks(before: Canvas | null, after: Canvas, names: Names, links: Links): Links {
+  return Object.fromEntries([...holdersAfter(before, after, names)].flatMap(([holder, from]) => (links[from ?? holder] ? [[holder, links[from ?? holder]]] : [])));
 }
 
 // What the page is called: the name of its only workflow, or how many there are.

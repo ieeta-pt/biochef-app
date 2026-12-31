@@ -25,6 +25,7 @@ vi.mock('../services/drafts', () => ({
   savedText: () => null,
   draftSaved: async () => undefined,
 }));
+vi.mock('../services/library', () => ({ library: { all: async () => [], put: async () => undefined, remove: async () => undefined } }));
 const template = { file: 'read-mapping.json', name: 'Read mapping', sentence: 'Maps reads.', takes: ['FASTQ'], group: 'Reads' };
 vi.mock('../services/templates', () => ({
   loadTemplates: async () => [template],
@@ -241,11 +242,33 @@ describe('the start, open over an empty canvas', () => {
   });
 });
 
+// Every width asked about is too much for it.
+const onAPhone = () => {
+  const before = window.matchMedia;
+  window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  onTestFinished(() => void (window.matchMedia = before));
+};
+
+describe('clearing the canvas on a phone', () => {
+  it('says that a workflow can be opened again, and nothing of the kind of a tool being tried', async () => {
+    onAPhone();
+    const asked = async () => {
+      act(() => void fireEvent.click(screen.getByRole('button', { name: 'More' })));
+      await act(async () => void fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear the canvas' })));
+      return (await screen.findByRole('dialog', { name: 'Clear the canvas?' })).textContent;
+    };
+    await openAt('/build?tool=sort');
+    expect(await asked()).toContain('You can open each workflow again from Your workflows.');
+    cleanup();
+    drafts.open = null;
+    await openAt('/build?tool=sort&try=1');
+    expect(await asked()).not.toContain('Your workflows');
+  });
+});
+
 describe('the focus on a phone', () => {
   it('does not go behind the panel that covers the screen', async () => {
-    const before = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-    onTestFinished(() => void (window.matchMedia = before));
+    onAPhone();
     await openAt('/build?tool=sort&try=1');
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 300))));
     const panel = document.querySelector('aside[aria-label="Panel"]');

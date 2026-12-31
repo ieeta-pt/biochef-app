@@ -1,5 +1,5 @@
 import { COLUMN_USES, COMBINE_KINDS, COMBINE_NAMES, type ColumnUse, type CombineKind } from '../combine';
-import type { Names } from './names';
+import type { Links, Names } from './names';
 import type { TestWith } from './nodeFiles';
 import { withResultNodes } from './results';
 import { ownName } from './tryTool';
@@ -16,6 +16,8 @@ export interface WorkflowFile extends Canvas {
   names?: Names;
   // Left out when a test runs on the data in each block.
   testWith?: TestWith;
+  // Only in the draft of this browser: which workflow of its library each one is.
+  links?: Links;
 }
 
 export type Read = { canvas: WorkflowFile } | { error: string };
@@ -336,6 +338,8 @@ export function fromFile(fileText: string, { references = false }: { references?
   const names = readNames(raw.names, new Set([...ids, ...joins.nodes.map((node) => node.id)]));
   if (names) canvas.names = names;
   if (raw.testWith === 'files') canvas.testWith = 'files';
+  const links = references ? readNames(raw.links, new Set([...ids, ...joins.nodes.map((node) => node.id)])) : undefined;
+  if (links) canvas.links = links;
   return { canvas };
 }
 

@@ -48,7 +48,7 @@ export function saveDraft(canvas: WorkflowFile): string {
   });
   // Forget the values of inputs that are gone, so a deleted large input does not stay in memory.
   for (const id of stored.keys()) if (!kept.has(id)) stored.delete(id);
-  const text = JSON.stringify(draft);
+  const text = JSON.stringify({ ...draft, ...(canvas.links && { links: canvas.links }) });
   localStorage.setItem(KEY, text);
   return text;
 }
