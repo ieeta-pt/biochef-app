@@ -13,10 +13,13 @@ import { boundsOf, workflows } from '../../core/workflow/graph';
 import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
+import { calledInList, savedWords, type KeptWorkflow } from '../../core/workflow/library';
 import { startingValues } from '../../core/workflow/parameters';
 import type { Place } from '../../core/workflow/places';
 import type { CanvasNode } from '../../core/workflow/types';
 import { chooseFile, chooseFiles, download, readFiles } from '../../services/files';
+import { keysWarning } from '../../services/keys';
+import { library } from '../../services/library';
 import { openWorkflow } from '../../services/openWorkflow';
 import type { Template } from '../../core/workflow/templates';
 import { loadTemplate } from '../../services/templates';
@@ -535,17 +538,37 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   // A file, a template or the draft opens with openWorkflow, which says what changed since it was
   // saved. A file or a template joins the canvas beside what is there.
   // Gives the blocks that joined, or null when it did not open.
-  const bring = async (saved: WorkflowFile, name?: string): Promise<string[] | null> => {
+  const bring = async (saved: WorkflowFile, name?: string, link?: string): Promise<string[] | null> => {
     const result = await openWorkflow(saved);
     if ('notLoaded' in result) {
       toast({ title: `${listed(result.notLoaded)} could not be loaded, so the workflow was not opened. Try again in a moment.`, kind: 'error' });
       return null;
     }
-    const added = workflow.bring(result.canvas, name);
+    const added = workflow.bring(result.canvas, name, link);
     recent.current = added[0] ?? recent.current;
     showAdded(added);
     showNotices(result.notices);
     return added;
+  };
+
+  // The library, read each time the start opens.
+  const [yours, setYours] = useState<KeptWorkflow[]>([]);
+  const atStart = chooser?.view === 'start';
+  useEffect(() => {
+    if (atStart) library.all().then(setYours, (error: unknown) => console.error(error));
+  }, [atStart]);
+  const openYours = async (kept: KeptWorkflow) => {
+    showChooser(null);
+    const read = fromFile(kept.file);
+    if ('error' in read) return void toast({ title: `${calledInList(kept)} could not be opened.`, body: read.error, kind: 'error' });
+    if (!(await bring(read.canvas, undefined, kept.id))) return;
+    const when = savedWords(kept.savedAt);
+    toast({ title: `Opened ${calledInList(kept)}`, body: `It is as it was ${/^(Today|Yesterday)/.test(when) ? when.toLowerCase().replace(', ', ' at ') : `on ${when}`}.${kept.files.length > 0 ? ` Choose ${listed(kept.files)} again, because your files are not kept with it.` : ''}` });
+  };
+  const removeYours = async (kept: KeptWorkflow) => {
+    await removeKept(kept.id);
+    setYours((now) => now.filter((each) => each.id !== kept.id));
+    toast({ title: `Removed ${calledInList(kept)} from your workflows`, actions: [{ label: 'Undo', onClick: () => void library.put(kept).then(library.all).then(setYours) }] });
   };
 
   const importText = async (text: string) => {
@@ -783,7 +806,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         open={clearing}
         onOpenChange={setClearing}
         title="Clear the canvas?"
-        description="Every block comes off the canvas."
+        description={`Every block comes off the canvas.${keeps && Object.keys(links).length > 0 ? ' You can open each workflow again from Your workflows.' : ''}`}
         actions={
           <>
             <DialogClose>
@@ -886,6 +909,10 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
                   showChooser(null);
                   void importWorkflow();
                 }}
+                yours={yours.filter((kept) => !Object.values(links).includes(kept.id))}
+                onYours={(kept) => void openYours(kept)}
+                onRemove={(kept) => void removeYours(kept)}
+                warning={keysWarning() && 'This browser deletes them after seven days without opening BioChef. Export the ones you want to keep.'}
                 onClose={() => showChooser(null)}
               />
             ))
