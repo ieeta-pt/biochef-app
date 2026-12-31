@@ -209,10 +209,10 @@ describe('sharing', () => {
 describe('the Share dialog', () => {
   const named: [string[], string][] = [];
   beforeEach(() => void (named.length = 0));
-  const show = (canvas: WorkflowFile, phone = false) =>
+  const show = (canvas: WorkflowFile, phone = false, block: string | null = null) =>
     render(
       <MemoryRouter>
-        <ShareDialog open onClose={() => undefined} canvas={canvas} phone={phone} onExport={() => undefined} onNamed={(ids, name) => named.push([ids, name])} />
+        <ShareDialog open onClose={() => undefined} canvas={canvas} phone={phone} onExport={() => undefined} block={block} onNamed={(ids, name) => named.push([ids, name])} />
       </MemoryRouter>,
     );
 
@@ -309,12 +309,12 @@ describe('the Share dialog', () => {
     show(withFiles());
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
     expect(screen.getByText('Your session ended. Sign in again to go on.')).toBeTruthy();
-    expect(svc.left).toEqual([{ then: { kind: SHARE } }]);
+    expect(svc.left).toEqual([{ then: { kind: SHARE, block: 'input-1766432000000' } }]);
     cleanup();
     svc.token = 'leaving';
     show(withFiles());
     await act(async () => undefined);
-    expect(svc.left).toEqual([{ then: { kind: SHARE } }, { kind: SHARE }]);
+    expect(svc.left).toEqual([{ then: { kind: SHARE, block: 'input-1766432000000' } }, { kind: SHARE, block: 'input-1766432000000' }]);
     expect(screen.getByText('Loading your studies')).toBeTruthy();
   });
 
@@ -335,11 +335,28 @@ describe('the Share dialog', () => {
     expect(screen.getByRole('dialog', { name: 'Share “Find lines”' })).toBeTruthy();
   });
 
+  it('opens with the workflow of the block it is given', () => {
+    const canvas = withFiles();
+    const grep = { id: 'grep-1', type: 'workflowNode', position: { x: 900, y: 0 }, data: { label: 'Grep', paramValues: {} } } as WorkflowFile['nodes'][0];
+    show({ ...canvas, nodes: [...canvas.nodes, grep], names: { ...canvas.names, 'grep-1': 'Find lines' } }, false, 'grep-1');
+    expect(screen.getByRole('dialog', { name: 'Share “Find lines”' })).toBeTruthy();
+    expect((screen.getByRole('radio', { name: /Find lines/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('goes to LS Login with the workflow it opened with, and not first with another', async () => {
+    svc.token = 'leaving';
+    const canvas = withFiles();
+    const grep = { id: 'grep-1', type: 'workflowNode', position: { x: 900, y: 0 }, data: { label: 'Grep', paramValues: {} } } as WorkflowFile['nodes'][0];
+    show({ ...canvas, nodes: [...canvas.nodes, grep] }, false, 'grep-1');
+    await act(async () => undefined);
+    expect(svc.left).toEqual([{ kind: SHARE, block: 'grep-1' }]);
+  });
+
   it('takes the whole screen on a phone, with the button at the bottom and Escape to close', async () => {
     const closed = vi.fn();
     render(
       <MemoryRouter>
-        <ShareDialog open onClose={closed} canvas={withFiles()} phone onExport={() => undefined} onNamed={() => undefined} />
+        <ShareDialog open onClose={closed} canvas={withFiles()} phone onExport={() => undefined} block={null} onNamed={() => undefined} />
       </MemoryRouter>,
     );
     const sheet = screen.getByRole('dialog', { name: 'Share “Allele frequency”' });

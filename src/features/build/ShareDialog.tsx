@@ -24,6 +24,8 @@ interface ShareDialogProps {
   open: boolean;
   onClose: () => void;
   canvas: WorkflowFile;
+  // A block of the workflow it opens with.
+  block: string | null;
   phone: boolean;
   onExport: () => void;
   // The name it was shared with, for the workflow on the canvas.
@@ -55,7 +57,7 @@ const SHOWN = 3;
 
 // Shares one workflow of the canvas with a study. The members see it there, and no node hears of
 // it until someone presses Run.
-export function ShareDialog({ open, onClose, canvas, phone, onExport, onNamed }: ShareDialogProps) {
+export function ShareDialog({ open, onClose, canvas, block, phone, onExport, onNamed }: ShareDialogProps) {
   const navigate = useNavigate();
   const now = () => (session() ? 'in' : 'out');
   const [login, setLogin] = useState<'in' | 'out' | 'ended'>(now);
@@ -66,8 +68,13 @@ export function ShareDialog({ open, onClose, canvas, phone, onExport, onNamed }:
 
   // Worked out only while it is open: the canvas changes at each move of a block.
   const groups = useMemo(() => (open ? workflows(canvas).filter((ids) => canvas.nodes.some((node) => node.type === 'workflowNode' && ids.includes(node.id))) : []), [open, canvas]);
-  const [picked, setPicked] = useState(0);
-  const members = groups[Math.min(picked, groups.length - 1)] ?? [];
+  // It opens with the workflow of the block it is given, until the person picks another.
+  const [pick, setPick] = useState<number | null>(null);
+  useEffect(() => {
+    if (!open) setPick(null);
+  }, [open]);
+  const picked = Math.min(Math.max(pick ?? groups.findIndex((ids) => block !== null && ids.includes(block)), 0), Math.max(groups.length - 1, 0));
+  const members = groups[picked] ?? [];
   const called = nameOf(canvas, members, canvas.names ?? {});
   const one = useMemo(() => oneWorkflow(canvas, members), [canvas, members]);
   const form = useMemo(() => (members.length ? studyForm(one, workflowRules, catalogueTools()) : null), [one, members.length]);
@@ -97,7 +104,7 @@ export function ShareDialog({ open, onClose, canvas, phone, onExport, onNamed }:
     setTargets(null);
     setProblem(null);
     setQuery('');
-    tokenForAction({ kind: SHARE })
+    tokenForAction({ kind: SHARE, block: members[0] ?? null })
       // Without a token the page is leaving for LS Login, and comes back here.
       .then((token) => (token === null ? null : shareTargets(neededKey ? neededKey.split('\n') : [], workflowRules)))
       .then((found) => {
@@ -148,7 +155,7 @@ export function ShareDialog({ open, onClose, canvas, phone, onExport, onNamed }:
     action = (
       <>
         <Button onClick={onExport}>Export a JSON file</Button>
-        <Button variant="primary" onClick={() => startLogin({ then: { kind: SHARE } }).catch((error: unknown) => toast({ title: error instanceof Error ? error.message : String(error), kind: 'error' }))}>
+        <Button variant="primary" onClick={() => startLogin({ then: { kind: SHARE, block: members[0] ?? null } }).catch((error: unknown) => toast({ title: error instanceof Error ? error.message : String(error), kind: 'error' }))}>
           {login === 'ended' ? 'Sign in again' : 'Sign in with LS Login'}
         </Button>
       </>
@@ -167,8 +174,8 @@ export function ShareDialog({ open, onClose, canvas, phone, onExport, onNamed }:
           <Choices
             label="Which workflow"
             name="share-workflow"
-            value={String(Math.min(picked, groups.length - 1))}
-            onChange={(value) => setPicked(Number(value))}
+            value={String(picked)}
+            onChange={(value) => setPick(Number(value))}
             items={groups.map((ids, index) => ({ value: String(index), title: nameOf(canvas, ids, canvas.names ?? {}), sub: `${ids.length} ${ids.length === 1 ? 'block' : 'blocks'}` }))}
           />
         )}
