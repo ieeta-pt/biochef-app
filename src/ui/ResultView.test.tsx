@@ -92,7 +92,7 @@ describe('ResultView', () => {
   });
 
   it('writes the numbers of the axis whole and apart, however long', () => {
-    for (const most of ['9', '45000', '12000000', '45000000']) {
+    for (const most of ['9', '45000', '12000000', '45000000', '4500000000']) {
       const { container, unmount } = show(`name\treads\na\t1\nb\t${most}\n`);
       const chart = container.querySelector('figure svg')!;
       const width = Number(chart.getAttribute('viewBox')!.split(' ')[2]);
