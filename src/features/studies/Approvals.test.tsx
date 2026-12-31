@@ -357,7 +357,14 @@ describe('what a person does with a workflow', () => {
     show(await make({ change: () => ({ about: { name: 'Allele frequency', canvas: V.canvas_file }, workflow: V.canvas_workflow as never, digest: 'sha256:a' }) }));
     await inMenu('More for Allele frequency, version 1', 'Open in the builder');
     expect(screen.getByText('The builder')).toBeTruthy();
-    expect(takeForBuilder()).toEqual({ name: 'Allele frequency', drawing: V.canvas_file, workflow: V.canvas_workflow, digest: 'sha256:a' });
+    expect(takeForBuilder()).toEqual({
+      name: 'Allele frequency',
+      drawing: V.canvas_file,
+      workflow: V.canvas_workflow,
+      digest: 'sha256:a',
+      // How it stands there, so that the builder can say what a change makes of it.
+      study: { id: V.study_id, name: 'Rare variants', version: 1, next: 2, approved: [] },
+    });
   });
 
   it('takes it back only when they shared it or created the study, after a question', async () => {

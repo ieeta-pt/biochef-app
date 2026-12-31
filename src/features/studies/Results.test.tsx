@@ -112,7 +112,7 @@ async function send(from: Job, node: string, files: { name: string; data: string
 function studyWith(jobs: Job[], { outputs = ['out'], join = true } = {}): Study {
   const stored = { digest: 'sha256:w', study_version: 1, withdrawn: false, workflow: workflow(outputs), about: { name: 'Count reads', canvas: drawing(join) }, added_by: 'a', added_at: '2026-12-01T00:00:00Z', asked_at: '2026-12-01T00:00:00Z', nodes: [] };
   return {
-    summary: { study_id: 's1' },
+    summary: { study_id: 's1', name: 'Reads', goal: 'Count reads' },
     view: { versions: [{ version: 1, digest: STUDY_DIGEST }], workflows: [stored] },
     runs: { jobs, latest: new Map(), access: new Map(), checks: new Map() },
     nodes: ['Node A', 'Node B', 'Node C'].map((node) => ({ node, state: 'approved' })),
@@ -223,7 +223,7 @@ describe('the results of a study', () => {
     await send(run, 'Node B', [], { withheld: 'output_rules' });
     show(studyWith([run]));
     fireEvent.click(await screen.findByRole('button', { name: 'Change the workflow' }));
-    expect(svc.builder).toEqual([expect.objectContaining({ name: 'Count reads', digest: 'sha256:w' })]);
+    expect(svc.builder).toEqual([expect.objectContaining({ name: 'Count reads', digest: 'sha256:w', study: { id: 's1', name: 'Reads', version: 1, next: 2, approved: ['Node A', 'Node B'] } })]);
   });
 
   it('offers to run again a node whose file changed, until the study ends', async () => {

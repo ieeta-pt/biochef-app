@@ -16,6 +16,7 @@ import { heldBack, heldText } from '../../core/workflow/results';
 import { drawingOf, versionsByName } from '../../core/workflow/studyForm';
 import type { StudyWorkflow } from '../../core/workflow/studyForm';
 import type { CanvasNode } from '../../core/workflow/types';
+import { keepShared } from '../../services/inStudy';
 import { currentKeys } from '../../services/keys';
 import { comeBack, forgetUnsent, lastInputs, sendAgain, startSend, unsentOf } from '../../services/submitJob';
 import type { Plan, Sent } from '../../services/submitJob';
@@ -23,7 +24,7 @@ import type { Unsent } from '../../services/sendStore';
 import { session } from '../../services/login/login';
 import { managersRead } from '../../services/managersRead';
 import { catalogueTools } from '../../services/registry/catalog';
-import { plainName, sharedCanvas, sharedNameProblem, shareProblem, shareWith, versionNow } from '../../services/share';
+import { asShared, plainName, sharedCanvas, sharedNameProblem, shareProblem, shareWith, versionNow } from '../../services/share';
 import type { Target } from '../../services/share';
 import type { StoredVersion, StoredWorkflow } from '../../services/studies';
 import { openWorkflow } from '../../services/openWorkflow';
@@ -54,7 +55,7 @@ import { useWorkflowActions } from './workflowActions';
 
 // What runs: from the builder, the workflow on the canvas; from the study, one it already has.
 export type Source =
-  | { kind: 'draft'; one: WorkflowFile; workflow: StudyWorkflow; name: string; target: Target }
+  | { kind: 'draft'; one: WorkflowFile; workflow: StudyWorkflow; name: string; target: Target; kept?: string }
   | { kind: 'study'; digest: string };
 
 export type Catalogue = { state: 'loading' | 'ready' | 'unreachable' | 'refused'; retry: () => void };
@@ -490,7 +491,8 @@ function ShareAndAsk({ open, onClose, source, lets, done }: { open: boolean; onC
     setBusy(true);
     setWrong(null);
     try {
-      await shareWith(source.target, source.workflow, { name: plainName(name), canvas: drawingOf(source.one, workflowRules) }, true);
+      const digest = await shareWith(source.target, source.workflow, { name: plainName(name), canvas: drawingOf(source.one, workflowRules) }, true);
+      if (source.kept) await keepShared(source.kept, source.one, plainName(name), asShared(source.target, name, source.workflow, digest));
       toast({ title: `Shared with ${source.target.name}`, body: `Its nodes were asked to approve it. This page changes when one does.` });
       done();
     } catch (error) {

@@ -4,6 +4,7 @@ import { cleanName, MAX_NAME } from '../core/studyDraft';
 import { shortDay } from '../core/studyNews';
 import { eitherOf, typesFit } from '../core/workflow/connections';
 import { fromFile, type WorkflowFile } from '../core/workflow/file';
+import type { InStudy } from '../core/workflow/inStudy';
 import { listed } from '../core/workflow/notices';
 import { drawingMatches, drawingOfApproved, type StudyWorkflow } from '../core/workflow/studyForm';
 import type { Canvas, Rules } from '../core/workflow/types';
@@ -48,6 +49,12 @@ export function sharedNameProblem(name: string): string | null {
 
 // Two shared with the same name are versions of the same workflow, in the order they came.
 export const versionNow = (target: Target, name: string) => target.shared.filter((s) => s.name === plainName(name)).length + 1;
+
+// How a workflow stands in the study it was shared with just now.
+export function asShared(target: Target, name: string, workflow: StudyWorkflow, digest: string): InStudy {
+  const version = versionNow(target, name);
+  return { id: target.id, name: target.name, workflow, digest, version, next: version + 1, approved: [], same: true };
+}
 
 // The types the steps take from the data blocks. The data stays here, so it is what the nodes need.
 export function typesNeeded(canvas: Canvas, rules: Pick<Rules, 'toolOf'>): string[] {
