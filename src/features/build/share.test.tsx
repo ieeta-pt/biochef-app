@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { digest } from '../../core/signed';
 import V from '../../core/signed/vectors.json';
 import { fromFile, type WorkflowFile } from '../../core/workflow/file';
-import { drawingOf, formOf, type StudyWorkflow } from '../../core/workflow/studyForm';
+import { drawingOf, formOf, oneWorkflow, type StudyWorkflow } from '../../core/workflow/studyForm';
 import type { InputNode, ToolShape } from '../../core/workflow/types';
 import { ApiError, NeedsLogin, NotFound } from '../../services/http';
 import type { SiteList } from '../../services/siteList';
@@ -95,6 +95,8 @@ const canvasFromFile = (): WorkflowFile => {
   if ('error' in read) throw new Error(read.error);
   return read.canvas;
 };
+// As it goes to a study, with its blocks counted as if nothing else was on the canvas.
+const alone = (canvas: WorkflowFile) => formOf(oneWorkflow(canvas, canvas.nodes.map((node) => node.id)), rules);
 // Every data block holds a file for each of three nodes.
 const withFiles = (): WorkflowFile => {
   const canvas = canvasFromFile();
@@ -224,7 +226,7 @@ describe('the Share dialog', () => {
     await waitFor(() => expect(svc.added).toHaveLength(1));
     const request = JSON.stringify(svc.added[0].body);
     expect(request).not.toMatch(/person_0|line_of_|chr1/);
-    expect(svc.added[0].body.workflow).toEqual(V.canvas_workflow);
+    expect(svc.added[0].body.workflow).toEqual(alone(canvasFromFile()));
     await waitFor(() => expect(toasts[0]).toMatchObject({ title: 'Shared with Rare variants', body: 'Researcher A sees it in the study now. It runs in the nodes only when someone presses Run.' }));
   });
 

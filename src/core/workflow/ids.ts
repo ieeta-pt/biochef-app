@@ -37,13 +37,13 @@ function prefixOf(node: CanvasNode, toolId: (label: string) => string | undefine
   return makesRuleName(`${prefix}-1`) ? prefix : 'step';
 }
 
-// A workflow from a file or a template with a new id on each block, free on the canvas. Its
-// links and its names go with the blocks.
-export function freshIds<T extends Renamed>(workflow: T, taken: Iterable<string>, toolId: (label: string) => string | undefined = () => undefined): T {
+// A workflow with a new id on each block, free among those taken. Its links and its names go with
+// the blocks.
+function withIds<T extends Renamed>(workflow: T, taken: Iterable<string>, prefix: (node: CanvasNode) => string): T {
   const used = [...taken];
   const ids = new Map<string, string>();
   for (const node of workflow.nodes) {
-    const id = newId(prefixOf(node, toolId), used);
+    const id = newId(prefix(node), used);
     used.push(id);
     ids.set(node.id, id);
   }
@@ -58,3 +58,12 @@ export function freshIds<T extends Renamed>(workflow: T, taken: Iterable<string>
   const names = workflow.names && Object.fromEntries(Object.entries(workflow.names).flatMap(([id, name]) => (ids.has(id) ? [[ids.get(id)!, name]] : [])));
   return { ...workflow, nodes, edges, ...(names ? { names } : {}) };
 }
+
+// A workflow from a file or a template, to join what is on the canvas.
+export const freshIds = <T extends Renamed>(workflow: T, taken: Iterable<string>, toolId: (label: string) => string | undefined = () => undefined): T =>
+  withIds(workflow, taken, (node) => prefixOf(node, toolId));
+
+// A workflow with its blocks counted as if it were alone on the canvas. A study knows it by a digest
+// that has their ids in it, so what else was on the canvas cannot be in them: the same workflow
+// would be another one, and the nodes would have to approve it again.
+export const countedAlone = <T extends Renamed>(workflow: T): T => withIds(workflow, [], (node) => node.id.replace(/-\d+$/, ''));

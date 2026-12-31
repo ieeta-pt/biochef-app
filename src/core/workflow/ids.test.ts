@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freshIds, makesRuleName, newId } from './ids';
+import { countedAlone, freshIds, makesRuleName, newId } from './ids';
 import catalogue from './testdata/catalogue-ids.json';
 
 describe('newId', () => {
@@ -24,6 +24,24 @@ describe('newId', () => {
   it('gives a usable id for each of the 255 tools of the catalogue', () => {
     expect(catalogue).toHaveLength(255);
     expect(catalogue.filter((id: string) => !makesRuleName(newId(id, [])))).toEqual([]);
+  });
+});
+
+describe('countedAlone', () => {
+  const step = (id: string) => ({ id, type: 'workflowNode' as const, position: { x: 0, y: 0 }, data: { label: 'View (BCFtools)' } });
+  it('counts each kind of block from one, in the order they are, and the lines and the name go with them', () => {
+    const alone = countedAlone({
+      nodes: [{ id: 'input-3', type: 'inputWorkflowNode' as const, position: { x: 0, y: 0 }, data: { label: 'Input' } }, step('bcftools.view-7'), step('bcftools.view-4')],
+      edges: [
+        { id: 'a', source: 'input-3', sourceHandle: 'out', target: 'bcftools.view-7', targetHandle: 'in' },
+        { id: 'b', source: 'bcftools.view-7', sourceHandle: 'out', target: 'bcftools.view-4', targetHandle: 'in' },
+      ],
+      names: { 'input-3': 'Allele frequency' },
+    });
+    expect(alone.nodes.map((node) => node.id)).toEqual(['input-1', 'bcftools.view-1', 'bcftools.view-2']);
+    expect(alone.edges.map((edge) => `${edge.source}>${edge.target}`)).toEqual(['input-1>bcftools.view-1', 'bcftools.view-1>bcftools.view-2']);
+    expect(alone.names).toEqual({ 'input-1': 'Allele frequency' });
+    expect(countedAlone(alone)).toEqual(alone);
   });
 });
 

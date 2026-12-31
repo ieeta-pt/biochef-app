@@ -2,6 +2,7 @@ import { digest } from '../signed';
 import { connectionFits, handlesOf } from './connections';
 import { fromFile, splitCombine, toFile, type CatalogueTool, type WorkflowFile } from './file';
 import { workflows } from './graph';
+import { countedAlone } from './ids';
 import type { Names } from './names';
 import { hasValue, lacksOf } from './parameters';
 import { ONE_RESULT, resultsOf } from './results';
@@ -109,16 +110,17 @@ export function studyForm(canvas: Canvas, rules: Rules, catalogue: CatalogueTool
   return problems.length > 0 ? { problems } : { workflow: formOf(canvas, rules) };
 }
 
-// One workflow of the canvas, with the blocks that join what it gives, and only its own name.
+// One workflow of the canvas, with the blocks that join what it gives, and only its own name. Its
+// blocks are counted as if it were alone, so their ids are not those of the canvas.
 export function oneWorkflow(canvas: WorkflowFile, members: string[]): WorkflowFile {
   const ids = new Set(members);
   const names: Names = Object.fromEntries(Object.entries(canvas.names ?? {}).filter(([id]) => ids.has(id)));
-  return {
+  return countedAlone({
     nodes: canvas.nodes.filter((node) => ids.has(node.id)),
     edges: canvas.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)),
     names,
     ...(canvas.testWith ? { testWith: canvas.testWith } : {}),
-  };
+  });
 }
 
 // The drawing the members open in the builder: what an export without the data writes. No data
@@ -143,11 +145,14 @@ export async function drawingMatches(drawing: unknown, expected: string, rules: 
 
 const ROW = 120;
 
+const numberOf = (id: string) => Number(/-(\d+)$/.exec(id)?.[1] ?? 0);
+
 // The workflow the nodes approved, drawn with its blocks one under the other in the order they run.
-// The blocks get no names: the builder finds each tool by its package.
+// The blocks get no names: the builder finds each tool by its package. They come by number, because
+// that is how they are counted again when it goes back to a study, and as text 10 comes before 2.
 export function drawingOfApproved(workflow: StudyWorkflow): WorkflowFile {
   const asFile = {
-    nodes: workflow.nodes.map((node) => ({ id: node.id, type: node.type, data: node.type === 'workflowNode' ? { repo: node.data.repo, paramValues: node.data.paramValues } : {} })),
+    nodes: [...workflow.nodes].sort((a, b) => numberOf(a.id) - numberOf(b.id)).map((node) => ({ id: node.id, type: node.type, data: node.type === 'workflowNode' ? { repo: node.data.repo, paramValues: node.data.paramValues } : {} })),
     edges: workflow.edges,
   };
   const read = fromFile(JSON.stringify(asFile));
