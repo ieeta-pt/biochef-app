@@ -4,7 +4,7 @@ import { written, type WorkflowFile } from './file';
 import { workflows } from './graph';
 import { isFreshName, nameOf, type Names } from './names';
 import { listed } from './notices';
-import { triedStep } from './tryTool';
+import { onlyTried } from './tryTool';
 import type { Canvas, CanvasNode, Rules } from './types';
 
 // A workflow kept in this browser to open again.
@@ -24,9 +24,10 @@ export interface KeptWorkflow {
 // Longer text stays out, as a file does.
 const LONGEST_TEXT = 100000;
 
-// Whether a workflow is one to keep: it has a step, and is not a tool being tried.
-export const isKept = (canvas: Canvas, members: string[], names: Names): boolean =>
-  canvas.nodes.some((node) => node.type === 'workflowNode' && members.includes(node.id)) && !triedStep(canvas, members, names);
+export const hasStep = (canvas: Canvas, members: string[]): boolean => canvas.nodes.some((node) => node.type === 'workflowNode' && members.includes(node.id));
+
+// Whether a workflow is one to keep: it has a step, and is more than a tool being tried.
+export const isKept = (canvas: Canvas, members: string[], names: Names): boolean => hasStep(canvas, members) && !onlyTried(canvas, members, names);
 
 // What is kept of one workflow. `waited` has the names of the files it had when it was kept before:
 // they stay while a block of data is empty, so that opening it again still says which to choose.
