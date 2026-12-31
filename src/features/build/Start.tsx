@@ -5,7 +5,7 @@ import { Button } from '../../ui/Button';
 import { focusRing } from '../../ui/focus';
 import { TypeTag } from '../../ui/TypeTag';
 import { getAllTypeExampleInputs } from '../../core/types/typeDefinitions';
-import { calledInList, savedWords, type KeptWorkflow } from '../../core/workflow/library';
+import { calledInList, savedWords, whoseWords, type KeptWorkflow } from '../../core/workflow/library';
 import { Input } from '../../ui/Input';
 
 export type StartView = 'start' | 'examples';
@@ -27,6 +27,8 @@ interface StartProps {
   yours: KeptWorkflow[];
   onYours: (workflow: KeptWorkflow) => void;
   onRemove: (workflow: KeptWorkflow) => void;
+  // Whether to say that one is in no study: only who has an account can have studies.
+  signedIn: boolean;
   // What to say when this browser deletes what a site keeps.
   warning: string | null;
   onClose: () => void;
@@ -41,7 +43,7 @@ const link = `m-0 min-h-11 cursor-pointer border-0 bg-transparent p-0 font-sans 
 export const EXAMPLE_TYPES = Object.keys(getAllTypeExampleInputs() as Record<string, string>);
 
 // What a workflow starts from, over the empty canvas. On a phone it takes the whole screen.
-export function Start({ view, setView, phone, onFile, onType, onExample, examples, wanted, onTemplates, onImport, yours, onYours, onRemove, warning, onClose, closeLabel }: StartProps) {
+export function Start({ view, setView, phone, onFile, onType, onExample, examples, wanted, onTemplates, onImport, yours, onYours, onRemove, signedIn, warning, onClose, closeLabel }: StartProps) {
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), [view]);
   // When the last of the list goes, the focus goes back to the first choice.
@@ -80,7 +82,7 @@ export function Start({ view, setView, phone, onFile, onType, onExample, example
               </button>
             </div>
             <div className={`mt-4 border-0 border-t border-solid border-line-soft pt-3.5 ${yours.length > 0 ? 'grid grid-cols-2 gap-5 narrow:grid-cols-1' : ''}`}>
-              {yours.length > 0 && <Yours all={yours} onOpen={onYours} onRemove={onRemove} warning={warning} />}
+              {yours.length > 0 && <Yours all={yours} signedIn={signedIn} onOpen={onYours} onRemove={onRemove} warning={warning} />}
               <div>
                 <h3 className="m-0 mb-2 text-sm leading-5 font-semibold narrow:text-base narrow:leading-[22px]">Import</h3>
                 <div className="narrow:[&>button]:min-h-12 narrow:[&>button]:w-full narrow:[&>button]:text-base">
@@ -137,7 +139,7 @@ function Examples({ heading, types, first, onExample }: { heading: string; types
 // Those shown before searching for the others.
 const SHOWN = 3;
 
-function Yours({ all, onOpen, onRemove, warning }: { all: KeptWorkflow[]; onOpen: (workflow: KeptWorkflow) => void; onRemove: (workflow: KeptWorkflow) => void; warning: string | null }) {
+function Yours({ all, signedIn, onOpen, onRemove, warning }: { all: KeptWorkflow[]; signedIn: boolean; onOpen: (workflow: KeptWorkflow) => void; onRemove: (workflow: KeptWorkflow) => void; warning: string | null }) {
   const [query, setQuery] = useState('');
   const wanted = query.trim().toLowerCase();
   const found = all.filter((each) => calledInList(each).toLowerCase().includes(wanted));
@@ -161,7 +163,7 @@ function Yours({ all, onOpen, onRemove, warning }: { all: KeptWorkflow[]; onOpen
           <li key={each.id} className="flex items-stretch gap-1">
             <button type="button" onClick={() => onOpen(each)} className={`m-0 flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col items-start justify-center gap-0.5 rounded-lg border border-solid border-line-soft bg-white px-2.5 py-1.5 text-left font-sans text-ink hover:border-action hover:bg-rail ${focusRing}`}>
               <b className="max-w-full truncate text-[13px] leading-[18px] font-semibold narrow:text-[15px] narrow:leading-5">{calledInList(each)}</b>
-              <span className="text-xs leading-4 text-muted narrow:text-[13px] narrow:leading-[18px]">{savedWords(each.savedAt)}</span>
+              <span className="text-xs leading-4 text-muted narrow:text-[13px] narrow:leading-[18px]">{savedWords(each.savedAt)}{(each.study || signedIn) && `, ${whoseWords(each)}`}</span>
             </button>
             <button
               type="button"

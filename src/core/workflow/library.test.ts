@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fromFile, type WorkflowFile } from './file';
-import { calledInList, isKept, sameKept, savedWords, toKeep } from './library';
+import type { InStudy } from './inStudy';
+import { calledInList, isKept, sameKept, savedWords, toKeep, whoseWords } from './library';
 import { tryName } from './tryTool';
 import type { CanvasNode, InputNode, ToolNode } from './types';
 
@@ -83,5 +84,12 @@ describe('how the list says it', () => {
     expect(at(2026, 11, 12, 10, 0)).toBe('12 Dec');
     expect(at(2025, 11, 12, 10, 0)).toBe('12 Dec 2025');
     expect(savedWords(new Date(2026, 11, 31, 8, 5).toISOString(), new Date(2027, 0, 1, 0, 1))).toBe('Yesterday, 08:05');
+  });
+
+  it('is with the study and the version it is there, and whether it changed since', () => {
+    const study = { name: 'Rare variants', version: 4, same: true } as InStudy;
+    expect(whoseWords({ study })).toBe('version 4, in the study Rare variants');
+    expect(whoseWords({ study: { ...study, same: false } })).toBe('changed since version 4, in the study Rare variants');
+    expect(whoseWords({})).toBe('only yours');
   });
 });

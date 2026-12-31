@@ -79,3 +79,7 @@ export function savedWords(savedAt: string, now = new Date()): string {
   if (day(at) === day(now, 1)) return `Yesterday, ${time}`;
   return `${at.getDate()} ${MONTHS[at.getMonth()]}${at.getFullYear() === now.getFullYear() ? '' : ` ${at.getFullYear()}`}`;
 }
+
+// "version 4, in the study Rare variants", or "only yours".
+export const whoseWords = ({ study }: Pick<KeptWorkflow, 'study'>): string =>
+  study ? `${study.same ? '' : 'changed since '}version ${study.version}, in the study ${study.name}` : 'only yours';

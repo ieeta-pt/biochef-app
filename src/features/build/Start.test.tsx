@@ -8,13 +8,13 @@ afterEach(cleanup);
 
 const start = (wanted: { name: string; types: string[] } | null) =>
   render(
-    <Start view="examples" setView={() => undefined} phone={false} onFile={() => undefined} onType={() => undefined} onExample={() => undefined} examples={['TEXT', 'VCF', 'FASTA', 'POS']} wanted={wanted} onTemplates={() => undefined} onImport={() => undefined} yours={[]} onYours={() => undefined} onRemove={() => undefined} warning={null} onClose={() => undefined} closeLabel="Close" />,
+    <Start view="examples" setView={() => undefined} phone={false} onFile={() => undefined} onType={() => undefined} onExample={() => undefined} examples={['TEXT', 'VCF', 'FASTA', 'POS']} wanted={wanted} onTemplates={() => undefined} onImport={() => undefined} yours={[]} onYours={() => undefined} onRemove={() => undefined} signedIn={false} warning={null} onClose={() => undefined} closeLabel="Close" />,
   );
 const mine = (count: number): KeptWorkflow[] => Array.from({ length: count }, (_, i) => ({ id: `${i}`, name: i === 1 ? null : `Mine ${i}`, steps: ['View (BCFtools)', 'Query (BCFtools)'], savedAt: new Date().toISOString(), file: '', files: [] }));
-const withMine = (yours: KeptWorkflow[], warning: string | null = null) => {
+const withMine = (yours: KeptWorkflow[], warning: string | null = null, signedIn = false) => {
   const [opened, removed] = [vi.fn(), vi.fn()];
   render(
-    <Start view="start" setView={() => undefined} phone={false} onFile={() => undefined} onType={() => undefined} onExample={() => undefined} examples={[]} wanted={null} onTemplates={() => undefined} onImport={() => undefined} yours={yours} onYours={opened} onRemove={removed} warning={warning} onClose={() => undefined} closeLabel="Close" />,
+    <Start view="start" setView={() => undefined} phone={false} onFile={() => undefined} onType={() => undefined} onExample={() => undefined} examples={[]} wanted={null} onTemplates={() => undefined} onImport={() => undefined} yours={yours} onYours={opened} onRemove={removed} signedIn={signedIn} warning={warning} onClose={() => undefined} closeLabel="Close" />,
   );
   return { opened, removed };
 };
@@ -54,9 +54,20 @@ describe('the workflows of this browser', () => {
     expect(list.getByText('Kept in this browser, without your files.')).toBeTruthy();
   });
 
+  it('say which study each is in, and that one is in none only to who has an account', () => {
+    const [first, second] = mine(2);
+    const both = [{ ...first, study: { name: 'Rare variants', version: 4, same: true } as KeptWorkflow['study'] }, second];
+    const said = () => within(screen.getByRole('region', { name: 'Your workflows' })).getAllByRole('listitem').map((row) => row.querySelector('span')!.textContent!.replace(/\d\d:\d\d/, 'now'));
+    withMine(both, null, true);
+    expect(said()).toEqual(['Today, now, version 4, in the study Rare variants', 'Today, now, only yours']);
+    cleanup();
+    withMine(both);
+    expect(said()).toEqual(['Today, now, version 4, in the study Rare variants', 'Today, now']);
+  });
+
   it('pass the focus to the next one when one goes, or to the one before', () => {
     let left = mine(3);
-    const page = () => <Start view="start" setView={() => undefined} phone={false} onFile={() => undefined} onType={() => undefined} onExample={() => undefined} examples={[]} wanted={null} onTemplates={() => undefined} onImport={() => undefined} yours={left} onYours={() => undefined} onRemove={(gone) => void (left = left.filter((each) => each !== gone))} warning={null} onClose={() => undefined} closeLabel="Close" />;
+    const page = () => <Start view="start" setView={() => undefined} phone={false} onFile={() => undefined} onType={() => undefined} onExample={() => undefined} examples={[]} wanted={null} onTemplates={() => undefined} onImport={() => undefined} yours={left} onYours={() => undefined} onRemove={(gone) => void (left = left.filter((each) => each !== gone))} signedIn={false} warning={null} onClose={() => undefined} closeLabel="Close" />;
     const { rerender } = render(page());
     const take = (name: string) => {
       fireEvent.click(screen.getByRole('button', { name: `Remove ${name} from your workflows` }));
@@ -71,7 +82,7 @@ describe('the workflows of this browser', () => {
 
   it('pass the focus to the search when none of what it found is left', () => {
     let left = mine(5);
-    const page = () => <Start view="start" setView={() => undefined} phone={false} onFile={() => undefined} onType={() => undefined} onExample={() => undefined} examples={[]} wanted={null} onTemplates={() => undefined} onImport={() => undefined} yours={left} onYours={() => undefined} onRemove={(gone) => void (left = left.filter((each) => each !== gone))} warning={null} onClose={() => undefined} closeLabel="Close" />;
+    const page = () => <Start view="start" setView={() => undefined} phone={false} onFile={() => undefined} onType={() => undefined} onExample={() => undefined} examples={[]} wanted={null} onTemplates={() => undefined} onImport={() => undefined} yours={left} onYours={() => undefined} onRemove={(gone) => void (left = left.filter((each) => each !== gone))} signedIn={false} warning={null} onClose={() => undefined} closeLabel="Close" />;
     const { rerender } = render(page());
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find one of your workflows' }), { target: { value: 'mine 3' } });
     fireEvent.click(screen.getByRole('button', { name: 'Remove Mine 3 from your workflows' }));

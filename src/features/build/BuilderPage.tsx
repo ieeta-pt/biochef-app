@@ -724,7 +724,11 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     </button>
   );
   const time = workflow.savedAt?.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  const subtitle = nodes.length === 0 ? 'Nothing on the canvas yet.' : workflow.saveFailed ? 'Not saved in this browser.' : time ? `Saved only in this browser at ${time}.` : '';
+  // Where the workflow of the chosen block, or the only one, is in its study.
+  const study = placed.find(({ members }) => (chosen ? members.includes(chosen) : members.length === nodes.length))?.study;
+  const approved = study?.approved.length ? `approved by ${listed(study.approved, study.approved.length)}` : 'not approved yet';
+  const stands = !study ? '' : study.same ? `Version ${study.version} in ${study.name}, ${approved}. ` : `Changed since version ${study.version} in ${study.name}. `;
+  const subtitle = nodes.length === 0 ? 'Nothing on the canvas yet.' : workflow.saveFailed ? 'Not saved in this browser.' : time ? `${stands}Saved only in this browser at ${time}.` : '';
   const showRight = (withRight && !phone) || panelOpen;
 
   useEffect(() => {
@@ -928,6 +932,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
                 yours={yours.filter((kept) => !Object.values(links).includes(kept.id))}
                 onYours={(kept) => void openYours(kept)}
                 onRemove={(kept) => void removeYours(kept)}
+                signedIn={withStudies && session() !== null}
                 warning={keysWarning() && 'This browser deletes them after seven days without opening BioChef. Export the ones you want to keep.'}
                 onClose={() => showChooser(null)}
               />
