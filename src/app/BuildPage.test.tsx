@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, onTestFinished, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowFile } from '../core/workflow/file';
 import type { Tool } from '../services/registry/types';
@@ -49,6 +49,7 @@ async function openAt(address: string) {
           <Route path="/build" element={<BuildPage />} />
         </Routes>
         <Where />
+        <Go />
       </MemoryRouter>
     </StrictMode>,
   );
@@ -194,6 +195,49 @@ describe('the key that undoes', () => {
     await wait(100);
     expect(block()?.textContent).toContain('Sort');
     expect(screen.queryByRole('dialog', { name: 'What do you start from?' })).toBeNull();
+  });
+});
+
+// Goes to another address of the page, with the builder open.
+let go: NavigateFunction;
+function Go() {
+  go = useNavigate();
+  return null;
+}
+
+describe('the start, open over an empty canvas', () => {
+  const start = () => screen.queryByRole('dialog', { name: 'What do you start from?' });
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 300));
+  const importOf = async (text: string) => {
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      Object.defineProperty(this, 'files', { value: [new File([text], 'mine.json')] });
+      this.dispatchEvent(new Event('change'));
+    });
+    onTestFinished(() => click.mockRestore());
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+      await wait();
+    });
+  };
+
+  it('does not stay over a tool that comes while it is open', async () => {
+    await openAt('/build');
+    expect(start()).not.toBeNull();
+    await act(async () => {
+      go('/build?tool=sort&try=1');
+      await wait();
+    });
+    expect(drafts.saved.at(-1)!.nodes).toHaveLength(2);
+    expect(start()).toBeNull();
+  });
+
+  it('does not stay over a workflow imported from the top of the page, and stays when nothing came', async () => {
+    await openAt('/build');
+    await importOf('{"nodes":[],"edges":[]}');
+    expect(start()).not.toBeNull();
+    await importOf(JSON.stringify({ nodes: [{ id: 'sort-1', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Sort', repo: 'sort', paramValues: {} } }], edges: [] }));
+    expect(drafts.saved.at(-1)!.nodes).toHaveLength(1);
+    expect(start()).toBeNull();
   });
 });
 
