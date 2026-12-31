@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, onTestFinished, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkflowFile } from '../core/workflow/file';
 import type { Tool } from '../services/registry/types';
@@ -25,6 +25,7 @@ vi.mock('../services/drafts', () => ({
   savedText: () => null,
   draftSaved: async () => undefined,
 }));
+vi.mock('../services/library', () => ({ library: { all: async () => [], put: async () => undefined, remove: async () => undefined } }));
 const template = { file: 'read-mapping.json', name: 'Read mapping', sentence: 'Maps reads.', takes: ['FASTQ'], group: 'Reads' };
 vi.mock('../services/templates', () => ({
   loadTemplates: async () => [template],
@@ -49,6 +50,7 @@ async function openAt(address: string) {
           <Route path="/build" element={<BuildPage />} />
         </Routes>
         <Where />
+        <Go />
       </MemoryRouter>
     </StrictMode>,
   );
@@ -197,11 +199,85 @@ describe('the key that undoes', () => {
   });
 });
 
+// Goes to another address of the page, with the builder open.
+let go: NavigateFunction;
+function Go() {
+  go = useNavigate();
+  return null;
+}
+
+describe('the start, open over an empty canvas', () => {
+  const start = () => screen.queryByRole('dialog', { name: 'What do you start from?' });
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 300));
+  const importOf = async (chosen: string | File) => {
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      Object.defineProperty(this, 'files', { value: [typeof chosen === 'string' ? new File([chosen], 'mine.json') : chosen] });
+      this.dispatchEvent(new Event('change'));
+    });
+    onTestFinished(() => click.mockRestore());
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+      await wait();
+    });
+  };
+
+  it('does not stay over a tool that comes while it is open', async () => {
+    await openAt('/build');
+    expect(start()).not.toBeNull();
+    await act(async () => {
+      go('/build?tool=sort&try=1');
+      await wait();
+    });
+    expect(drafts.saved.at(-1)!.nodes).toHaveLength(2);
+    expect(start()).toBeNull();
+  });
+
+  it('does not stay over a workflow imported from the top of the page, and stays when nothing came', async () => {
+    await openAt('/build');
+    await importOf('{"nodes":[],"edges":[]}');
+    expect(start()).not.toBeNull();
+    await importOf(JSON.stringify({ nodes: [{ id: 'sort-1', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Sort', repo: 'sort', paramValues: {} } }], edges: [] }));
+    expect(drafts.saved.at(-1)!.nodes).toHaveLength(1);
+    expect(start()).toBeNull();
+  });
+
+  it('says that a workflow file is too big, and does not read it', async () => {
+    const text = vi.fn(async () => '{}');
+    await openAt('/build');
+    await importOf({ name: 'mine.json', size: 2_100_000_000, text } as unknown as File);
+    expect(toasts).toEqual(['mine.json is too big for this browser. It has 2.1 GB, and a file here can have 500 MB.']);
+    expect(text).not.toHaveBeenCalled();
+    expect(start()).not.toBeNull();
+  });
+});
+
+// Every width asked about is too much for it.
+const onAPhone = () => {
+  const before = window.matchMedia;
+  window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  onTestFinished(() => void (window.matchMedia = before));
+};
+
+describe('clearing the canvas on a phone', () => {
+  it('says that a workflow can be opened again, and nothing of the kind of a tool being tried', async () => {
+    onAPhone();
+    const asked = async () => {
+      act(() => void fireEvent.click(screen.getByRole('button', { name: 'More' })));
+      await act(async () => void fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear the canvas' })));
+      return (await screen.findByRole('dialog', { name: 'Clear the canvas?' })).textContent;
+    };
+    await openAt('/build?tool=sort');
+    expect(await asked()).toContain('You can open each workflow again from Your workflows.');
+    cleanup();
+    drafts.open = null;
+    await openAt('/build?tool=sort&try=1');
+    expect(await asked()).not.toContain('Your workflows');
+  });
+});
+
 describe('the focus on a phone', () => {
   it('does not go behind the panel that covers the screen', async () => {
-    const before = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-    onTestFinished(() => void (window.matchMedia = before));
+    onAPhone();
     await openAt('/build?tool=sort&try=1');
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 300))));
     const panel = document.querySelector('aside[aria-label="Panel"]');

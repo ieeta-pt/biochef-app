@@ -51,9 +51,13 @@ export interface ReadFile {
 
 const ZIP_FILES = 100;
 
+// Why a file does not enter, said before any of it is read.
+export const overLimit = (file: File): string | null =>
+  file.size > FILE_LIMIT ? `${file.name} is too big for this browser. It has ${sizeOf(file.size)}, and a file here can have ${FILE_LIMIT / 1_000_000} MB.` : null;
+
 // The text of a JSON file let go of over the canvas, to tell whether it is a workflow. One too big for
 // this browser is not read here: it goes on as data, and readFiles says why it does not enter.
-export const jsonText = async (file: File): Promise<string | null> => (file.name.toLowerCase().endsWith('.json') && file.size <= FILE_LIMIT ? file.text() : null);
+export const jsonText = async (file: File): Promise<string | null> => (file.name.toLowerCase().endsWith('.json') && !overLimit(file) ? file.text() : null);
 
 // Text has no zero byte, and a file with one near its start is something else.
 const isText = (bytes: Uint8Array) => !bytes.subarray(0, 8000).includes(0);
@@ -93,9 +97,9 @@ export async function readFiles(files: File[]): Promise<{ files: ReadFile[]; pro
   };
   for (const file of files) {
     try {
-      // Said before any of it is read.
-      if (file.size > FILE_LIMIT) {
-        problems.push(`${file.name} is too big for this browser. It has ${sizeOf(file.size)}, and a file here can have ${FILE_LIMIT / 1_000_000} MB.`);
+      const problem = overLimit(file);
+      if (problem) {
+        problems.push(problem);
         continue;
       }
       if (!file.name.toLowerCase().endsWith('.zip')) {

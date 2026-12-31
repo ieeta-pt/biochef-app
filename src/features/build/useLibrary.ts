@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import logger from '../../core/logger';
 import { workflows } from '../../core/workflow/graph';
 import { sameAsStudy, type InStudy } from '../../core/workflow/inStudy';
-import { isKept, sameKept, toKeep, type KeptWorkflow } from '../../core/workflow/library';
+import { hasStep, isKept, sameKept, toKeep, type KeptWorkflow } from '../../core/workflow/library';
 import { holderOf, rename, type Links, type Names } from '../../core/workflow/names';
 import type { TestWith } from '../../core/workflow/nodeFiles';
 import { oneWorkflow } from '../../core/workflow/studyForm';
@@ -114,7 +114,7 @@ export function useLibrary(canvas: OnCanvas, on: boolean) {
     const made: Links = {};
     for (const members of workflows(whole)) {
       const holder = holderOf(whole, members, names);
-      if (holder && !links[holder] && isKept(whole, members, names)) made[holder] = crypto.randomUUID();
+      if (holder && !links[holder] && hasStep(whole, members)) made[holder] = crypto.randomUUID();
     }
     if (Object.keys(made).length > 0) setLinks((now) => ({ ...made, ...now }));
   }, [on, nodes, edges, names, links, setLinks]);
