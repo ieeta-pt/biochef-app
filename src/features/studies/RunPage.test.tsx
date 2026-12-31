@@ -402,6 +402,26 @@ describe('a workflow the study does not run yet', () => {
   });
 });
 
+describe('more than this browser has room for', () => {
+  it('is said before it runs here, and it can still run', async () => {
+    await make({ inStudy: false });
+    const canvas = canvasOf();
+    const holding = (length: number): WorkflowFile => ({ ...canvas, nodes: canvas.nodes.map((node) => (node.type === 'inputWorkflowNode' ? ({ ...node, data: { ...node.data, outputs: { out: { kind: 'text', data: 'A'.repeat(length) } } } } as typeof node) : node)) });
+    svc.draft = holding(1000);
+    show('/build/run');
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: /This browser/ }));
+    expect(screen.queryByText(/goes in, and a test here/)).toBeNull();
+    cleanup();
+    svc.draft = holding(210_000_000);
+    show('/build/run');
+    await settle();
+    fireEvent.click(screen.getByRole('radio', { name: /This browser/ }));
+    expect(screen.getByText(/210\.0 MB goes in, and a test here has room for about 200 MB, so it may stop halfway\./)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Run in this browser' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe('the two addresses', () => {
   it('give the same page for the same workflow, from the builder and from the study', async () => {
     const { own } = await make({ decide: (node) => (node === 'node-b' ? { version: 'approved' } : { version: 'approved', workflow: 'approved' }) });

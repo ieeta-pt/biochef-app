@@ -17,6 +17,7 @@ import { listed } from '../../core/workflow/notices';
 import { changesOf } from '../../core/workflow/changes';
 import { calledInList, savedWords, toKeep, type KeptWorkflow } from '../../core/workflow/library';
 import { startingValues, valuesSet } from '../../core/workflow/parameters';
+import { goingIn, ROOM } from '../../core/workflow/room';
 import type { Place } from '../../core/workflow/places';
 import type { CanvasNode, ToolNode } from '../../core/workflow/types';
 import { chooseFile, chooseFiles, download, jsonText, readFiles } from '../../services/files';
@@ -53,6 +54,7 @@ import { outOfDate } from '../../core/workflow/stale';
 import { boxOf, frameAround } from './Frames';
 import { Panel, type PanelWorkflow } from './Panel';
 import { StepList } from './StepList';
+import { TooBig } from './TooBig';
 import { asCanvas, message, showNotices, untouchedStart, useWorkflow } from './useWorkflow';
 import { ApprovedChange } from './ApprovedChange';
 import { useApproved, type Changed } from './useApproved';
@@ -326,7 +328,17 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   useEffect(() => {
     if (undone > 0) closeChooser.current(null);
   }, [undone]);
-  const { run, stop, running, hush } = useRun({ nodes, edges, testWith: workflow.testWith, update: workflow.update, showStep });
+  const { run: runNow, stop, running, hush } = useRun({ nodes, edges, testWith: workflow.testWith, update: workflow.update, showStep });
+  // A test that may not fit in this page asks first.
+  const [tooBig, setTooBig] = useState<{ members: string[]; bytes: number } | null>(null);
+  const run = useCallback(
+    (members: string[]) => {
+      const bytes = goingIn(asCanvas(nodes, edges), members, workflow.testWith);
+      if (bytes <= ROOM) return void runNow(members);
+      setTooBig({ members, bytes });
+    },
+    [nodes, edges, workflow.testWith, runNow],
+  );
   // Once for each change of the canvas, and not once in each block.
   const old = useMemo(() => outOfDate(asCanvas(nodes, edges), workflowRules, workflow.testWith), [nodes, edges, workflow.testWith]);
 
@@ -467,6 +479,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   // Back from the page that runs it, where the person chose this browser, the workflow runs here once.
   const ranHere = useRef(false);
   useEffect(() => {
+    // That page says when it may not fit, so it is not asked again here.
     const members = (location.state as { runHere?: unknown } | null)?.runHere;
     if (!opened || ranHere.current || !Array.isArray(members)) return;
     ranHere.current = true;
@@ -474,8 +487,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
     const here = members.filter((id): id is string => typeof id === 'string' && nodes.some((node) => node.id === id));
     if (here.length === 0) return;
     bringIntoView(here);
-    run(here);
-  }, [opened, location, navigate, nodes, bringIntoView, run]);
+    void runNow(here);
+  }, [opened, location, navigate, nodes, bringIntoView, runNow]);
   // Once its blocks are on the canvas, the try runs.
   useEffect(() => {
     if (!trying || !trying.members.every((id) => nodes.some((node) => node.id === id))) return;
@@ -893,6 +906,14 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
             </Button>
           </>
         }
+      />
+      <TooBig
+        bytes={tooBig?.bytes ?? null}
+        onClose={() => setTooBig(null)}
+        onRun={() => {
+          setTooBig(null);
+          if (tooBig) void runNow(tooBig.members);
+        }}
       />
       <ExportDialog open={exporting} onOpenChange={setExporting} {...exportable.current} readRan={readRan} onExport={exportWorkflow} />
       {withStudies && (
