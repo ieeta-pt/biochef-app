@@ -492,7 +492,7 @@ function ShareAndAsk({ open, onClose, source, lets, done }: { open: boolean; onC
     setWrong(null);
     try {
       const digest = await shareWith(source.target, source.workflow, { name: plainName(name), canvas: drawingOf(source.one, workflowRules) }, true);
-      if (source.kept) await keepShared(source.kept, plainName(name), asShared(source.target, name, source.workflow, digest));
+      if (source.kept) await keepShared(source.kept, source.one, plainName(name), asShared(source.target, name, source.workflow, digest));
       toast({ title: `Shared with ${source.target.name}`, body: `Its nodes were asked to approve it. This page changes when one does.` });
       done();
     } catch (error) {

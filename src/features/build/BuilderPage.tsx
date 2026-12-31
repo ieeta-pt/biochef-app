@@ -15,12 +15,12 @@ import { earlierTry, withExampleNames } from '../../core/workflow/tryTool';
 import { phoneViewport } from '../../core/workflow/viewport';
 import { listed } from '../../core/workflow/notices';
 import { changesOf } from '../../core/workflow/changes';
-import { calledInList, savedWords, toKeep, type KeptWorkflow } from '../../core/workflow/library';
+import { calledInList, isKept, savedWords, toKeep, type KeptWorkflow } from '../../core/workflow/library';
 import { startingValues, valuesSet } from '../../core/workflow/parameters';
 import { goingIn, ROOM } from '../../core/workflow/room';
 import type { Place } from '../../core/workflow/places';
 import type { CanvasNode, ToolNode } from '../../core/workflow/types';
-import { chooseFile, chooseFiles, download, jsonText, readFiles } from '../../services/files';
+import { chooseFile, chooseFiles, download, jsonText, overLimit, readFiles } from '../../services/files';
 import { keysWarning } from '../../services/keys';
 import { library } from '../../services/library';
 import { openWorkflow } from '../../services/openWorkflow';
@@ -439,6 +439,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       onToolAdded();
       return;
     }
+    // The start can be open when it comes, as after the canvas is cleared, and would stay over it.
+    setChooserShown(null);
     if (!toolToAdd.tryIt) {
       // It comes into view as one from the list does, and the canvas stays where it is when it is in view.
       void loadTool(tool.name)
@@ -622,12 +624,16 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       return;
     }
     const added = await bring(read.canvas);
+    if (added?.length) closeStart();
     if (added) toast(added.length > 0 ? { title: 'Workflow imported successfully' } : { title: 'There is nothing in that file to put on the canvas.', kind: 'error' });
   };
 
   const importWorkflow = async () => {
     const file = await chooseFile('application/json');
-    if (file) await importText(await file.text());
+    if (!file) return;
+    const problem = overLimit(file);
+    if (problem) return void toast({ title: problem, kind: 'error' });
+    await importText(await file.text());
   };
 
   // Data files go into data blocks. What cannot be read is said, one line for each.
@@ -800,6 +806,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
   // Worked out only while the dialog is open, which goes on showing it as it closes.
   const exportable = useRef<ReturnType<typeof exportParts>>({ parts: [], start: 0 });
   if (exporting) exportable.current = exportParts();
+  // Whether what is cleared can be opened again. A tool being tried is not kept.
+  const opensAgain = keeps && workflows(asCanvas(nodes, edges)).some((members) => isKept(asCanvas(nodes, edges), members, names));
   // Running in a study needs an account, and studies in the settings.
   const runLabel = runInLabel({ studies: withStudies, signedIn: session() !== null });
   const runIn = runLabel && {
@@ -913,7 +921,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
         open={clearing}
         onOpenChange={setClearing}
         title="Clear the canvas?"
-        description={`Every block comes off the canvas.${keeps && Object.keys(links).length > 0 ? ' You can open each workflow again from Your workflows.' : ''}`}
+        description={`Every block comes off the canvas.${opensAgain ? ' You can open each workflow again from Your workflows.' : ''}`}
         actions={
           <>
             <DialogClose>

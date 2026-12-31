@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fromFile, type WorkflowFile } from './file';
 import type { InStudy } from './inStudy';
 import { calledInList, isKept, sameKept, savedWords, toKeep, whoseWords } from './library';
-import { tryName } from './tryTool';
+import { exampleName, tryName } from './tryTool';
 import type { CanvasNode, InputNode, ToolNode } from './types';
 
 const VIEW = 'View (BCFtools)';
@@ -61,12 +61,17 @@ describe('what is kept of a workflow', () => {
     expect(sameKept(toKeep(canvas([input('input-1', typed('chr1\t102\n')), made.nodes[1]]), rules), kept)).toBe(false);
   });
 
-  it('is of a workflow with a step, and not of a tool being tried', () => {
+  it('is of a workflow with a step, and not of a tool being tried on its examples', () => {
     const data = canvas([input('input-1', typed('ACGT'))]);
     expect(isKept(data, ['input-1'], {})).toBe(false);
-    const tried = canvas([input('input-1', typed('ACGT')), step('bcftools.view-1')], { 'input-1': tryName(VIEW) });
-    expect(isKept(tried, ['input-1', 'bcftools.view-1'], tried.names!)).toBe(false);
-    expect(isKept(tried, ['input-1', 'bcftools.view-1'], { 'input-1': 'Mine' })).toBe(true);
+    const names = { 'input-1': tryName(VIEW) };
+    const kept = (nodes: CanvasNode[], called: Record<string, string> = names) => isKept(canvas(nodes, called), nodes.map((node) => node.id), called);
+    const example = input('input-1', { label: exampleName('VCF'), ...typed('ACGT') });
+    expect(kept([example, step('bcftools.view-1')])).toBe(false);
+    expect(kept([example, step('bcftools.view-1')], { 'input-1': 'Mine' })).toBe(true);
+    // One more step, or data of the person, and it is theirs, though it still has the name of the try.
+    expect(kept([example, step('bcftools.view-1'), step('bcftools.view-2')])).toBe(true);
+    expect(kept([input('input-1', { ...typed('ACGT'), fileName: 'mine.vcf' }), step('bcftools.view-1')])).toBe(true);
   });
 });
 

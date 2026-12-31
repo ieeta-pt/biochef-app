@@ -56,6 +56,13 @@ export function triedStep(canvas: Canvas, members: string[], names: Names): stri
   return canvas.nodes.find((node) => members.includes(node.id) && node.type === 'workflowNode' && tryName(node.data.label) === name)?.id ?? null;
 }
 
+// Whether a workflow is still only a tool being tried on its examples. With another step, or data of the
+// person, it is a workflow like the others, also with the name of the try.
+export function onlyTried(canvas: Canvas, members: string[], names: Names): boolean {
+  const step = triedStep(canvas, members, names);
+  return step !== null && canvas.nodes.every((node) => !members.includes(node.id) || node.id === step || (node.type === 'inputWorkflowNode' && isExample(node.data.label)));
+}
+
 // The examples that feed this step and nothing else, which leave once the step no longer needs them.
 export function examplesOnlyFor(canvas: Canvas, step: string): string[] {
   const givers = canvas.edges.filter((edge) => edge.target === step).map((edge) => edge.source);
