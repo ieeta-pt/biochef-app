@@ -104,6 +104,19 @@ describe('the workflows this browser keeps', () => {
     expect([...kept.all.values()]).toEqual([first]);
   });
 
+  it('have a tool being tried once it gets another step, with the id it had', async () => {
+    await come();
+    await act(async () => void (await workflow.addTry('One')));
+    await rest();
+    expect(kept.puts).toBe(0);
+    const [id] = Object.values(workflow.links);
+    expect(id).toBeTruthy();
+    await add('Two', { from: { node: 'one-1', handle: 'out' } });
+    await rest();
+    expect([...kept.all.keys()]).toEqual([id]);
+    expect(steps()).toEqual(['One > Two']);
+  });
+
   it('go on being the same one after a reload, before the first rest', async () => {
     const view = await come();
     await add('One', { alone: true });
