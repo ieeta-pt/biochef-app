@@ -410,6 +410,8 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       onToolAdded();
       return;
     }
+    // The start can be open when it comes, as after the canvas is cleared, and would stay over it.
+    setChooserShown(null);
     if (!toolToAdd.tryIt) {
       // It comes into view as one from the list does, and the canvas stays where it is when it is in view.
       void loadTool(tool.name)
@@ -578,6 +580,7 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
       return;
     }
     const added = await bring(read.canvas);
+    if (added?.length) closeStart();
     if (added) toast(added.length > 0 ? { title: 'Workflow imported successfully' } : { title: 'There is nothing in that file to put on the canvas.', kind: 'error' });
   };
 
