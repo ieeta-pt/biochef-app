@@ -20,7 +20,7 @@ import { startingValues, valuesSet } from '../../core/workflow/parameters';
 import { goingIn, ROOM } from '../../core/workflow/room';
 import type { Place } from '../../core/workflow/places';
 import type { CanvasNode, ToolNode } from '../../core/workflow/types';
-import { chooseFile, chooseFiles, download, jsonText, readFiles } from '../../services/files';
+import { chooseFile, chooseFiles, download, jsonText, overLimit, readFiles } from '../../services/files';
 import { keysWarning } from '../../services/keys';
 import { library } from '../../services/library';
 import { openWorkflow } from '../../services/openWorkflow';
@@ -606,7 +606,10 @@ function Builder({ toolToAdd, onToolAdded, templateToShow = null, onTemplateShow
 
   const importWorkflow = async () => {
     const file = await chooseFile('application/json');
-    if (file) await importText(await file.text());
+    if (!file) return;
+    const problem = overLimit(file);
+    if (problem) return void toast({ title: problem, kind: 'error' });
+    await importText(await file.text());
   };
 
   // Data files go into data blocks. What cannot be read is said, one line for each.

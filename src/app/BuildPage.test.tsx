@@ -209,9 +209,9 @@ function Go() {
 describe('the start, open over an empty canvas', () => {
   const start = () => screen.queryByRole('dialog', { name: 'What do you start from?' });
   const wait = () => new Promise((resolve) => setTimeout(resolve, 300));
-  const importOf = async (text: string) => {
+  const importOf = async (chosen: string | File) => {
     const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-      Object.defineProperty(this, 'files', { value: [new File([text], 'mine.json')] });
+      Object.defineProperty(this, 'files', { value: [typeof chosen === 'string' ? new File([chosen], 'mine.json') : chosen] });
       this.dispatchEvent(new Event('change'));
     });
     onTestFinished(() => click.mockRestore());
@@ -239,6 +239,15 @@ describe('the start, open over an empty canvas', () => {
     await importOf(JSON.stringify({ nodes: [{ id: 'sort-1', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Sort', repo: 'sort', paramValues: {} } }], edges: [] }));
     expect(drafts.saved.at(-1)!.nodes).toHaveLength(1);
     expect(start()).toBeNull();
+  });
+
+  it('says that a workflow file is too big, and does not read it', async () => {
+    const text = vi.fn(async () => '{}');
+    await openAt('/build');
+    await importOf({ name: 'mine.json', size: 2_100_000_000, text } as unknown as File);
+    expect(toasts).toEqual(['mine.json is too big for this browser. It has 2.1 GB, and a file here can have 500 MB.']);
+    expect(text).not.toHaveBeenCalled();
+    expect(start()).not.toBeNull();
   });
 });
 
