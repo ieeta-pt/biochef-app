@@ -123,21 +123,42 @@ describe('the list', () => {
     expect(rows()).toEqual(['minimap2.align']);
     search('align');
     expect(rows()).toEqual(['minimap2.align']);
-    expect(screen.getByText('1 of 1 tool uses FASTQ')).toBeTruthy();
+    expect(screen.getByText('1 of 1 tool takes FASTQ')).toBeTruthy();
     search('plink');
     expect(rows()).toEqual([]);
     expect(screen.getByText('Nothing matches "plink".')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Ask for it/ }).getAttribute('href')).toContain('biochef-recipes/issues/new');
   });
 
-  it('opens already filtered, and says when no tool uses a type', async () => {
+  it('opens already filtered from an address of before, and says when no tool takes a type', async () => {
     await open('/explore/tools?type=VCF');
     expect(rows()).toEqual(['bcftools.view', 'bedtools.complement']);
     expect(screen.getByRole('button', { name: 'VCF', pressed: true })).toBeTruthy();
     cleanup();
     await open('/explore/tools?type=PLINK');
     expect(rows()).toEqual([]);
-    expect(screen.getByText('No tool in the catalogue uses PLINK.')).toBeTruthy();
+    expect(screen.getByText('No tool in the catalogue takes PLINK.')).toBeTruthy();
+    cleanup();
+    // No tool takes it, so the list has the one that gives it.
+    await open('/explore/tools?type=NUM');
+    expect(rows()).toEqual(['coreutils.seq']);
+    expect(screen.getByRole('radio', { name: 'give NUM', checked: true })).toBeTruthy();
+    expect(screen.getByText('1 tool gives NUM')).toBeTruthy();
+  });
+
+  it('has the tools that take a type, or the ones that give it, and keeps the side for the next type', async () => {
+    await open('/explore/tools?takes=VCF');
+    expect(rows()).toEqual(['bcftools.view', 'bedtools.complement']);
+    expect(screen.getByRole('radiogroup', { name: 'Show tools that' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'give VCF' }));
+    expect(where).toBe('/explore/tools?gives=VCF');
+    expect(rows()).toEqual(['bcftools.view']);
+    expect(screen.getByText('1 tool gives VCF')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'BED' }));
+    expect(where).toBe('/explore/tools?gives=BED');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the filter' }));
+    expect(where).toBe('/explore/tools');
+    expect(screen.queryByRole('radiogroup', { name: 'Show tools that' })).toBeNull();
   });
 
   it('keeps the chosen type in the address, with the main eight first', async () => {
@@ -147,8 +168,10 @@ describe('the list', () => {
     expect(chips.map((c) => c.textContent)).toEqual(['All', 'TEXT', 'VCF', 'BCF', 'BED', 'CHROM_SIZES', 'FAI', 'FASTA', 'FASTQ', 'More types']);
     fireEvent.click(screen.getByRole('button', { name: 'More types' }));
     fireEvent.click(screen.getByRole('button', { name: 'NUM' }));
-    expect(where).toBe('/explore/tools?type=NUM');
+    // No tool takes it, so the list has the one that gives it.
+    expect(where).toBe('/explore/tools?gives=NUM');
     expect(rows()).toEqual(['coreutils.seq']);
+    expect(screen.getByText('1 tool gives NUM')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear the filter' }));
     expect(where).toBe('/explore/tools');
   });

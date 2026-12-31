@@ -2,7 +2,7 @@ import { ChevronRight, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { groupTools, orderTools, searchTools, toolsThatTake, toolsWithType, typesInCatalogue } from '../../core/tools';
+import { groupTools, orderTools, searchTools, sideWithTools, toolsThatGive, toolsThatTake, typesInCatalogue, type Side } from '../../core/tools';
 import type { Tool } from '../../services/registry/types';
 import { settings } from '../../services/settings';
 import { Button } from '../../ui/Button';
@@ -10,6 +10,7 @@ import { Problem } from '../../ui/Problem';
 import { ToolFlow } from '../../ui/ToolFlow';
 import { focusRing } from '../../ui/focus';
 import { Page } from '../../ui/Page';
+import { Segmented } from '../../ui/Segmented';
 import { Tabs } from '../../ui/Tabs';
 import { DatasetView } from './DatasetView';
 import { NodesTab } from './NodesTab';
@@ -55,9 +56,11 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   const location = useLocation();
   const id = useParams()['*'] || null;
   const [params, setParams] = useSearchParams();
-  // From a dataset the list has only the tools that take its type. The filter has the ones that give it too.
-  const takes = params.get('takes');
-  const chosen = takes ?? params.get('type');
+  // The type chosen, and whether the list has the tools that take it or the ones that give it. An
+  // address from before said only the type.
+  const before = params.get('type');
+  const chosen = params.get('takes') ?? params.get('gives') ?? before;
+  const side: Side = params.has('takes') ? 'takes' : params.has('gives') ? 'gives' : before ? sideWithTools(tools, before, 'takes') : 'takes';
   // The search and the group open are kept in the address, so that the way back, or a reload,
   // shows the same list. The field reads its own state, because the address changes a moment
   // after each key, and a key does not make an entry in the history.
@@ -90,7 +93,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   const besideTheList = useWideEnough(1280);
 
   const types = useMemo(() => typesInCatalogue(tools), [tools]);
-  const ofType = useMemo(() => orderTools(takes ? toolsThatTake(tools, takes) : toolsWithType(tools, chosen)), [tools, takes, chosen]);
+  const ofType = useMemo(() => orderTools(!chosen ? tools : side === 'takes' ? toolsThatTake(tools, chosen) : toolsThatGive(tools, chosen)), [tools, side, chosen]);
   const found = searchTools(ofType, query);
   const groups = useMemo(() => groupTools(ofType), [ofType]);
   const searching = query.trim() !== '';
@@ -99,11 +102,10 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   const shown = searching ? found : group ? group.tools : found.slice(0, SHOWN);
   const selected = id ? tools.find((tool) => tool.id === id) : undefined;
 
-  const choose = (type: string | null) => {
+  const choose = (type: string | null, on: Side = side) => {
     const next = new URLSearchParams(params);
-    next.delete('takes');
-    if (type) next.set('type', type);
-    else next.delete('type');
+    for (const key of ['takes', 'gives', 'type']) next.delete(key);
+    if (type) next.set(on, type);
     setParams(withView(next, 'common'));
   };
   const open = (tool: Tool) => navigate({ pathname: `/explore/tools/${encodeURIComponent(tool.id ?? '')}`, search: location.search });
@@ -113,7 +115,7 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
   };
 
   const one = ofType.length === 1;
-  const verb = `${takes ? 'take' : 'use'}${one || ofType.length === 0 ? 's' : ''}`;
+  const verb = `${side === 'takes' ? 'take' : 'give'}${one || ofType.length === 0 ? 's' : ''}`;
   const count = chosen && ofType.length === 0
     ? `No tool in the catalogue ${verb} ${chosen}.`
     : `${searching ? `${found.length} of ` : ''}${ofType.length} ${one ? 'tool' : 'tools'}${chosen ? ` ${verb} ${chosen}` : ''}`;
@@ -148,7 +150,13 @@ function ToolsTab({ tools }: { tools: Tool[] }) {
           {chosen ? 'Clear the filter' : filterOpen ? 'Hide the filter' : 'Filter by data type'}
         </Button>
       </div>
-      {filterOpen && <TypeChoice types={types} chosen={chosen} choose={choose} />}
+      {filterOpen && <TypeChoice types={types} chosen={chosen} choose={(type) => choose(type, type ? sideWithTools(tools, type, side) : side)} />}
+      {chosen && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="text-sm leading-5 text-soft">Show tools that</span>
+          <Segmented label="Show tools that" value={side} onValueChange={(on) => choose(chosen, on)} options={[{ value: 'takes', label: `take ${chosen}` }, { value: 'gives', label: `give ${chosen}` }]} />
+        </div>
+      )}
 
       <div className={`mt-4 ${id ? 'min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_560px] min-[1280px]:gap-7' : ''}`}>
         <div ref={list}>

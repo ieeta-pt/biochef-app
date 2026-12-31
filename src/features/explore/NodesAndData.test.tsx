@@ -254,9 +254,9 @@ describe('one dataset', () => {
     // The list has the same tools that were counted, and not the ones that only give the type.
     expect(screen.getByText('2 tools take VCF')).toBeTruthy();
     expect(document.querySelectorAll('[data-tool]')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'VCF' }));
-    expect(where).toBe('/explore/tools?type=VCF');
-    expect(screen.getByText('3 tools use VCF')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'give VCF' }));
+    expect(where).toBe('/explore/tools?gives=VCF');
+    expect(screen.getByText('1 tool gives VCF')).toBeTruthy();
   });
 
   it('opens a new study with the dataset picked, when this BioChef has studies', async () => {

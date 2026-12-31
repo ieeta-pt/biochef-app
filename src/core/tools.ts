@@ -23,15 +23,24 @@ export function searchTools<T extends ToolSummary>(tools: T[], query: string): T
   });
 }
 
-// The tools that take the type or give it.
-export function toolsWithType<T extends ToolSummary>(tools: T[], type: string | null): T[] {
-  if (!type) return tools;
-  return tools.filter((tool) => tool.inputTypes?.includes(type) || tool.outputTypes?.includes(type));
-}
+// A filter by type is of the tools that take it, or of the ones that give it.
+export type Side = 'takes' | 'gives';
 
 // The tools that can start from it.
 export function toolsThatTake<T extends ToolSummary>(tools: T[], type: string): T[] {
   return tools.filter((tool) => tool.inputTypes?.includes(type));
+}
+
+// The tools that can lead to it.
+export function toolsThatGive<T extends ToolSummary>(tools: T[], type: string): T[] {
+  return tools.filter((tool) => tool.outputTypes?.includes(type));
+}
+
+// The side with tools for a type: the one asked for, or the other when it has none.
+export function sideWithTools(tools: ToolSummary[], type: string, side: Side): Side {
+  const has = { takes: toolsThatTake(tools, type).length > 0, gives: toolsThatGive(tools, type).length > 0 };
+  const other = side === 'takes' ? 'gives' : 'takes';
+  return !has[side] && has[other] ? other : side;
 }
 
 // The common ones first, in the order of their list, then the rest by name.
