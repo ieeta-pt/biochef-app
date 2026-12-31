@@ -48,6 +48,7 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
       const aborter = new AbortController();
       controller.current = aborter;
       const started = performance.now();
+      const at = new Date().toISOString();
       const results: Record<string, NodeResult[]> = {};
       let finishedSteps = 0;
       let steps: string[] = [];
@@ -65,7 +66,11 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
             if (index === 0) setRunning(members);
             const progress = count > 1 ? `${nodeName(index)}, ${index + 1} of ${count}` : undefined;
             // Each step keeps what it runs on, to tell later whether its result is from before a change.
-            for (const id of ids) update(id, { ran: ranOn(canvas, id, workflowRules, perNode ? 'files' : 'example'), isRunning: true, progress, ...(index === 0 ? { outputs: {}, run: undefined, nodeRuns: undefined } : {}) });
+            const on = (id: string) => {
+              const ran = ranOn(canvas, id, workflowRules, perNode ? 'files' : 'example');
+              return ran && { ...ran, at };
+            };
+            for (const id of ids) update(id, { ran: on(id), isRunning: true, progress, ...(index === 0 ? { outputs: {}, run: undefined, nodeRuns: undefined } : {}) });
           },
           finished: (id, index, result) => {
             finishedSteps += 1;
