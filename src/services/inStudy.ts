@@ -1,10 +1,13 @@
 import { workflowCells } from '../core/approvals';
+import type { WorkflowFile } from '../core/workflow/file';
 import type { InStudy } from '../core/workflow/inStudy';
+import { toKeep } from '../core/workflow/library';
 import { versionsByName } from '../core/workflow/studyForm';
 import logger from '../core/logger';
 import { library } from './library';
 import { readSiteList } from './siteList';
 import { studies, type StudyView } from './studies';
+import { workflowRules } from './workflowRules';
 
 // The version a workflow is in its study, and the one the next with its name would be.
 export function versionIn(view: Pick<StudyView, 'workflows'>, digest: string): Pick<InStudy, 'version' | 'next'> {
@@ -23,8 +26,13 @@ export async function readInStudy(study: Pick<InStudy, 'id' | 'digest'>): Promis
   return { ...versionIn(view, study.digest), approved: cells.filter((cell) => cell.state === 'approved').map((cell) => cell.node) };
 }
 
-// A workflow of this browser was shared, with this name, from a page that does not have the canvas.
-export async function keepShared(id: string, name: string, study: InStudy): Promise<void> {
-  const kept = (await library.all().catch(() => [])).find((each) => each.id === id);
-  if (kept) await library.put({ ...kept, name, study, named: true }).catch((error: unknown) => logger.error(error));
+// A workflow of this browser was shared, with this name, from a page that does not have the canvas. A
+// tool shared as it was tried is not in the library yet, and is from here on.
+export async function keepShared(id: string, one: WorkflowFile, name: string, study: InStudy): Promise<void> {
+  try {
+    const kept = (await library.all()).find((each) => each.id === id) ?? { id, ...toKeep(one, workflowRules), savedAt: new Date().toISOString() };
+    await library.put({ ...kept, name, study, named: true });
+  } catch (error) {
+    logger.error(error);
+  }
 }

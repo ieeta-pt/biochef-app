@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fromFile, type WorkflowFile } from '../core/workflow/file';
 import type { InStudy } from '../core/workflow/inStudy';
 import type { KeptWorkflow } from '../core/workflow/library';
 import type { StudyView } from './studies';
@@ -34,11 +35,16 @@ describe('how a workflow stands in its study', () => {
     expect(await readInStudy({ id: 's1', digest: 'sha256:d' })).toBeNull();
   });
 
-  it('is kept with the one of the library that was shared', async () => {
+  it('is kept with the one of the library that was shared, or with the tool that was shared as it was tried', async () => {
     svc.kept.set('one', { id: 'one', name: 'Counts' } as KeptWorkflow);
     const study = { id: 's1', name: 'Rare variants', version: 1 } as InStudy;
-    await keepShared('one', 'Read counts', study);
-    await keepShared('gone', 'Read counts', study);
-    expect([...svc.kept.values()]).toEqual([{ id: 'one', name: 'Read counts', study, named: true }]);
+    const tried: WorkflowFile = { nodes: [{ id: 'sort-1', type: 'workflowNode', position: { x: 0, y: 0 }, data: { label: 'Sort', repo: 'sort', paramValues: {} } }], edges: [], names: { 'sort-1': 'Try Sort' } };
+    await keepShared('one', tried, 'Read counts', study);
+    await keepShared('two', tried, 'Sorted', study);
+    const [one, two] = [...svc.kept.values()] as KeptWorkflow[];
+    expect(one).toEqual({ id: 'one', name: 'Read counts', study, named: true });
+    expect(two).toMatchObject({ id: 'two', name: 'Sorted', steps: ['Sort'], files: [], study, named: true });
+    const read = fromFile(two.file);
+    expect('canvas' in read && read.canvas.nodes.map((node) => node.data.label)).toEqual(['Sort']);
   });
 });
