@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SiteDataset, SiteList, SiteNode } from '../../services/siteList';
+import type { Template } from '../../core/workflow/templates';
 import type { Tool } from '../../services/registry/types';
 import ExplorePage from './ExplorePage';
 
@@ -12,7 +13,8 @@ const world = vi.hoisted(() => ({
   token: false,
   signOut: () => {},
   sites: vi.fn(async () => ({ data: [] as { node: string; status: string }[] })),
-  tools: [] as unknown[],
+  tools: [] as Tool[],
+  templates: [] as Template[],
   toolsLoad: (): Promise<boolean> => Promise.resolve(true),
   studies: null as null | { studiesUrl: string },
 }));
@@ -32,6 +34,7 @@ vi.mock('../../services/login/login', () => ({
     return () => undefined;
   },
 }));
+vi.mock('../../services/templates', () => ({ loadTemplates: async () => world.templates }));
 vi.mock('../../services/coordinator', () => ({ coordinator: () => ({ GET: world.sites }) }));
 vi.mock('../../services/registry/catalog', () => ({
   loadToolIndex: () => world.toolsLoad(),
@@ -53,9 +56,11 @@ const list = (nodes: SiteNode[], expiresAt = '2036-12-31T00:00:00Z'): SiteList =
 const tool = (id: string, inputTypes: string[], outputTypes = ['TEXT']) => ({ id, name: id, inputTypes, outputTypes, category: 'x', description: '', runtime: {}, repo: id, version: '1', parameters: [] }) as unknown as Tool;
 
 let where = '';
+let state: unknown;
 function Where() {
   const location = useLocation();
   where = location.pathname + location.search;
+  state = location.state;
   return null;
 }
 
@@ -248,8 +253,11 @@ describe('one dataset', () => {
     expect(within(use).getByText('General research use')).toBeTruthy();
     expect(within(use).getByText('DUO:0000042')).toBeTruthy();
     expect(screen.getByText(/2 tools take VCF\./)).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: 'See them' }));
-    expect(where).toBe('/explore/tools?takes=VCF');
+    const runs = screen.getByRole('region', { name: 'What runs on it' });
+    expect(within(runs).getAllByRole('listitem').map((item) => item.textContent)).toEqual(world.tools.filter((tool) => tool.inputTypes?.includes('VCF')).map((tool) => `${tool.name}gives ${tool.outputTypes!.join()}`));
+    expect(screen.queryByRole('link', { name: 'See them all' })).toBeNull();
+    cleanup();
+    await open('/explore/tools?takes=VCF');
     await settle();
     // The list has the same tools that were counted, and not the ones that only give the type.
     expect(screen.getByText('2 tools take VCF')).toBeTruthy();
@@ -270,9 +278,34 @@ describe('one dataset', () => {
     world.studies = null;
   });
 
+  it('starts a workflow from it without an account, with its type and its name', async () => {
+    await open('/explore/data/silo-a/silo-a-exomes');
+    fireEvent.click(screen.getByRole('link', { name: 'Start from this data' }));
+    expect(where).toBe('/build');
+    expect(state).toEqual({ startFrom: { type: 'VCF', title: 'Exome variants, adults', node: 'silo-a' } });
+  });
+
+  it('shows five tools, the common ones first, with a link to all of them, and the templates that take the type', async () => {
+    const before = world.tools;
+    world.tools = [...Array.from({ length: 7 }, (_, i) => tool(`t${i}`, ['VCF'], ['BED', 'VCF'])), tool('bcftools.view', ['VCF'], ['VCF'])];
+    world.templates = [{ file: 'a.json', name: 'Variant counts', sentence: 's', takes: ['VCF'], group: 'g' }, { file: 'b.json', name: 'Read mapping', sentence: 's', takes: ['FASTQ'], group: 'g' }];
+    await open('/explore/data/silo-a/silo-a-exomes');
+    await settle();
+    expect(screen.getByText(/8 tools take VCF\./)).toBeTruthy();
+    const runs = within(screen.getByRole('region', { name: 'What runs on it' }));
+    expect(runs.getAllByText(/^gives /).map((words) => words.textContent)).toEqual(['gives VCF', ...Array(4).fill('gives VCF and 1 more')]);
+    expect(runs.getByRole('link', { name: 'Variant counts' }).getAttribute('href')).toBe('/build?template=a.json');
+    expect(runs.queryByRole('link', { name: 'Read mapping' })).toBeNull();
+    fireEvent.click(runs.getByRole('link', { name: 'See them all' }));
+    expect(where).toBe('/explore/tools?takes=VCF');
+    world.tools = before;
+    world.templates = [];
+  });
+
   it('says no tool takes a type, with where to ask for one', async () => {
     showing(list([node('silo-a', [{ ...FULL, data_type: 'IDAT' }])]));
     await open('/explore/data/silo-a/silo-a-exomes');
+    expect(screen.queryByRole('link', { name: 'Start from this data' })).toBeNull();
     expect(screen.getByText(/No tool takes this type yet\./)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Ask for one/ }).getAttribute('href')).toBe('https://github.com/ieeta-pt/biochef-recipes/issues/new');
   });

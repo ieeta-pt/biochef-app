@@ -10,7 +10,7 @@ import { placesFor, type Place } from '../../core/workflow/places';
 import { MOST_NODES, type WorkflowFile } from '../../core/workflow/file';
 import { filesOf, holding, type TestWith } from '../../core/workflow/nodeFiles';
 import { freshIds, newId } from '../../core/workflow/ids';
-import { freeName, settleLinks, settleNames, type Links, type Names } from '../../core/workflow/names';
+import { freeName, nameOf, settleLinks, settleNames, type Links, type Names } from '../../core/workflow/names';
 import type { Notice } from '../../core/workflow/notices';
 import { needsFile, startingValues } from '../../core/workflow/parameters';
 import { setResult } from '../../core/workflow/results';
@@ -62,7 +62,7 @@ const textIn = (value: unknown) => {
 export function untouchedStart(nodes: Node[]): string | null {
   const [only, ...others] = nodes as unknown as CanvasNode[];
   if (!only || others.length > 0 || only.type !== 'inputWorkflowNode') return null;
-  return only.data.fileName || textIn(only.data.outputs?.out) ? null : only.id;
+  return only.data.fileName || only.data.readAs || textIn(only.data.outputs?.out) ? null : only.id;
 }
 
 // Where a new block goes: where it was dropped, under the block it joins, or beside what is there
@@ -707,6 +707,24 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     [putData, update],
   );
 
+  // A workflow of its own, called after a dataset of a node. Its data stays there, so the block has
+  // example data of the same type, or waits for a file when there is no example.
+  const startFrom = useCallback(
+    (type: string, called: string): string => {
+      const example = getTypeExampleInput(type) as string;
+      const data = example ? { label: exampleName(type), outputs: { out: { kind: 'text', data: example } }, readAs: type } : { label: 'Input', outputs: {}, readAs: type };
+      const canvas = asCanvas(latest.current.nodes, latest.current.edges);
+      const taken = workflows(canvas).map((members) => nameOf(canvas, members, namesNow.current));
+      const start = untouchedStart(latest.current.nodes);
+      const id = start ?? newId('input', ids());
+      if (start) update(start, data);
+      else putData([{ id, type: 'inputWorkflowNode', position: { x: 0, y: 0 }, data }], null);
+      setNames((previous) => ({ ...previous, [id]: freeName(called, taken) }));
+      return id;
+    },
+    [putData, update],
+  );
+
   // Files chosen at the start: each in a data block of its own, the first into an empty block that
   // is alone. With a step chosen, or let go of on one (`over`), they are for that step. Says why one
   // could not join. Gives the ids of their blocks.
@@ -866,6 +884,7 @@ export function useWorkflow(chosen: string | null, phone = false, saves = true) 
     addTry,
     addData,
     addExample,
+    startFrom,
     takeFiles,
     bring,
     clear,
