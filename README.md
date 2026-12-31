@@ -9,7 +9,7 @@ BioChef is a web application for building bioinformatics workflows and running t
 The editor has three parts:
 
 - **Explore** (`#/explore`): the tools, and the nodes with the datasets each one publishes. It needs no account.
-- **Build** (`#/build`): the workflow, as steps on a canvas. Each workflow can be tested in the browser, on example data or on one file per node, and exported and imported as JSON. The browser keeps each one, without its files, to open it again.
+- **Build** (`#/build`): the workflow, as steps on a canvas. Each workflow can be tested in the browser, on example data or on one file per node, and exported and imported as JSON, with what its runs gave when asked. The browser keeps each one, without its files, to open it again.
 - **Studies** (`#/studies`): sign in with LS Login, make a study with other researchers and the nodes, sign it, share a workflow with it, run it in the nodes and open the results. It is there only when the settings name the studies registry, the coordinator and LS Login.
 
 ## Related repositories

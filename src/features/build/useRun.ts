@@ -32,9 +32,11 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
   const stop = useCallback(() => controller.current?.abort(), []);
   // Leaving the builder stops a test, as the stop button does: nothing would be there to take what it gives.
   useEffect(() => stop, [stop]);
-  // A new test takes away what the last one said, so that an old error is not left beside a new result.
+  // A new test takes away what the last one said, so that an old error is not left beside a new
+  // result. So does opening the file dialog, which it would lie over.
   const said = useRef<string[]>([]);
   const toast = useCallback((notice: ToastOptions) => void said.current.push(show(notice)), []);
+  const hush = useCallback(() => said.current.splice(0).forEach(closeToast), []);
 
   const run = useCallback(
     async (members: string[]) => {
@@ -42,7 +44,7 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
         toast({ title: 'A workflow is running. Stop it before you test another.', kind: 'error' });
         return;
       }
-      for (const id of said.current.splice(0)) closeToast(id);
+      hush();
       const canvas = asCanvas(latest.current.nodes, latest.current.edges);
       const perNode = latest.current.testWith === 'files' && hasFiles(canvas, members);
       const aborter = new AbortController();
@@ -125,7 +127,7 @@ export function useRun({ nodes, edges, testWith, update, showStep }: Running) {
       const on = data.length > 0 ? ` on ${listed([...new Set(data)])}` : '';
       toast({ title: `Tested${on} in ${time}`, body: SEE_OUTPUT });
     },
-    [update, showStep, toast],
+    [update, showStep, toast, hush],
   );
-  return { run, stop, running };
+  return { run, stop, running, hush };
 }
