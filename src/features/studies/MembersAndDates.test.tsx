@@ -396,12 +396,42 @@ describe('the members and the dates of a study that has a version', () => {
     await settle();
     expect(button('Review and sign version 2').hasAttribute('disabled')).toBe(true);
     expect(panel().textContent).toContain('Confirm the new keys first, or refuse them.');
+    expect(panel().textContent).toContain('If you refuse, they are no longer in the study, and go out with version 2.');
     cleanup();
     svc.requests = [{ ...again, accepted: true }];
     keptConfirmed.add(V.study_id, again.digest as string, new Date());
     await open();
     expect(panel().textContent).toContain('New keys, confirmed on 10 Jan');
     expect(button('Review and sign version 2').hasAttribute('disabled')).toBe(false);
+  });
+
+  it('takes a member out with the next version when their new keys are refused', async () => {
+    const again = await asks({ ...V.join_request, result_key: 'age1new' }, { accepted: false });
+    svc.requests = [again];
+    await open();
+    // These were not signed with its key, so it can only be refused.
+    fireEvent.click(button('Refuse'));
+    await settle();
+    expect(svc.calls).toEqual([`refuse ${again.digest}`]);
+    expect(panel().textContent).toContain('No longer in the study. They go out with version 2.');
+    fireEvent.click(button('Review and sign version 2'));
+    await settle();
+    expect(cards()[0]).toContain('Researcher B goes out');
+  });
+
+  it('says that who was to go out still does, once the new keys they made since are confirmed', async () => {
+    const again = await asks({ ...V.join_request, result_key: 'age1new' });
+    svc.requests = [again];
+    keptConfirmed.add(V.study_id, again.digest, new Date());
+    keptEdits.write(V.study_id, { out: ['m-02'], ends: null, data: null });
+    await open();
+    expect(panel().textContent).toContain('Goes out with version 2');
+    fireEvent.click(button('Keep'));
+    await settle();
+    expect(panel().textContent).toContain('New keys, confirmed on 10 Jan');
+    fireEvent.click(button('Review and sign version 2'));
+    await settle();
+    expect(cards()[0]).toContain('Researcher B has new keys');
   });
 
   it('asks to compare, in the review, someone confirmed where this browser did not see it', async () => {

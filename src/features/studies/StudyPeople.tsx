@@ -53,7 +53,8 @@ function UnsentLink({ address }: { address: string }) {
   );
 }
 
-export function Confirm({ person, id, done }: { person: Asking; id: string; done: (text?: string) => void }) {
+// A member with new keys has the number of the next version, which goes without them if these are refused.
+export function Confirm({ person, id, done, next }: { person: Asking; id: string; done: (text?: string) => void; next?: number }) {
   const [busy, setBusy] = useState<'yes' | 'no' | null>(null);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const decide = async (yes: boolean) => {
@@ -81,6 +82,7 @@ export function Confirm({ person, id, done }: { person: Asking; id: string; done
           <span><span className={codeBox}>{person.code}</span></span>
         </>
       )}
+      {next !== undefined && <p className="m-0 break-words">If you refuse, they are no longer in the study, and go out with version {next}.</p>}
       <div className="flex flex-wrap gap-2 narrow:[&>button]:min-h-12 narrow:[&>button]:flex-1">
         {!person.problem && <Button variant="primary" busy={busy === 'yes'} disabled={busy !== null} onClick={() => void decide(true)}>It is the same, confirm</Button>}
         <Button busy={busy === 'no'} disabled={busy !== null} onClick={() => void decide(false)}>{person.problem ? 'Refuse' : 'It isn’t, refuse'}</Button>
