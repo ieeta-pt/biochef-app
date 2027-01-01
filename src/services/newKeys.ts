@@ -25,6 +25,8 @@ export async function keysIn(id: string, version: Pick<StoredVersion, 'study_ver
   const keys = await currentKeys().catch(() => null);
   if (!keys || !me || !('signing_key' in me)) return null;
   if ((await nonceOf(me)) === keys.nonce) return 'same';
+  // Whoever created the study keeps the keys it has, so no others wait for them.
+  if (me.member === version.study_version.proposer) return 'other';
   const request = await own(id);
   return request?.accepted && (await nonceOf(request.join_request)) === keys.nonce ? 'waiting' : 'other';
 }
