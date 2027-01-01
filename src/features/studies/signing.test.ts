@@ -333,7 +333,7 @@ describe('the next version, made by whoever created the study', () => {
     const again = { ...V.join_request, result_key: 'age1new' };
     state.requests = [await asks(again, { accepted: false })];
     const before = await loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
-    expect(before.problems).toEqual(['Researcher B has new keys. Confirm them, or take that person out, and then sign.']);
+    expect(before.problems).toEqual(['Researcher B has new keys. Confirm them, or refuse them, and then sign.']);
     expect((await loadNext(signedStudy(), { ...noEdits(), out: ['m-02'] })).problems).toEqual([]);
     state.requests = [await asks(again)];
     keptConfirmed.add(V.study_id, await digest(again), new Date());

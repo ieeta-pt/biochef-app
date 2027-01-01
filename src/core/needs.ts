@@ -224,7 +224,7 @@ export function needsOf(studies: NeedsStudy[], invitations: NeedsInvitation[], o
         id: `confirm ${study.id} ${person.digest}`,
         kind: 'confirm',
         title: person.again ? `${person.name} has new keys` : `${person.name} accepted your invitation`,
-        text: 'Compare their key code, and confirm them.',
+        text: `Compare their key code, and confirm them.${person.again ? ` If you refuse, they are no longer in the study, and go out with version ${study.version! + 1}.` : ''}`,
         at: person.at,
         ways: [{ label: 'Open the study', to: path(study.id, study.version === null ? '' : '/members') }],
         acts: true,

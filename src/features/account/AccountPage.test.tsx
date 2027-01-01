@@ -18,6 +18,7 @@ const svc = vi.hoisted(() => ({
   downloads: [] as string[],
   studies: true,
   others: [] as { id: string; name: string; by: string | null; created: boolean }[] | Error,
+  unread: [] as string[],
   send: vi.fn(async (_id: string) => true),
   logins: 0,
 }));
@@ -46,7 +47,7 @@ vi.mock('../../services/settings', () => ({ settings: () => ({ studies: svc.stud
 vi.mock('../../services/newKeys', () => ({
   studiesWithOtherKeys: async () => {
     if (svc.others instanceof Error) throw svc.others;
-    return svc.others;
+    return { other: svc.others, unread: svc.unread };
   },
   sendNewKeys: (id: string) => svc.send(id),
 }));
@@ -81,6 +82,7 @@ beforeEach(() => {
   svc.downloads = [];
   svc.studies = true;
   svc.others = [];
+  svc.unread = [];
   svc.logins = 0;
   svc.send.mockReset().mockResolvedValue(true);
   svc.restore.mockReset().mockResolvedValue(undefined);
@@ -248,6 +250,23 @@ describe('the account page', () => {
     await open();
     expect(screen.getByRole('alert').textContent).toContain('Whether your studies have these keys was not read. The studies registry is not answering.');
     svc.others = [];
+    click('Try again');
+    await act(async () => undefined);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says which studies could not be read, with or without others, and reads them again', async () => {
+    svc.keys = KEYS;
+    svc.unread = ['Pilot'];
+    await open();
+    expect(screen.getByRole('alert').textContent).toBe('Whether Pilot has these keys was not read.Try again');
+    svc.others = [{ id: 'sha256:1', name: 'Rare variants', by: 'Researcher B', created: false }];
+    svc.unread = ['Pilot', 'Cohort'];
+    click('Try again');
+    await act(async () => undefined);
+    expect(screen.getByRole('region', { name: 'A study has other keys for you' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('Whether 2 of your studies have these keys was not read.Try again');
+    svc.unread = [];
     click('Try again');
     await act(async () => undefined);
     expect(screen.queryByRole('alert')).toBeNull();

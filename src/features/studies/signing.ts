@@ -32,7 +32,7 @@ export const SIGN_WORDS = {
   unanswered: (who: string[]) => `${names(who)} ${who.length === 1 ? 'has' : 'have'} not answered yet, so ${who.length === 1 ? 'that person is' : 'they are'} not in version 1.`,
   ended: (day: string) => `The end you chose, ${longDay(day)}, has passed. Choose a later one.`,
   toConfirm: (who: string[]) => `Confirm or refuse ${names(who)} first.`,
-  newKeys: (who: string[]) => `${names(who)} ${who.length === 1 ? 'has' : 'have'} new keys. Confirm them, or take ${who.length === 1 ? 'that person' : 'them'} out, and then sign.`,
+  newKeys: (who: string[]) => `${names(who)} ${who.length === 1 ? 'has' : 'have'} new keys. Confirm them, or refuse them, and then sign.`,
   passed: 'That end day has passed. Choose today or a later day.',
   over: (day: string) => `The study ended on ${longDay(day)}. Choose a later day for it to go on.`,
   nothing: 'Nothing changed, so there is nothing to sign.',
