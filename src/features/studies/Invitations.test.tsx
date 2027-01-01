@@ -212,6 +212,18 @@ describe('after accepting', () => {
     expect(svc.calls).toEqual(['withdraw']);
   });
 
+  it('says that new keys wait to be confirmed, when they were sent from this browser', async () => {
+    svc.list = [summary({ role: 'pending' })];
+    svc.requests = [request()];
+    svc.keys = BOUND;
+    localStorage.setItem(`biochef.new-keys.${V.issuer}#b@example.org.${V.study_id}`, JSON.stringify(BOUND.nonce));
+    await open('/studies');
+    const card = screen.getByRole('region', { name: 'Your new keys for Rare variants' });
+    expect(card.textContent).toContain('You sent your new keys at');
+    expect(card.textContent).toContain('You see the study again once you are confirmed.');
+    expect(screen.getByRole('link', { name: /Rare variants/ }).textContent).toContain('Waiting for Researcher A to confirm your new keys');
+  });
+
   it('never shows a key code that is not of the keys in this browser, because a registry that swapped them would show its own', async () => {
     svc.list = [summary({ role: 'pending', latest_version: null })];
     svc.requests = [request()];

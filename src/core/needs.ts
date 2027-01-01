@@ -46,10 +46,11 @@ export type NeedsStudy = {
   signedByMe: boolean;
   // Whoever created it: who accepted and waits to be confirmed. Before version 1, how many were
   // confirmed, and the invitations nobody used yet. After it, who was confirmed since.
-  asking: { name: string; at: string; digest: string }[];
+  // `again` is someone in it already, with new keys.
+  asking: { name: string; at: string; digest: string; again?: boolean }[];
   confirmed: number;
   invitationsOpen: number;
-  joining: string[];
+  joining: { name: string; again?: boolean }[];
   versionCells: Decided[];
   // The version that holds in each node that has not approved the newest.
   held: Map<string, number>;
@@ -222,8 +223,8 @@ export function needsOf(studies: NeedsStudy[], invitations: NeedsInvitation[], o
         ...about,
         id: `confirm ${study.id} ${person.digest}`,
         kind: 'confirm',
-        title: `${person.name} accepted your invitation`,
-        text: 'Compare their key code, and confirm them.',
+        title: person.again ? `${person.name} has new keys` : `${person.name} accepted your invitation`,
+        text: `Compare their key code, and confirm them.${person.again ? ` If you refuse, they are no longer in the study, and go out with version ${study.version! + 1}.` : ''}`,
         at: person.at,
         ways: [{ label: 'Open the study', to: path(study.id, study.version === null ? '' : '/members') }],
         acts: true,
@@ -247,9 +248,9 @@ export function needsOf(studies: NeedsStudy[], invitations: NeedsInvitation[], o
     if (study.version !== null && study.role === 'proposer' && !study.ended && study.joining.length > 0 && study.asking.length === 0)
       out.push({
         ...about,
-        id: `next ${study.id} ${study.version + 1} ${study.joining.join(' ')}`,
+        id: `next ${study.id} ${study.version + 1} ${study.joining.map((p) => p.name).join(' ')}`,
         kind: 'sign',
-        title: `${listed(study.joining, Infinity)} ${study.joining.length === 1 ? 'goes' : 'go'} in with version ${study.version + 1}`,
+        title: `${study.joining.every((p) => p.again) ? 'The new keys of ' : ''}${listed(study.joining.map((p) => p.name), Infinity)} ${study.joining.length === 1 && !study.joining[0].again ? 'goes' : 'go'} in with version ${study.version + 1}`,
         text: `You confirmed them. Every member signs version ${study.version + 1}, and each node approves it again.`,
         at: null,
         ways: [{ label: 'Read and sign it', to: path(study.id, '/members') }],

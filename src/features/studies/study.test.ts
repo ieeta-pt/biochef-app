@@ -148,12 +148,12 @@ describe('what is happening in a study', () => {
     svc.views.set(V.study_id, view([version([at('node-a', 'pending')])], { role: 'proposer' }));
     const loaded = await loadStudy(summary({ role: 'proposer' }), realList(), false);
     expect(loaded.asking?.map((a) => a.digest)).toEqual(['sha256:c']);
-    expect(loaded.joining).toEqual(['d@example.org']);
+    expect(loaded.joining).toEqual([{ name: 'd@example.org', again: false }]);
     expect([...loaded.left!]).toEqual([['e@example.org', '2027-01-05T10:00:00Z']]);
     // With new keys they go in with the next version, as someone new does.
     svc.requests = [one({}, { result_key: 'age1new' })];
     forgetFeed();
-    expect((await loadStudy(summary({ role: 'proposer' }), realList(), false)).joining).toEqual(['Researcher B']);
+    expect((await loadStudy(summary({ role: 'proposer' }), realList(), false)).joining).toEqual([{ name: 'Researcher B', again: true }]);
   });
 
   it('says where a workflow goes on with the version before, for whoever is in it', async () => {

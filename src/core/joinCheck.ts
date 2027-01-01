@@ -8,6 +8,18 @@ export type Keys = { ls_aai_id: string; signing_key: MemberKey; result_key: stri
 export type SignedRequest = Keys & { schema: string; study_id: string; role: string; at: string; signature: MemberSignature };
 export type SignedDraft = { proposer: Keys; signature: MemberSignature };
 
+// What someone signs to join a study, with an invitation, or again with new keys.
+export const joinBody = ({ id, role, sub, keys, at }: { id: string; role: string; sub: string; keys: { signingKey: MemberKey; resultKey: string; bindingToken: string }; at: Date }) => ({
+  schema: 'biochef.join-request.v1',
+  study_id: id,
+  role,
+  ls_aai_id: sub,
+  signing_key: keys.signingKey,
+  result_key: keys.resultKey,
+  binding_token: keys.bindingToken,
+  at: at.toISOString().replace(/\.\d+Z$/, 'Z'),
+});
+
 export const CHECK = {
   signature: 'The request is not signed with the key it carries.',
   study: 'The request is for another study.',

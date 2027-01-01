@@ -76,6 +76,20 @@ export const keptConfirmed = {
   },
 };
 
+// The keys this person sent from this browser to a study they were in already, by their nonce, so the
+// page says that new keys wait and not a new member. Without it, it says the same as for anyone.
+const newKeysKey = (who: string, id: string) => `biochef.new-keys.${who}.${id}`;
+export const keptNewKeys = {
+  read: (id: string) => read<string>(whose((who) => newKeysKey(who, id))),
+  write: (id: string, nonce: string) => {
+    try {
+      write(whose((who) => newKeysKey(who, id)), nonce);
+    } catch {
+      // It only changes the words.
+    }
+  },
+};
+
 // What this person chose to change in a study they created, for its next version, until they sign it or
 // undo it. The page still works in a browser that keeps nothing.
 const editsKey = (who: string, id: string) => `biochef.next-version.${who}.${id}`;

@@ -15,6 +15,7 @@ import {
 } from '../../services/keys';
 import type { CurrentKeys, Support } from '../../services/keys';
 import { session } from '../../services/login/login';
+import { settings } from '../../services/settings';
 import { Button } from '../../ui/Button';
 import { Field } from '../../ui/Field';
 import { focusRing } from '../../ui/focus';
@@ -25,6 +26,7 @@ import { Page } from '../../ui/Page';
 import { Popover } from '../../ui/Popover';
 import { Spinner } from '../../ui/Spinner';
 import { toast } from '../../ui/Toasts';
+import { StudiesKeys } from './StudiesKeys';
 
 type Mode = 'bring' | 'warn' | 'make' | null;
 
@@ -209,6 +211,7 @@ function YourKeys() {
               </div>
             </div>
           )}
+          {keys.bindingToken && mode === null && settings().studies && <StudiesKeys key={keys.nonce} />}
         </>
       ) : (
         <p className={line}>There are no keys in this browser yet. They are made when you create your first study or accept your first invitation. If you made them in another browser, bring them from your copy.</p>
@@ -240,7 +243,7 @@ function YourKeys() {
             <b className="font-semibold">Make new keys?</b> New keys can’t open what was sent to the old ones.
           </span>
           <ul className="m-0 flex list-disc flex-col gap-1.5 pl-[18px]">
-            <li>Each study you are in needs a new version with your new keys. Its members confirm it is you, every member signs it, and each node accepts it and approves the workflows again.</li>
+            <li>Each study you are in needs a new version with your new keys. Whoever created it confirms it is you, every member signs it, and each node accepts it and approves the workflows again. You send them the new keys from here, once they are made.</li>
             <li>A study you created can’t change to new keys. To go on with it you make a new study.</li>
           </ul>
           <span>If you have the copy of your keys, bring them from it instead.</span>

@@ -352,10 +352,14 @@ function SignNext({ study, next, reread, onCancel, onSigned }: { study: Study; n
 
 // Someone confirmed after the last version was signed is in the study, and in no version of it yet.
 export function NotInYet({ study, version }: { study: Study; version: number }) {
+  const by = study.summary.proposer_name ?? 'Whoever created the study';
+  const keys = study.facts.newKeys;
   return (
     <Card>
-      <h2 className={title}>You go in with version {version}</h2>
-      <p className="m-0 mt-2 text-[15px] leading-[22px] text-soft">{study.summary.proposer_name ?? 'Whoever created the study'} confirmed you, and signs a new version with you in it. You sign it too, and each node approves it. Then you run workflows here.</p>
+      <h2 className={title}>{keys ? 'Your new keys go in' : 'You go in'} with version {version}</h2>
+      <p className="m-0 mt-2 text-[15px] leading-[22px] text-soft">
+        {by} confirmed {keys ? 'them, and signs a new version with them' : 'you, and signs a new version with you in it'}. You sign it too, and each node approves it. Then you run workflows here{keys ? ' again' : ''}.
+      </p>
     </Card>
   );
 }

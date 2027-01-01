@@ -1,4 +1,4 @@
-import { draftProblem } from '../../core/joinCheck';
+import { draftProblem, joinBody } from '../../core/joinCheck';
 import type { SignedDraft } from '../../core/joinCheck';
 import { keyCode, keysNonce } from '../../core/signed';
 import { ApiError, NotFound, refused } from '../../services/http';
@@ -64,16 +64,7 @@ export async function acceptInvitation(stash: Opened, role: string, now = new Da
     }
     const person = session()?.person;
     if (!person) throw new Error(PHRASES.ended);
-    signed = (await sign({
-      schema: 'biochef.join-request.v1',
-      study_id: stash.id,
-      role,
-      ls_aai_id: person.sub,
-      signing_key: keys.signingKey,
-      result_key: keys.resultKey,
-      binding_token: keys.bindingToken,
-      at: now.toISOString().replace(/\.\d+Z$/, 'Z'),
-    })) as JoinRequest;
+    signed = (await sign(joinBody({ id: stash.id, role, sub: person.sub, keys: { ...keys, bindingToken: keys.bindingToken }, at: now }))) as JoinRequest;
     openedInvitation.write({ ...stash, signed });
   }
   try {

@@ -435,4 +435,33 @@ describe('the others, while a study changes', () => {
     expect(screen.queryByRole('link', { name: /^Run / })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ask the nodes to approve it' })).toBeNull();
   });
+
+  describe('with new keys', () => {
+    const page = `/studies/${encodeURIComponent(V.study_id)}`;
+    // This browser has other keys than version 1 has for Researcher B.
+    beforeEach(async () => {
+      svc.db.set(`${V.issuer}#b@example.org`, { ...(await keptKeys(V.people.a)), person: `${V.issuer}#b@example.org` });
+      svc.versions = [version([at('node-a', 'approved', [V.decisions[0] as never])])];
+      svc.workflows = [workflow('Counts', 'sha256:1', { asked_at: null })];
+      svc.list = [summary()];
+    });
+    const theirs = { ...V.join_request, signing_key: V.people.a.signing_key, result_key: V.people.a.result_key };
+
+    it('are told that the study has others, with the way to bring them or to send these', async () => {
+      await open(page);
+      expect(screen.getByText(/The keys in this browser are not the ones this study has for you, so nothing you send here would run/)).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Bring them, or send the study these' }).getAttribute('href')).toBe('/account');
+      expect(screen.queryByRole('heading', { name: /go in with version 2/ })).toBeNull();
+    });
+
+    it('wait, once they are confirmed, for a version with them', async () => {
+      svc.requests = [await asks(theirs)];
+      await open(page);
+      expect(screen.getAllByText('Waiting for Researcher A to sign version 2, with your new keys').length).toBeGreaterThan(0);
+      expect(screen.getByRole('heading', { name: 'Your new keys go in with version 2' })).toBeTruthy();
+      expect(screen.queryByText(/The keys in this browser are not the ones/)).toBeNull();
+      expect(screen.getByText('Shared, not sent to the nodes yet')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Ask the nodes to approve it' })).toBeNull();
+    });
+  });
 });

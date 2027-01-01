@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NeedsLogin } from '../../services/http';
 import type { CurrentKeys, Support } from '../../services/keys';
 import AccountPage from './AccountPage';
 
@@ -14,6 +16,11 @@ const svc = vi.hoisted(() => ({
   warning: null as string | null,
   toasts: [] as unknown[],
   downloads: [] as string[],
+  studies: true,
+  others: [] as { id: string; name: string; by: string | null; created: boolean }[] | Error,
+  unread: [] as string[],
+  send: vi.fn(async (_id: string) => true),
+  logins: 0,
 }));
 
 vi.mock('../../services/keys', async (original) => ({
@@ -31,8 +38,18 @@ vi.mock('../../services/keys', async (original) => ({
   keysWarning: () => svc.warning,
   passwordProblem: (a: string, b: string) => (a.length < 12 ? 'The password needs 12 characters or more.' : a !== b ? 'The two passwords are not the same.' : null),
 }));
-vi.mock('../../services/login/login', () => ({
+vi.mock('../../services/login/login', async (original) => ({
+  ...(await original<typeof import('../../services/login/login')>()),
   session: () => ({ person: { issuer: 'https://login.example.org/', sub: 'a', name: 'Researcher A', email: 'researcher.a@example.org' } }),
+  startLogin: async () => void (svc.logins += 1),
+}));
+vi.mock('../../services/settings', () => ({ settings: () => ({ studies: svc.studies ? {} : undefined }) }));
+vi.mock('../../services/newKeys', () => ({
+  studiesWithOtherKeys: async () => {
+    if (svc.others instanceof Error) throw svc.others;
+    return { other: svc.others, unread: svc.unread };
+  },
+  sendNewKeys: (id: string) => svc.send(id),
 }));
 vi.mock('../../services/files', () => ({ download: (name: string) => void svc.downloads.push(name) }));
 vi.mock('../../ui/Toasts', () => ({ toast: (t: unknown) => void svc.toasts.push(t) }));
@@ -49,7 +66,7 @@ const KEYS: CurrentKeys = {
 };
 
 async function open() {
-  render(<AccountPage />);
+  render(<MemoryRouter><AccountPage /></MemoryRouter>);
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
   });
@@ -63,6 +80,11 @@ beforeEach(() => {
   svc.warning = null;
   svc.toasts = [];
   svc.downloads = [];
+  svc.studies = true;
+  svc.others = [];
+  svc.unread = [];
+  svc.logins = 0;
+  svc.send.mockReset().mockResolvedValue(true);
   svc.restore.mockReset().mockResolvedValue(undefined);
   svc.create.mockReset().mockResolvedValue({ copy: null });
   svc.bind.mockReset().mockResolvedValue(undefined);
@@ -183,6 +205,71 @@ describe('the account page', () => {
     expect(svc.bind).not.toHaveBeenCalled();
     click('I have the file');
     expect(svc.bind).toHaveBeenCalledWith('New keys made, and biochef-keys-2026-12-27.age saved');
+  });
+
+  it('says which studies have other keys, and sends these to the ones the person did not create', async () => {
+    svc.keys = KEYS;
+    svc.others = [{ id: 'sha256:1', name: 'Rare variants', by: 'Researcher B', created: false }, { id: 'sha256:2', name: 'Pilot', by: 'Researcher A', created: true }];
+    await open();
+    const box = screen.getByRole('region', { name: '2 studies have other keys for you' });
+    expect(within(box).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Rare variantsResearcher B created itSend these keys',
+      'PilotYou created it, so it keeps the keys it has. Bring them from your copy, or make a new study.',
+    ]);
+    expect(within(box).getByRole('link', { name: 'Rare variants' }).getAttribute('href')).toBe('/studies/sha256%3A1');
+    svc.send.mockRejectedValueOnce(new Error('The studies registry is not answering.'));
+    click('Send these keys');
+    await act(async () => undefined);
+    expect(within(box).getByRole('alert').textContent).toBe('The studies registry is not answering.');
+    svc.send.mockRejectedValueOnce(new NeedsLogin());
+    click('Send these keys');
+    await act(async () => undefined);
+    click('Sign in again');
+    expect(svc.logins).toBe(1);
+    click('Send these keys');
+    await act(async () => undefined);
+    expect(svc.send).toHaveBeenLastCalledWith('sha256:1');
+    expect(box.textContent).toContain('Sent. Researcher B asks you for your key code, by phone or message.');
+    expect(within(box).queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send these keys' })).toBeNull();
+  });
+
+  it('asks nothing of the studies before the keys are tied, or in a BioChef without studies', async () => {
+    svc.others = [{ id: 'sha256:1', name: 'Rare variants', by: 'Researcher B', created: false }];
+    svc.keys = { ...KEYS, bindingToken: null };
+    await open();
+    expect(screen.queryByText(/other keys for you/)).toBeNull();
+    cleanup();
+    svc.studies = false;
+    svc.keys = KEYS;
+    await open();
+    expect(screen.queryByText(/other keys for you/)).toBeNull();
+    cleanup();
+    svc.studies = true;
+    svc.others = new Error('The studies registry is not answering.');
+    await open();
+    expect(screen.getByRole('alert').textContent).toContain('Whether your studies have these keys was not read. The studies registry is not answering.');
+    svc.others = [];
+    click('Try again');
+    await act(async () => undefined);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says which studies could not be read, with or without others, and reads them again', async () => {
+    svc.keys = KEYS;
+    svc.unread = ['Pilot'];
+    await open();
+    expect(screen.getByRole('alert').textContent).toBe('Whether Pilot has these keys was not read.Try again');
+    svc.others = [{ id: 'sha256:1', name: 'Rare variants', by: 'Researcher B', created: false }];
+    svc.unread = ['Pilot', 'Cohort'];
+    click('Try again');
+    await act(async () => undefined);
+    expect(screen.getByRole('region', { name: 'A study has other keys for you' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('Whether 2 of your studies have these keys was not read.Try again');
+    svc.unread = [];
+    click('Try again');
+    await act(async () => undefined);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says what came back from LS Login', async () => {

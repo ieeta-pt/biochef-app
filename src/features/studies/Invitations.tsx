@@ -251,12 +251,12 @@ export function AcceptedCard({ study, onWithdrawn }: { study: Study; onWithdrawn
     }
   };
   return (
-    <section aria-label={`You accepted ${studyName(study.summary)}`} className={card}>
+    <section aria-label={study.facts.newKeys ? `Your new keys for ${studyName(study.summary)}` : `You accepted ${studyName(study.summary)}`} className={card}>
       <div className="flex items-start justify-between gap-6 narrow:flex-col narrow:gap-3">
         <div className="flex min-w-0 max-w-[70ch] flex-col gap-1.5">
-          <p className="m-0 text-[13px] leading-[18px] text-soft">You accepted at {when(study.mine.at)}</p>
+          <p className="m-0 text-[13px] leading-[18px] text-soft">{study.facts.newKeys ? 'You sent your new keys at' : 'You accepted at'} {when(study.mine.at)}</p>
           <h2 className="m-0 text-xl leading-7 font-semibold break-words">{studyName(study.summary)}</h2>
-          <p className="m-0 break-words">Waiting for {who} to confirm it is you. {who} asks you for your key code, by phone or message.</p>
+          <p className="m-0 break-words">Waiting for {who} to confirm it is you. {who} asks you for your key code, by phone or message.{study.facts.newKeys && ' You see the study again once you are confirmed.'}</p>
           {study.mine.code ? (
             <p className="m-0 mt-1 flex flex-wrap items-center gap-3 text-sm text-soft">Your key code <span className={codeBox}>{study.mine.code}</span></p>
           ) : (
