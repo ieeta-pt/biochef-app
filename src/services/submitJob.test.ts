@@ -48,7 +48,11 @@ const world = vi.hoisted(() => ({
   nodes: [] as { node: string; encryption_key: string; member_token: string; member_token_scope?: string }[],
   version: null as unknown,
   workflow: null as unknown,
+  // The nodes that approve each version of the study. With only one version, all of them.
+  newer: null as null | { version: unknown; workflow: unknown; approved: Set<string> },
   approved: new Set<string>(),
+  // The nodes that took back the study, whatever they said of the workflow.
+  back: new Set<string>(),
   jobs: [] as unknown[],
   end: null as null | { ends_at: string },
   cached: null as null | { node: string; encryption_key: string; member_token: string; member_token_scope?: string }[],
@@ -58,9 +62,11 @@ vi.mock('./siteList', () => ({
   // What the page read when it opened stays, unless the list is read again.
   readSiteList: async ({ fresh = false } = {}) => ({ list: { nodes: fresh ? world.nodes : (world.cached ?? world.nodes) }, expired: false }),
 }));
-vi.mock('./studies', () => ({ studies: { view: async () => ({ versions: [world.version], workflows: [world.workflow], end: world.end }) } }));
+vi.mock('./studies', () => ({
+  studies: { view: async () => ({ versions: [world.version, ...(world.newer ? [world.newer.version] : [])], workflows: [world.workflow, ...(world.newer ? [world.newer.workflow] : [])], end: world.end }) },
+}));
 vi.mock('../core/approvals', () => ({
-  versionCells: async () => world.nodes.map((n) => ({ node: n.node, state: 'approved' })),
+  versionCells: async (version: unknown) => world.nodes.map((n) => ({ node: n.node, state: world.back.has(n.node) ? 'withdrawn' : version === world.newer?.version && !world.newer?.approved.has(n.node) ? 'pending' : 'approved' })),
   workflowCells: async () => ({ cells: world.nodes.map((n) => ({ node: n.node, state: world.approved.has(n.node) ? 'approved' : 'withdrawn' })) }),
 }));
 vi.mock('./keys', () => ({ sign: async (doc: object) => ({ ...doc, signature: { alg: 'ES256', sig: 'signed' } }) }));
@@ -94,6 +100,7 @@ async function nodeOf(node: string, member_token: string, member_token_scope?: s
 
 async function study(nodes: Awaited<ReturnType<typeof nodeOf>>[]) {
   world.nodes = nodes.map((n) => n.site);
+  world.back = new Set();
   world.approved = new Set(nodes.map((n) => n.site.node));
   world.version = {
     version: 1,
@@ -103,7 +110,7 @@ async function study(nodes: Awaited<ReturnType<typeof nodeOf>>[]) {
   world.workflow = { digest: 'sha256:workflow', study_version: 1, withdrawn: false, workflow: { nodes: [{ id: 'input-1' }], edges: [] } };
 }
 
-const plan = (nodes: string[]) => ({ studyId: 'study-1', digest: 'sha256:workflow', nodes: nodes.map((node) => ({ node, inputs: { 'input-1': `${node}-reads` } })) });
+const plan = (nodes: string[], version = 1) => ({ studyId: 'study-1', version, digest: 'sha256:workflow', nodes: nodes.map((node) => ({ node, inputs: { 'input-1': `${node}-reads` } })) });
 const back = (scope: string, silent: boolean, got: { accessToken?: string; refreshToken?: string; error?: string; accessEnds?: number }) =>
   login.returns.set(SEND, { then: { kind: SEND, scope, silent }, ...got });
 
@@ -124,6 +131,7 @@ beforeEach(() => {
   login.tokenNull = false;
   world.jobs = [];
   world.end = null;
+  world.newer = null;
   world.cached = null;
   posted.length = 0;
   sessionStorage.clear();
@@ -288,6 +296,11 @@ describe('sending a run', () => {
     await study([a, b]);
     world.approved.delete('node-a');
     await expect(startSend(plan(['node-a', 'node-b']))).rejects.toThrow('node-a no longer approves this workflow, so nothing was sent.');
+
+    // Its approval of the workflow is still there, but not that of the study.
+    await study([a, b]);
+    world.back.add('node-b');
+    await expect(startSend(plan(['node-a', 'node-b']))).rejects.toThrow('node-b no longer approves this workflow, so nothing was sent.');
     expect(posted).toEqual([]);
     expect(kept.unsent.size).toBe(0);
   });
@@ -309,6 +322,29 @@ describe('sending a run', () => {
     login.tokenNull = false;
     login.returns.set('send-run-signed-in', { then: { kind: 'send-run-signed-in' } });
     expect(await comeBack()).toEqual({ jobId: 'job-1', studyId: 'study-1', nodes: ['node-a'] });
+  });
+
+  it('goes with the version of the study chosen, while each node still runs with that one', async () => {
+    const a = await nodeOf('node-a', 'none');
+    const b = await nodeOf('node-b', 'none');
+    await study([a, b]);
+    const first = world.version as { study_version: { ends_at: string } };
+    first.study_version.ends_at = '2027-01-11T09:00:00Z';
+    world.newer = {
+      version: { ...first, version: 2, digest: 'sha256:newer', study_version: { ...first.study_version, ends_at: ENDS_AT } },
+      workflow: { ...(world.workflow as object), study_version: 2 },
+      approved: new Set(['node-b']),
+    };
+    await startSend(plan(['node-a']));
+    expect((JSON.parse(posted[0]) as Body).tasks[0].job_request).toMatchObject({ study_version: 1, study_digest: 'sha256:version', not_after: '2027-01-11T09:00:00Z' });
+    await startSend(plan(['node-b'], 2));
+    expect((JSON.parse(posted[1]) as Body).tasks[0].job_request).toMatchObject({ study_version: 2, study_digest: 'sha256:newer', not_after: '2027-01-13T12:00:00Z' });
+
+    await expect(startSend(plan(['node-a', 'node-b']))).rejects.toThrow('node-b runs with version 2 of the study now, so nothing was sent. Look at the nodes again, and send it.');
+    await expect(startSend(plan(['node-a', 'node-b'], 2))).rejects.toThrow('node-a runs with version 1 of the study now, so nothing was sent.');
+    first.study_version.ends_at = '2027-01-10T11:00:00Z';
+    await expect(startSend(plan(['node-a']))).rejects.toThrow('Version 1 of the study ended, so nothing was sent. It runs again once a node approves version 2.');
+    expect(posted).toHaveLength(2);
   });
 
   it('lets no request wait past the end the study was given after its version', async () => {

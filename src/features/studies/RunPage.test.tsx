@@ -12,7 +12,7 @@ import { NeedsLogin } from '../../services/http';
 import type { ReadList } from '../../services/siteList';
 import { workflowRules } from '../../services/workflowRules';
 import type { StoredWorkflow, StudySummary, StudyView } from '../../services/studies';
-import { at, nodeKeys, summary, V, version, view } from './fixtures';
+import { at, nodeKeys, summary, twoVersions, V, version, view } from './fixtures';
 import RunPage from './RunPage';
 import { settle } from './settle';
 
@@ -565,6 +565,9 @@ describe('sending it', () => {
     await open(own);
     expect((screen.getByRole('button', { name: 'Send to 3 nodes' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('It does not go until the page has read which data each input takes.')).toBeTruthy();
+    // The steps have the names of their tools, also before the drawing is there.
+    expect(within(screen.getByRole('region', { name: 'What runs' })).getByText('View (BCFtools)')).toBeTruthy();
+    expect(screen.queryByText(/biochef-plugins/)).toBeNull();
   });
 
   it('sends what was chosen once for two presses, and opens the study with the nodes it went to', async () => {
@@ -576,7 +579,7 @@ describe('sending it', () => {
       fireEvent.click(send);
       fireEvent.click(send);
     });
-    expect(svc.plans).toEqual([{ studyId: V.study_id, digest: own, nodes: [{ node: 'node-a', inputs: { 'input-1': 'node-a-variants' } }, { node: 'node-c', inputs: { 'input-1': 'node-c-variants' } }] }]);
+    expect(svc.plans).toEqual([{ studyId: V.study_id, version: 1, digest: own, nodes: [{ node: 'node-a', inputs: { 'input-1': 'node-a-variants' } }, { node: 'node-c', inputs: { 'input-1': 'node-c-variants' } }] }]);
     await act(async () => svc.release!());
     await settle();
     // The study of the run, whatever study the page had.
@@ -600,6 +603,64 @@ describe('sending it', () => {
     expect(svc.agained).toEqual(['k-2']);
     // The study of the run, whatever study the page had.
     expect(screen.getByText('The study a-study')).toBeTruthy();
+  });
+});
+
+describe('while the nodes change to a new version of the study', () => {
+  // The canvas of the vectors, so what each input takes is known.
+  const changing = async (by: Parameters<typeof twoVersions>[0], more: Parameters<typeof twoVersions>[1] = {}) => {
+    const made = await twoVersions(by, { workflow: shared(), change: { ends_at: '2027-09-30T23:59:59Z' }, ...more });
+    svc.summary = summary({ nodes: Object.keys(by), latest_version: 2 });
+    svc.view = made.view;
+    svc.list = { ...made.list, list: { ...made.list.list, nodes: made.list.list.nodes.map((n) => ({ ...n, member_token: 'none' as const })) } };
+    const me = V.version.members.find((m) => m.member === 'm-02')!;
+    svc.nonce = await keysNonce(me.signing_key as never, me.result_key);
+    return made;
+  };
+  const press = async (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name }));
+    await settle();
+  };
+
+  it('sends to the nodes on the same version, the most of them first, and can go with the other instead', async () => {
+    const { own } = await changing({ 'node-a': { two: 'approved', inTwo: 'approved' }, 'node-b': {}, 'node-c': {} });
+    await open(own);
+    expect(screen.getByText('This run goes with version 1 of the study. node-a runs with version 2, and one run goes only to nodes on the same version.')).toBeTruthy();
+    expect(within(row('node-a')).getByText('Runs with version 2')).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: 'Run in node-a' }) as HTMLInputElement).disabled).toBe(true);
+    expect(lines()).toContainEqual(expect.stringContaining('The study is open until 30 Jun 2027.'));
+    await press('Run with version 2 instead');
+    expect(screen.getByText('This run goes with version 2 of the study. node-b and node-c run with version 1, and one run goes only to nodes on the same version.')).toBeTruthy();
+    expect(within(row('node-c')).getByText('Runs with version 1')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send to node-a' })).toBeTruthy();
+    expect(lines()).toContainEqual(expect.stringContaining('The study is open until 30 Sep 2027.'));
+    await press('Run with version 1 instead');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send to 2 nodes' })));
+    expect(svc.plans).toMatchObject([{ version: 1, digest: own, nodes: [{ node: 'node-b' }, { node: 'node-c' }] }]);
+  });
+
+  it('says nothing of versions once every node is on the same, and which node has not decided', async () => {
+    const { own } = await changing({ 'node-a': { two: 'approved', inTwo: 'approved' }, 'node-b': { two: 'approved', inTwo: 'approved' }, 'node-c': { one: 'pending' } });
+    await open(own);
+    expect(screen.queryByText(/This run goes with version/)).toBeNull();
+    expect(within(row('node-c')).getByText('Needs approval')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send to 2 nodes' })).toBeTruthy();
+  });
+
+  it('runs again in one node with the version that node is on', async () => {
+    const { own } = await changing({ 'node-a': { two: 'approved', inTwo: 'approved' }, 'node-b': {}, 'node-c': {} });
+    show(`/studies/${encodeURIComponent(V.study_id)}/run/${encodeURIComponent(own)}`, { only: 'node-a' });
+    await settle();
+    expect((screen.getByRole('checkbox', { name: 'Run in node-a' }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Send to node-a' })).toBeTruthy();
+  });
+
+  it('does not run with the version before for someone who came in with the new one', async () => {
+    const [a, b] = V.version.members;
+    const { own } = await changing({ 'node-a': {}, 'node-b': {} }, { change: { members: [a, { ...b, result_key: V.people.a.result_key }] } });
+    await open(own);
+    expect(within(row('node-a')).getByText('Needs approval')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Send/ })).toBeNull();
   });
 });
 

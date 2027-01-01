@@ -1,3 +1,4 @@
+import { newestOf } from '../core/changeover';
 import { inTurns } from '../core/inTurns';
 import { digest, tokenClaims } from '../core/signed';
 import { cleanName, MAX_NAME } from '../core/studyDraft';
@@ -6,7 +7,7 @@ import { eitherOf, typesFit } from '../core/workflow/connections';
 import { fromFile, type WorkflowFile } from '../core/workflow/file';
 import type { InStudy } from '../core/workflow/inStudy';
 import { listed } from '../core/workflow/notices';
-import { drawingMatches, drawingOfApproved, type StudyWorkflow } from '../core/workflow/studyForm';
+import { drawingMatches, drawingOfApproved, oneOfEach, type StudyWorkflow } from '../core/workflow/studyForm';
 import type { Canvas, Rules } from '../core/workflow/types';
 import type { ForBuilder } from './forBuilder';
 import { ApiError, NeedsLogin, NotFound } from './http';
@@ -20,6 +21,7 @@ export const SHARE = 'share';
 export const RUN = 'run';
 export const ALREADY = 'This version is already in the study.';
 export const TAKEN_BACK = "This workflow was taken back, so it can't be shared again as it is.";
+export const NEW_VERSION = (number: number) => `The study has a version ${number} since you opened this. Close it, open it again, and share it with that one.`;
 export const OTHER_KEPT = 'The studies registry kept another workflow than the one sent, so it is not shared. Try again, and if it happens again, tell whoever runs BioChef.';
 export const NOT_ITS_DIGEST = 'The workflow from the study does not give its digest, so it was not opened.';
 export const TOO_LARGE = 'This workflow is too large to share: its drawing has more than 256 KB. Share it in parts, or make its longest parameters shorter.';
@@ -36,7 +38,8 @@ export type Target = {
   members: Member[];
   // The types the study lets out of its nodes.
   lets: string[];
-  shared: { digest: string; withdrawn: boolean; name: string | null }[];
+  // Every workflow the study ever had, once each, and whether its newest version has it.
+  shared: { digest: string; withdrawn: boolean; name: string | null; here: boolean }[];
 };
 
 // The name the others see it with, or what is wrong with it.
@@ -114,7 +117,7 @@ function targetOf(summary: StudySummary, view: StudyView, needed: string[], node
       .filter((m) => !isMe(m))
       .map((m) => ({ name: nameIn(m), role: m.member === signed?.proposer ? 'Created it, runs workflows' : 'ls_aai_id' in m ? 'Runs workflows' : 'Gets results' })),
     lets: signed?.output_rules.types ?? [],
-    shared: view.workflows.filter((w) => w.study_version === target.version).map((w) => ({ digest: w.digest, withdrawn: w.withdrawn, name: w.about?.name ?? null })),
+    shared: oneOfEach(view.workflows).map((w) => ({ digest: w.digest, withdrawn: w.withdrawn, name: w.about?.name ?? null, here: w.study_version === target.version })),
   };
 }
 
@@ -144,7 +147,7 @@ const MAX_DRAWING = 256 * 1024;
 // Shares it without asking any node, unless `ask`: then they are asked to approve it in the same request.
 export async function shareWith(target: Target, workflow: StudyWorkflow, about: { name: string; canvas: unknown }, ask = false): Promise<string> {
   const sent = await digest(workflow);
-  const before = target.shared.find((s) => s.digest === sent);
+  const before = target.shared.find((s) => s.here && s.digest === sent);
   if (before) throw new Refused(before.withdrawn ? TAKEN_BACK : ALREADY);
   if (new TextEncoder().encode(JSON.stringify(about.canvas)).length > MAX_DRAWING) throw new Refused(TOO_LARGE);
   try {
@@ -152,8 +155,10 @@ export async function shareWith(target: Target, workflow: StudyWorkflow, about: 
     if (kept !== sent) throw new Refused(OTHER_KEPT);
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 409) throw error;
-    const now = (await studies.view(target.id)).workflows.find((w) => w.digest === sent);
-    throw new Refused(now?.withdrawn ? TAKEN_BACK : now ? ALREADY : error.message);
+    const { versions, workflows } = await studies.view(target.id);
+    const newest = newestOf(versions)?.version ?? target.version;
+    const now = workflows.find((w) => w.digest === sent && w.study_version === newest);
+    throw new Refused(now?.withdrawn ? TAKEN_BACK : now ? ALREADY : newest !== target.version ? NEW_VERSION(newest) : error.message);
   }
   return sent;
 }

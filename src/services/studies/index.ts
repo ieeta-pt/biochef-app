@@ -27,7 +27,8 @@ export type StudySummary = {
   ends_at: string | null;
 };
 
-export type StoredVersion = { version: number; digest: string; stored_at: string; study_version: StudyVersion; acceptances: Acceptance[]; nodes: AtNode[] };
+// `end` is the end that names it. A registry from before it was there gives only the one of the newest, in the study.
+export type StoredVersion = { version: number; digest: string; stored_at: string; study_version: StudyVersion; acceptances: Acceptance[]; nodes: AtNode[]; end?: StudyEnd | null };
 export type StoredWorkflow = {
   digest: string;
   study_version: number;

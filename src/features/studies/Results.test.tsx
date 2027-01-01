@@ -148,6 +148,17 @@ describe('the results of a study', () => {
     expect(JSON.parse(localStorage.getItem('biochef.results.opened.a@example.org') ?? '[]')).toEqual([run.job_id]);
   });
 
+  it('has each workflow once when two versions of the study have it, with the number it had', async () => {
+    const old = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered')], 'sha256:old');
+    const run = job('2026-12-02T10:00:00Z', [task('Node A', 'partial_delivered')]);
+    for (const r of [old, run]) await send(r, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);
+    const study = studyWith([old, run]);
+    const [stored] = study.view!.workflows;
+    study.view!.workflows = [{ ...stored, digest: 'sha256:old', added_at: '2026-11-30T00:00:00Z', withdrawn: true }, stored, { ...stored, study_version: 2 }];
+    show(study);
+    expect(within(await screen.findByRole('list', { name: 'Results' })).getAllByRole('button').map((b) => b.textContent)).toEqual([expect.stringContaining('Count reads, version 2'), expect.stringContaining('Count reads, version 1')]);
+  });
+
   it('takes a node whose result comes after the page read the run, without breaking or saying it is gone', async () => {
     const one = job('2026-12-01T10:00:00Z', [task('Node A', 'partial_delivered'), task('Node B', 'barrier_1')]);
     await send(one, 'Node A', [{ name: step('fastq-info-1'), data: reads(40) }]);

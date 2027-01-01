@@ -1,7 +1,7 @@
 import { inTurns } from '../core/inTurns';
 import { dayOf, listed, resultRuns } from '../core/results';
 import type { InStudy } from '../core/workflow/inStudy';
-import { versionsByName, type StudyWorkflow } from '../core/workflow/studyForm';
+import { oneOfEach, versionsByName, type StudyWorkflow } from '../core/workflow/studyForm';
 import { pieceOf, type StudyRan } from '../core/workflow/whatRan';
 import { openFrom, sentBy } from './openedResults';
 import { readRuns } from './runs';
@@ -17,7 +17,7 @@ export async function ranInStudy(study: Pick<InStudy, 'id' | 'name' | 'digest'>)
   const versions = versionsByName(view.workflows);
   const missing: string[] = [];
   const runs = await inTurns(
-    view.workflows.filter((each) => nameOf(each) === name),
+    oneOfEach(view.workflows).filter((each) => nameOf(each) === name),
     async (each): Promise<StudyRan> => {
       const version = versions.get(each.digest) ?? 1;
       const nodes = await inTurns([...resultRuns(jobs, each.digest).sent.values()], async (from) => {

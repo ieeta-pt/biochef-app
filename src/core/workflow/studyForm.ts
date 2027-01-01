@@ -158,11 +158,21 @@ export function drawingOfApproved(workflow: StudyWorkflow): WorkflowFile {
 
 export type Shared = { digest: string; about: { name: string } | null; added_at: string };
 
-// The version of each workflow among those that have the same name, by when each was shared. Two
+// A study has a workflow once for each of its versions that keeps it. Here each comes once, as the
+// newest of those versions has it, in the order they come.
+export function oneOfEach<T extends { digest: string; study_version: number }>(shared: T[]): T[] {
+  const newest = new Map<string, T>();
+  for (const item of shared) if (!newest.has(item.digest) || newest.get(item.digest)!.study_version < item.study_version) newest.set(item.digest, item);
+  return [...newest.values()];
+}
+
+// The version of each workflow among those that have the same name, by when each was first shared. Two
 // shared in the same instant go by digest, so every member counts the same.
 export function versionsByName(shared: Shared[]): Map<string, number> {
+  const first = new Map<string, Shared>();
+  for (const item of shared) if (!first.has(item.digest) || Date.parse(item.added_at) < Date.parse(first.get(item.digest)!.added_at)) first.set(item.digest, item);
   const groups = new Map<string, Shared[]>();
-  for (const item of shared) {
+  for (const item of first.values()) {
     const name = item.about?.name ?? '';
     groups.set(name, [...(groups.get(name) ?? []), item]);
   }

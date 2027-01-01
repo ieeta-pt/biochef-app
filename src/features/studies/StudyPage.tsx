@@ -89,14 +89,16 @@ function Header({ study, narrow }: { study: Study; narrow: boolean }) {
   );
 }
 
-function decisionText(row: VersionCell): string {
+// `held` is the version that holds there until it approves the one shown.
+function decisionText(row: VersionCell, held?: number): string {
   const on = row.at ? ` on ${shortDay(row.at)}` : '';
+  const before = held ? `, so version ${held} holds there` : '';
   switch (row.state) {
     case 'approved': return `Approved${on}`;
-    case 'refused': return `Refused${on}`;
+    case 'refused': return `Refused${on}${before}`;
     case 'withdrawn': return `Took back its approval${on}`;
     case 'superseded': return 'Replaced by a newer version';
-    case 'pending': return 'Has not decided yet';
+    case 'pending': return `Has not decided yet${before}`;
     case 'gone': return 'no longer in the list of nodes';
     case 'not checked': return 'Not checked, because the list of nodes is past its date.';
     default: return `Not verified. ${row.node}'s signature does not match the list of nodes.`;
@@ -174,7 +176,7 @@ function NodeDecisions({ study, version, nodes }: { study: Study; version: Store
                 {row.node}
                 {row.state === 'gone' && <span className="font-normal text-muted">, {decisionText(row)}</span>}
               </span>
-              {row.state !== 'gone' && <span className={`text-sm break-words ${row.state === 'not verified' ? 'text-bad' : 'text-soft'}`}>{decisionText(row)}</span>}
+              {row.state !== 'gone' && <span className={`text-sm break-words ${row.state === 'not verified' ? 'text-bad' : 'text-soft'}`}>{decisionText(row, study.held.get(row.node))}</span>}
               {row.comment && <span className="text-sm break-words text-muted">“{row.comment}”</span>}
             </div>
           </li>

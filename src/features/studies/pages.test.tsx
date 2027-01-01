@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, NeedsLogin } from '../../services/http';
-import { at, nodeKeys, realList, summary, V, version, view } from './fixtures';
+import { at, nodeKeys, realList, summary, twoVersions, V, version, view } from './fixtures';
 import { settle } from './settle';
 import StudiesPage from './StudiesPage';
 import StudyPage from './StudyPage';
@@ -325,6 +325,51 @@ describe('the page of a study', () => {
     svc.list = NOT_ANSWERING;
     await open(page);
     expect(screen.getByRole('alert').textContent).toContain('The studies registry is not answering.');
+  });
+});
+
+describe('a study whose nodes change version one by one', () => {
+  const open2 = async (by: Parameters<typeof twoVersions>[0], more: Parameters<typeof twoVersions>[1] = {}, tab = '') => {
+    const made = await twoVersions(by, { change: { ends_at: '2027-09-30T23:59:59Z' }, ...more });
+    svc.nodes = made.list;
+    svc.views.set(V.study_id, made.view);
+    svc.list = [summary({ nodes: Object.keys(by), latest_version: 2 })];
+    await open(`/studies/${encodeURIComponent(V.study_id)}${tab}`);
+    return made;
+  };
+  const box = (node: string) => screen.getByRole('button', { name: new RegExp(`^Counts, version 1, ${node}: `) });
+
+  it('says which version holds in each node, and that the workflow goes on there', async () => {
+    const { own } = await open2({ 'node-a': { two: 'approved', inTwo: 'approved' }, 'node-b': {}, 'node-c': { two: 'refused' }, 'node-d': { one: 'pending' } });
+    const decided = screen.getByRole('heading', { name: 'What each node decided about version 2' }).parentElement!;
+    expect(within(decided).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringContaining('node-aApproved on 23 Dec 2026'),
+      expect.stringContaining('node-bHas not decided yet, so version 1 holds there'),
+      expect.stringContaining('node-cRefused on 23 Dec 2026, so version 1 holds there'),
+      expect.stringMatching(/node-dHas not decided yet$/),
+    ]);
+    expect(['node-a', 'node-b', 'node-c', 'node-d'].map((n) => box(n).textContent)).toEqual(['Approved on 23 Dec 2026', 'Runs with version 1', 'Runs with version 1', 'Waiting for approval']);
+    fireEvent.click(box('node-b'));
+    await settle();
+    expect(screen.getByText('Its manager approved it on 23 Dec 2026, in version 1 of the study. It runs in node-b with version 1 until node-b approves the newer one.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Run Counts, version 1' }).getAttribute('href')).toContain(encodeURIComponent(own));
+    const access = screen.getByRole('heading', { name: 'Access to data' }).parentElement!;
+    expect(within(access).getAllByRole('listitem')[1].textContent).toContain('Approved until 30 Jun 2027node-b approved the study. Your own access may still be waiting. With version 1. Asked on 9 Jan 2027 with version 2.');
+  });
+
+  it('keeps the boxes of one that no node was asked about again, with the way to ask', async () => {
+    await open2({ 'node-a': { two: 'approved' }, 'node-b': {} }, { asked: false });
+    expect(['node-a', 'node-b'].map((n) => box(n).textContent)).toEqual(['Not sent to the nodes yet', 'Runs with version 1']);
+    expect(screen.queryByText(/Shared, not sent/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More for Counts, version 1' }));
+    await act(async () => fireEvent.click(await screen.findByRole('menuitem', { name: 'Ask the nodes to approve it' })));
+    expect(screen.getByRole('dialog').textContent).toContain('node-b decides about version 2 of the study first.');
+  });
+
+  it('asks for it again in its place once no node runs it', async () => {
+    await open2({ 'node-a': { two: 'approved' }, 'node-b': { two: 'approved' } }, { asked: false });
+    expect(screen.getByText('Shared, not sent to the nodes yet')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ask the nodes to approve it' })).toBeTruthy();
   });
 });
 

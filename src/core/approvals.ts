@@ -9,7 +9,9 @@ import type { Shared } from './workflow/studyForm';
 
 // What the page knows of one node and one workflow, or one node and the study version.
 export type Known = NodeState | 'not verified' | 'not checked' | 'not sent' | 'gone';
-export type Cell = { node: string; state: Known; at: string | null; comment: string | null };
+// `on` is the version of the study it runs with there, when the node has not approved the newest and the
+// one it approved before still holds.
+export type Cell = { node: string; state: Known; at: string | null; comment: string | null; on?: number };
 
 export const NOT_CHECKED = 'Not checked, because the list of nodes is past its date.';
 export const NOT_VERIFIED = 'Not verified';
@@ -72,11 +74,12 @@ export async function workflowCells(workflow: { workflow: unknown; nodes: AtNode
 }
 
 // The workflows with the same name are versions of one. The newest that was not taken back stands
-// for them, and the others are under it.
+// for them, and the others are under it. They are counted among all that the study ever had, because
+// one taken back does not go to its next version.
 export type Named<T> = { name: string; main: T; others: T[]; versionOf: (item: T) => number };
 export const UNNAMED = 'A workflow without a name';
-export function byName<T extends { stored: Shared & { withdrawn: boolean } }>(items: T[]): Named<T>[] {
-  const versions = versionsByName(items.map((item) => item.stored));
+export function byName<T extends { stored: Shared & { withdrawn: boolean } }>(items: T[], ever: Shared[] = items.map((item) => item.stored)): Named<T>[] {
+  const versions = versionsByName(ever);
   const versionOf = (item: T) => versions.get(item.stored.digest) ?? 1;
   const groups = new Map<string, T[]>();
   for (const item of items) {
@@ -95,7 +98,7 @@ export function byName<T extends { stored: Shared & { withdrawn: boolean } }>(it
 export function cellText(cell: Cell): string {
   switch (cell.state) {
     case 'pending': return 'Waiting for approval';
-    case 'approved': return cell.at ? `Approved on ${shortDay(cell.at)}` : 'Approved';
+    case 'approved': return cell.on ? `Runs with version ${cell.on}` : cell.at ? `Approved on ${shortDay(cell.at)}` : 'Approved';
     case 'refused': return 'Refused';
     case 'withdrawn': return 'Approval taken back';
     case 'superseded': return 'Replaced by a newer version';
@@ -119,7 +122,7 @@ export type AccessRow = { node: string; dataset: string; title: string; state: s
 // For each dataset of the version, where the request for access stands. The node asks the data
 // access committee on behalf of the person when they accept the version; the editor only knows
 // what the node says.
-export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt, goesIn, refusals = [] }: {
+export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt, goesIn, held, refusals = [] }: {
   version: { version: number; study_version: { nodes: { node: string; datasets: string[] }[] } };
   // What each node decided about the version.
   nodes: Cell[];
@@ -128,6 +131,8 @@ export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt,
   acceptedAt: string | null;
   // The version someone in none yet goes in with. No node was asked anything for them.
   goesIn?: number;
+  // For each node where a version before still holds for this person: which, until when, and its data.
+  held?: Map<string, { version: number; until: string; datasets: string[] }>;
   proposer: boolean;
   refusals?: AccessRefusal[];
 }): AccessRow[] {
@@ -141,6 +146,11 @@ export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt,
       const refusal = refusals.find((r) => r.node === node && r.datasets.includes(dataset));
       if (refusal?.reason === 'visa_missing') return { ...row, state: 'Your access is not approved yet', tone: 'wait' };
       if (refusal?.reason === 'access_revoked') return { ...row, state: 'Your access was taken back', tone: 'bad' };
+      const before = held?.get(node);
+      if (before?.datasets.includes(dataset) && (cell.state === 'pending' || cell.state === 'refused')) {
+        const next = cell.state === 'refused' ? `${node} refused version ${version.version}.` : acceptedAt ? `Asked on ${shortDay(acceptedAt)} with version ${version.version}.` : `${node} asks again when you sign version ${version.version}.`;
+        return { ...row, state: `Approved until ${shortDay(before.until)}`, tone: 'ok', note: `${proposer ? '' : `${OWN_ACCESS(node)} `}With version ${before.version}. ${next}` };
+      }
       switch (cell.state) {
         case 'approved':
           return { ...row, state: `Approved until ${shortDay(endsAt)}`, tone: 'ok', note: proposer ? null : OWN_ACCESS(node) };

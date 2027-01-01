@@ -16,6 +16,7 @@ import {
   ONE_WORKFLOW,
   oneWorkflow,
   studyForm,
+  oneOfEach,
   versionsByName,
   type StudyWorkflow,
 } from './studyForm';
@@ -279,5 +280,15 @@ describe('the version of a shared workflow', () => {
       { digest: 'sha256:e', about: null, added_at: '2026-12-22T10:00:00Z' },
     ]);
     expect(Object.fromEntries(versions)).toEqual({ 'sha256:c': 1, 'sha256:a': 2, 'sha256:b': 3, 'sha256:d': 1, 'sha256:e': 1 });
+  });
+
+  it('counts once one that is in two versions of the study, as the newest of them has it', () => {
+    const shared = (digest: string, day: number, study_version: number) => ({ digest, about: { name: 'Allele frequency' }, added_at: `2026-12-${day}T10:00:00Z`, study_version });
+    const all = [shared('sha256:a', 20, 1), shared('sha256:b', 21, 1), shared('sha256:c', 22, 1), shared('sha256:b', 21, 2), shared('sha256:c', 22, 2), shared('sha256:d', 23, 2)];
+    // The first was taken back before the second version, and keeps its number.
+    expect(Object.fromEntries(versionsByName(all))).toEqual({ 'sha256:a': 1, 'sha256:b': 2, 'sha256:c': 3, 'sha256:d': 4 });
+    // By when it was first added, whatever the order they come in.
+    expect(versionsByName([shared('sha256:a', 25, 2), shared('sha256:b', 21, 1), shared('sha256:a', 20, 1)]).get('sha256:a')).toBe(1);
+    expect(oneOfEach(all).map((w) => [w.digest, w.study_version])).toEqual([['sha256:a', 1], ['sha256:b', 2], ['sha256:c', 2], ['sha256:d', 2]]);
   });
 });

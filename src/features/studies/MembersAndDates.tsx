@@ -270,7 +270,7 @@ function MemberRow({ name, shown = name, role, line = null, late = false, gone =
 // The workflows that go on in the next version, and in which nodes each runs now. The nodes approve again
 // the ones left ticked.
 function useAgain(study: Study) {
-  const rows = byName(study.approvals ?? []).flatMap(({ name, main, versionOf }) => {
+  const rows = byName(study.approvals ?? [], study.view?.workflows).flatMap(({ name, main, versionOf }) => {
     if (main.stored.withdrawn) return [];
     const approved = main.cells.filter((c) => c.state === 'approved').map((c) => c.node);
     const asked = main.stored.asked_at !== null && !main.cells.every((c) => c.state === 'refused');

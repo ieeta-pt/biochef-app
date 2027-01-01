@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 
 // What the person chose on the page to run, kept in this tab, so it is there again after signing in.
-export type RunChoices = { where?: string; picked?: number; unticked: string[]; datasets: Record<string, string> };
+// `version` is the version of the study it runs with, while the nodes are not all on the same.
+export type RunChoices = { where?: string; picked?: number; version?: number; unticked: string[]; datasets: Record<string, string> };
 const EMPTY: RunChoices = { unticked: [], datasets: {} };
 const PREFIX = 'biochef.run.';
 
