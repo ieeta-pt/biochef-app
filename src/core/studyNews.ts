@@ -15,8 +15,10 @@ export type StudyFacts = {
   version: number | null;
   signedByMe: boolean;
   // Someone confirmed since the newest version was signed is in the study and in no version yet. It is
-  // the number of the one they go in with.
+  // the number of the one they go in with. With new keys, someone in it already is the same.
   goesIn?: number;
+  // The person sent new keys, that wait to be confirmed or to go in.
+  newKeys?: boolean;
   // The others in the newest version who have not signed it, by name. No node accepts it before they do.
   unsigned?: string[];
   nodes: NodeStanding[];
@@ -99,9 +101,9 @@ function workflowNews(asked: NonNullable<StudyFacts['asked']>, runs: StudyFacts[
 export function studyNews(facts: StudyFacts, now: Date): News {
   if (ended(facts, now)) return { text: `Ended on ${longDay(facts.endsAt!)}`, tone: 'ended' };
   if (facts.version === null && facts.role === 'proposer') return { text: notSigned(facts.waiting), tone: 'waiting' };
-  if (facts.role === 'pending') return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to confirm you`, tone: 'waiting' };
+  if (facts.role === 'pending') return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to confirm ${facts.newKeys ? 'your new keys' : 'you'}`, tone: 'waiting' };
   if (facts.version === null) return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to sign version 1`, tone: 'waiting' };
-  if (facts.goesIn) return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to sign version ${facts.goesIn}, with you in it`, tone: 'waiting' };
+  if (facts.goesIn) return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to sign version ${facts.goesIn}, with ${facts.newKeys ? 'your new keys' : 'you in it'}`, tone: 'waiting' };
   if (!facts.signedByMe && facts.role === 'proposer') return { text: 'Your acceptance is missing', tone: 'problem' };
   if (!facts.signedByMe) return { text: `Waiting for you to sign version ${facts.version}`, tone: 'waiting' };
 

@@ -104,7 +104,7 @@ export function useWorkflowActions(study: Study, version: StoredVersion, reload:
     },
     open,
     ask: (w) => {
-      if (w.withdrawn || me === undefined || ended(study.facts, new Date())) return null;
+      if (w.withdrawn || me === undefined || study.facts.goesIn || ended(study.facts, new Date())) return null;
       return () => {
         setWrong(null);
         setAsking({ stored: w, read: managersRead(w.workflow as unknown as ApprovedWorkflow, version.study_version.output_rules.types) });

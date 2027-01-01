@@ -219,6 +219,12 @@ function Signed({ study: read, version, nodes, reload, narrow }: { study: Study;
       <div className="flex grow-[999] basis-0 flex-col gap-4" style={{ minWidth: `min(100%, ${gridWidth(study.nodes.length)}px)` }}>
         <NewsLine news={news(study)} />
         {study.facts.goesIn && !over && <NotInYet study={study} version={study.facts.goesIn} />}
+        {study.otherKeys && !over && (
+          <p className="m-0 rounded-[10px] bg-warn-bg px-4 py-3 text-[15px] leading-[22px] text-warn">
+            The keys in this browser are not the ones this study has for you, so nothing you send here would run.{' '}
+            <Link to="/account" className={`rounded-sm font-medium text-action-dark underline underline-offset-3 ${focusRing}`}>Bring them, or send the study these</Link>
+          </p>
+        )}
         {!study.facts.signedByMe && !over && <MemberSign study={study} version={version} onSigned={reload} />}
         {!approved && <NodeDecisions study={study} version={version} nodes={nodes} />}
         {study.runs === null && <RunsMissing />}
@@ -302,7 +308,7 @@ function Members({ study, nodes, reload }: { study: Study; nodes: ReadList; relo
       </div>
       <div className="flex min-w-0 flex-col gap-4">
       {version && mine ? <MembersAndDates study={study} reload={reload} /> : <Section title="Members">
-        {study.facts.goesIn && <p className="m-0 mb-2 text-sm text-warn">You go in with version {study.facts.goesIn}.</p>}
+        {study.facts.goesIn && <p className="m-0 mb-2 text-sm text-warn">{study.facts.newKeys ? 'Your new keys go in' : 'You go in'} with version {study.facts.goesIn}.</p>}
         {me && <p className="m-0 mb-2 text-sm text-warn">You have not signed this version yet.</p>}
         <ul className="m-0 list-none p-0">
           {people.map((p) => (

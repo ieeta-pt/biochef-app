@@ -39,6 +39,7 @@ const svc = vi.hoisted(() => ({
   opened: [] as unknown[],
   notLoaded: [] as string[],
   its: undefined as string | undefined,
+  keys: 'same' as 'same' | 'waiting' | 'other',
 }));
 vi.mock('../../services/login/login', async (original) => ({
   ...(await original<typeof import('../../services/login/login')>()),
@@ -65,6 +66,7 @@ vi.mock('../../services/studies', () => ({
     },
   },
 }));
+vi.mock('../../services/newKeys', () => ({ keysIn: async () => svc.keys }));
 vi.mock('../../services/registry/catalog', () => ({
   getTool: (name: string) => TOOLS[name],
   loadTool: async () => true,
@@ -161,6 +163,14 @@ describe('the studies a workflow can go to', () => {
     signed.members = signed.members.filter((m) => m.ls_aai_id !== 'b@example.org');
     svc.views.set(ID, { ...only, versions: [{ ...only.versions[0], study_version: signed }] });
     expect((await shareTargets(['VCF'], rules))[0].why).toBe('You go in with version 2, that Researcher A signs.');
+    // With new keys that wait for the next version it is the same. With others the study does not know,
+    // it is still shared: only a run is signed with them.
+    svc.views.set(ID, view());
+    svc.keys = 'waiting';
+    expect((await shareTargets(['VCF'], rules))[0].why).toBe('Your new keys go in with version 2, that Researcher A signs.');
+    svc.keys = 'other';
+    expect((await shareTargets(['VCF'], rules))[0].why).toBeNull();
+    svc.keys = 'same';
   });
 
   it('show the others when one could not be read, and leave out one the person is no longer in', async () => {

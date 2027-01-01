@@ -12,6 +12,7 @@ import type { Canvas, Rules } from '../core/workflow/types';
 import type { ForBuilder } from './forBuilder';
 import { ApiError, NeedsLogin, NotFound } from './http';
 import { session } from './login/login';
+import { keysIn } from './newKeys';
 import { openWorkflow } from './openWorkflow';
 import { readSiteList, SiteListError, type ReadList } from './siteList';
 import { studies, type StudySummary, type StudyView } from './studies';
@@ -100,7 +101,7 @@ const plainTarget = (summary: StudySummary): Target => {
   };
 };
 
-function targetOf(summary: StudySummary, view: StudyView, needed: string[], nodes: ReadList | null, rules: Pick<Rules, 'isBinaryType'>): Target {
+async function targetOf(summary: StudySummary, view: StudyView, needed: string[], nodes: ReadList | null, rules: Pick<Rules, 'isBinaryType'>): Promise<Target> {
   const target = plainTarget(summary);
   const signed = view.versions.find((v) => v.version === target.version)?.study_version;
   const me = session()?.person.sub;
@@ -108,7 +109,11 @@ function targetOf(summary: StudySummary, view: StudyView, needed: string[], node
   const isMe = (m: (typeof all)[number]) => 'ls_aai_id' in m && m.ls_aai_id === me;
   // Who only gets results is in the version with no LS Login ID, and the registry takes no workflow from
   // them. When everyone in it has one, this person was confirmed after it was signed.
-  const out = all.some(isMe) ? null : all.every((m) => 'ls_aai_id' in m) ? `You go in with version ${target.version + 1}, that ${summary.proposer_name ?? 'whoever created it'} signs.` : 'You only get results in this study.';
+  const by = summary.proposer_name ?? 'whoever created it';
+  const mine = all.some(isMe);
+  // With new keys, the registry takes nothing from them until a version has those.
+  const waits = mine && signed && summary.role === 'member' && (await keysIn(target.id, { study_version: signed }, me)) === 'waiting';
+  const out = waits ? `Your new keys go in with version ${target.version + 1}, that ${by} signs.` : mine ? null : all.every((m) => 'ls_aai_id' in m) ? `You go in with version ${target.version + 1}, that ${by} signs.` : 'You only get results in this study.';
   const fits = fitsTypes(view, target.version, needed, nodes, rules);
   return {
     ...target,
@@ -128,7 +133,7 @@ export async function shareTargets(needed: string[], rules: Pick<Rules, 'isBinar
   const open = summaries.filter((s) => s.role !== 'pending' && s.latest_version !== null && (!s.ends_at || Date.parse(s.ends_at) > now.getTime()));
   const read = await inTurns(open, async (summary): Promise<Target | null> => {
     try {
-      return targetOf(summary, await studies.view(summary.study_id), needed, nodes, rules);
+      return await targetOf(summary, await studies.view(summary.study_id), needed, nodes, rules);
     } catch (error) {
       if (error instanceof NeedsLogin) throw error;
       // The person left it, or was taken out, after the list came.
