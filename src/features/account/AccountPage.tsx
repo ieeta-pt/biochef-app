@@ -270,7 +270,8 @@ function YourKeys() {
   );
 }
 
-export default function AccountPage() {
+// `data` says what data the person can use. It comes from their studies, which this page knows nothing of.
+export default function AccountPage({ data }: { data?: ReactNode }) {
   const person = session()?.person;
   return (
     <Page title="Account" lead="What BioChef knows about you, and your keys.">
@@ -298,6 +299,7 @@ export default function AccountPage() {
         >
           <YourKeys />
         </Card>
+        {data && <Card title="Data you can use">{data}</Card>}
       </div>
     </Page>
   );

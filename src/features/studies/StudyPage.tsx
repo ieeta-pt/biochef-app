@@ -224,7 +224,7 @@ function Signed({ study: read, version, nodes, reload, narrow }: { study: Study;
         {study.otherKeys && !over && (
           <p className="m-0 rounded-[10px] bg-warn-bg px-4 py-3 text-[15px] leading-[22px] text-warn">
             The keys in this browser are not the ones this study has for you, so nothing you send here would run.{' '}
-            <Link to="/account" className={`rounded-sm font-medium text-action-dark underline underline-offset-3 ${focusRing}`}>Bring them, or send the study these</Link>
+            <Link to="/account" className={`rounded-sm font-medium text-action-dark underline underline-offset-3 ${focusRing}`}>{study.summary.role === 'proposer' ? 'Bring them from your copy' : 'Bring them, or send the study these'}</Link>
           </p>
         )}
         {!study.facts.signedByMe && !over && <MemberSign study={study} version={version} onSigned={reload} />}

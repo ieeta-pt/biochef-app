@@ -90,14 +90,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the account page', () => {
-  it('shows the profile and only the two parts of version 1', async () => {
-    await open();
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Profile', 'Your keys']);
+  it('shows the profile, the keys, and the data the person can use, which the app gives it', async () => {
+    render(<MemoryRouter><AccountPage data={<p>The data</p>} /></MemoryRouter>);
+    expect(await screen.findByText(/There are no keys in this browser yet/)).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Profile', 'Your keys', 'Data you can use']);
+    expect(screen.getByText('The data')).toBeTruthy();
     expect(screen.getByText('Researcher A')).toBeTruthy();
     expect(screen.getByText('researcher.a@example.org')).toBeTruthy();
     expect(screen.getByText('LS Login')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-    expect(screen.queryByText(/Notifications|HPC|Data you can use|Editor/)).toBeNull();
+    expect(screen.queryByText(/Notifications|HPC|Editor/)).toBeNull();
   });
 
   it('without keys, says when they are made and offers the copy', async () => {

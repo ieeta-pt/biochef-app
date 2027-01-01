@@ -424,6 +424,14 @@ describe('the others, while a study changes', () => {
       expect(screen.queryByRole('heading', { name: /go in with version 2/ })).toBeNull();
     });
 
+    it('are told, in a study they created, only to bring them', async () => {
+      svc.me = 'a@example.org';
+      svc.db.set(`${V.issuer}#a@example.org`, { ...(await keptKeys(V.people.b)), person: `${V.issuer}#a@example.org` });
+      svc.list = [summary({ role: 'proposer' })];
+      await open(page);
+      expect(screen.getByRole('link', { name: 'Bring them from your copy' }).getAttribute('href')).toBe('/account');
+    });
+
     it('wait, once they are confirmed, for a version with them', async () => {
       svc.requests = [await asks(theirs)];
       await open(page);

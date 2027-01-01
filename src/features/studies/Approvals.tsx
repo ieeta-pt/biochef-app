@@ -2,14 +2,12 @@ import { ArrowLeft, ChevronDown, ChevronRight, Ellipsis, X } from 'lucide-react'
 import { useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { accessRows, byName, cellText, NOT_CHECKED, toneOf, UNNAMED } from '../../core/approvals';
+import { byName, cellText, NOT_CHECKED, toneOf, UNNAMED } from '../../core/approvals';
 import type { Cell, Tone } from '../../core/approvals';
-import { holdsUntil } from '../../core/changeover';
 import { ended, shortDay } from '../../core/studyNews';
 import { runTone, runWords } from '../../core/runs';
 import { Bar, joinsIn, RUN_TONES, RunDetail, stepsOf } from './RunBox';
-import { accessRefusals, checkKey, takesRuns } from './study';
-import { session } from '../../services/login/login';
+import { accessOf, checkKey, takesRuns } from './study';
 import type { ReadList } from '../../services/siteList';
 import type { StoredVersion } from '../../services/studies';
 import { Button } from '../../ui/Button';
@@ -356,19 +354,7 @@ export function CellPanel({ study, list, pick, onClose, phone, actions, offline 
 
 // Where the request for each dataset of the study stands, as far as the node says.
 export function AccessCard({ study, version, list }: { study: Study; version: StoredVersion; list: ReadList }) {
-  const me = version.study_version.members.find((m) => 'ls_aai_id' in m && m.ls_aai_id === session()?.person.sub)?.member;
-  const acceptance = version.acceptances.find((a) => a.member === me && a.version === version.version && a.digest === version.digest);
-  const rows = accessRows({
-    version,
-    nodes: study.nodes,
-    endsAt: study.facts.endsAt ?? version.study_version.ends_at,
-    list: list.list,
-    acceptedAt: acceptance ? String(acceptance.at) : null,
-    goesIn: study.facts.goesIn,
-    held: new Map([...study.mineHeld].map(([node, number]) => [node, { version: number, until: holdsUntil(study.view!, number), datasets: study.view!.versions.find((v) => v.version === number)!.study_version.nodes.find((n) => n.node === node)?.datasets ?? [] }])),
-    proposer: study.summary.role === 'proposer',
-    refusals: accessRefusals(study.runs, version),
-  });
+  const rows = accessOf(study, version, list);
   return (
     <Card>
       <h2 className="m-0 mb-2 text-[17px] leading-6 font-semibold">Access to data</h2>

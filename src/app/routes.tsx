@@ -13,6 +13,7 @@ const ExplorePage = lazy(() => import('../features/explore/ExplorePage'));
 const BuildPage = lazy(() => import('./BuildPage'));
 const AboutPage = lazy(() => import('./About'));
 const AccountPage = lazy(() => import('../features/account/AccountPage'));
+const DataYouCanUse = lazy(() => import('../features/studies/DataYouCanUse'));
 const StudiesPage = lazy(() => import('../features/studies/StudiesPage'));
 const StudyPage = lazy(() => import('../features/studies/StudyPage'));
 const NewStudyPage = lazy(() => import('../features/studies/NewStudyPage'));
@@ -71,7 +72,7 @@ export function AppRoutes() {
             element={
               <Screen name="Account">
                 <RequiresAccount title="Account" why="Sign in to see your profile and your keys.">
-                  <AccountPage />
+                  <AccountPage data={<Suspense fallback={<Spinner label="Reading your studies" />}><DataYouCanUse /></Suspense>} />
                 </RequiresAccount>
               </Screen>
             }

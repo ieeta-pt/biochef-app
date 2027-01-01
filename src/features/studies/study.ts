@@ -1,6 +1,6 @@
-import { byName, versionCells } from '../../core/approvals';
-import type { Cell, VersionCell } from '../../core/approvals';
-import { cellsNow, heldBefore, heldFor, newestOf } from '../../core/changeover';
+import { accessRows, byName, versionCells } from '../../core/approvals';
+import type { AccessRow, Cell, VersionCell } from '../../core/approvals';
+import { cellsNow, heldBefore, heldFor, holdsUntil, newestOf } from '../../core/changeover';
 import { inTurns } from '../../core/inTurns';
 import { KEPT_DAYS } from '../../core/results';
 import { accessSaid, checkRefusal, latestTasks, refusalReason, STILL } from '../../core/runs';
@@ -125,6 +125,25 @@ export const personName = (person: { binding_token: string; ls_aai_id: string })
 export const accepted = (version: StoredVersion, member: string) =>
   version.acceptances.some((a) => a.member === member && a.version === version.version && a.digest === version.digest);
 
+// How this person's access to each dataset of the newest version stands.
+export function accessOf(study: Study, version: StoredVersion, { list }: ReadList): AccessRow[] {
+  const { view, mineHeld, facts, summary } = study;
+  const me = version.study_version.members.find((m) => 'ls_aai_id' in m && m.ls_aai_id === session()?.person.sub)?.member;
+  const acceptance = version.acceptances.find((a) => a.member === me && a.version === version.version && a.digest === version.digest);
+  const dataIn = (number: number, node: string) => view!.versions.find((v) => v.version === number)!.study_version.nodes.find((n) => n.node === node)?.datasets ?? [];
+  return accessRows({
+    version,
+    nodes: study.nodes,
+    endsAt: facts.endsAt ?? version.study_version.ends_at,
+    list,
+    acceptedAt: acceptance ? String(acceptance.at) : null,
+    goesIn: facts.goesIn,
+    held: new Map([...mineHeld].map(([node, number]) => [node, { version: number, until: holdsUntil(view!, number), datasets: dataIn(number, node) }])),
+    proposer: summary.role === 'proposer',
+    refusals: accessRefusals(study.runs, version),
+  });
+}
+
 type VersionMember = StoredVersion['study_version']['members'][number];
 export const unsigned = (version: StoredVersion): VersionMember[] => version.study_version.members.filter((m) => !accepted(version, m.member));
 export const memberName = (m: VersionMember) => ('binding_token' in m ? personName(m) : m.member);
@@ -217,7 +236,7 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
     // Once it ended nobody joins, and the list of the studies has nothing to say of it.
     creating && version && (whole || !over) ? sinceVersion(summary.study_id, version, by) : undefined,
     !version && creating ? waitingFor(summary.study_id) : undefined,
-    summary.role === 'member' && inIt && !over ? keysIn(summary.study_id, version, sub).catch(notRead('How the keys stand in the study was not read', null)) : null,
+    (summary.role === 'member' || creating) && inIt && !over ? keysIn(summary.study_id, version, sub).catch(notRead('How the keys stand in the study was not read', null)) : null,
   ]);
   const facts: StudyFacts = {
     ...base,

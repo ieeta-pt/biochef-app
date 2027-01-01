@@ -117,7 +117,9 @@ export const toneOf = (state: Known): Tone =>
 // the runs in the coordinator.
 export type AccessRefusal = { node: string; datasets: string[]; reason: 'visa_missing' | 'access_revoked' };
 
-export type AccessRow = { node: string; dataset: string; title: string; state: string; tone: Tone; comment: string | null; note: string | null };
+// `until` is when an approved one ends, `asked` when the node was asked for one still waiting, and
+// `before` is what the note says of the version that still holds there.
+export type AccessRow = { node: string; dataset: string; title: string; state: string; tone: Tone; comment: string | null; note: string | null; until: string | null; asked: string | null; before: string | null };
 
 // For each dataset of the version, where the request for access stands. The node asks the data
 // access committee on behalf of the person when they accept the version; the editor only knows
@@ -140,7 +142,7 @@ export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt,
     const cell = nodes.find((c) => c.node === node) ?? { node, state: 'pending' as const, at: null, comment: null };
     const titles = list.nodes.find((n) => n.node === node)?.datasets ?? [];
     return datasets.map((dataset): AccessRow => {
-      const row = { node, dataset, title: titles.find((d) => d.id === dataset)?.title ?? dataset, comment: null, note: null };
+      const row = { node, dataset, title: titles.find((d) => d.id === dataset)?.title ?? dataset, comment: null, note: null, until: null, asked: null, before: null };
       const notAsked = (number: number): AccessRow => ({ ...row, state: `Not asked yet. ${node} asks when you sign version ${number}.`, tone: 'wait' });
       if (goesIn) return notAsked(goesIn);
       const refusal = refusals.find((r) => r.node === node && r.datasets.includes(dataset));
@@ -149,15 +151,16 @@ export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt,
       const before = held?.get(node);
       if (before?.datasets.includes(dataset) && (cell.state === 'pending' || cell.state === 'refused')) {
         const next = cell.state === 'refused' ? `${node} refused version ${version.version}.` : acceptedAt ? `Asked on ${shortDay(acceptedAt)} with version ${version.version}.` : `${node} asks again when you sign version ${version.version}.`;
-        return { ...row, state: `Approved until ${shortDay(before.until)}`, tone: 'ok', note: `${proposer ? '' : `${OWN_ACCESS(node)} `}With version ${before.version}. ${next}` };
+        const said = `With version ${before.version}. ${next}`;
+        return { ...row, state: `Approved until ${shortDay(before.until)}`, until: before.until, before: said, tone: 'ok', note: proposer ? said : `${OWN_ACCESS(node)} ${said}` };
       }
       switch (cell.state) {
         case 'approved':
-          return { ...row, state: `Approved until ${shortDay(endsAt)}`, tone: 'ok', note: proposer ? null : OWN_ACCESS(node) };
+          return { ...row, state: `Approved until ${shortDay(endsAt)}`, until: endsAt, tone: 'ok', note: proposer ? null : OWN_ACCESS(node) };
         case 'refused':
           return { ...row, state: 'Refused', tone: 'bad', comment: cell.comment };
         case 'pending':
-          return acceptedAt ? { ...row, state: `Asked on ${shortDay(acceptedAt)}`, tone: 'wait' } : notAsked(version.version);
+          return acceptedAt ? { ...row, state: `Asked on ${shortDay(acceptedAt)}`, asked: acceptedAt, tone: 'wait' } : notAsked(version.version);
         default:
           return { ...row, state: cellText(cell), tone: toneOf(cell.state) };
       }
