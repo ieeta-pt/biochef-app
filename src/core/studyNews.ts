@@ -31,8 +31,9 @@ export type News = { text: string; tone: 'ended' | 'waiting' | 'problem' | 'good
 
 export const longDay = (iso: string) =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+// Every month in three letters: en-GB writes Sept.
 export const shortDay = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('Sept', 'Sep');
 
 // "A", "A and B", "A, B and C".
 export const names = (list: string[]) => listed(list, Infinity);

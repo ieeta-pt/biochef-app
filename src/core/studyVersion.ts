@@ -19,6 +19,7 @@ export const VERSION_CHECK = {
   notIn: 'You are not in this version.',
   otherBrowser: 'Your keys for this study are in another browser. Bring them from your copy.',
   changed: 'It is not the draft you accepted.',
+  follows: 'It does not follow the version before it that the registry keeps.',
 };
 
 export const nodeKey = (ageKey: string) => sha256(new TextEncoder().encode(ageKey));
@@ -32,7 +33,7 @@ export async function nodeKeys(nodes: string[], listed: { node: string; encrypti
   return out;
 }
 
-const memberOf = (member: string, keys: Keys) => ({
+export const memberOf = (member: string, keys: Keys) => ({
   member,
   ls_aai_id: keys.ls_aai_id,
   signing_key: keys.signing_key,
@@ -96,17 +97,29 @@ export function changes(draft: Pick<DraftBody, 'goal' | 'nodes'>, version: Pick<
 }
 
 export type VersionCheck = { problem: string | null; changes: string[]; otherBrowser: boolean; member: string | null };
+type Stored = { digest: string; study_version: VersionDoc & { signature?: MemberSignature } };
+
+// A later version names the one before by its digest, and the same person signed both. What it changes
+// is said from that one, so it has to be the one it follows.
+async function follows(version: VersionDoc, before: Stored | undefined, key: MemberKey): Promise<boolean> {
+  if (version.version === 1) return !version.previous_digest;
+  if (!before || before.study_version.version !== version.version - 1) return false;
+  return (await versionDigest(before.study_version)) === version.previous_digest && verifyMember(key, before.study_version);
+}
 
 // The checks before a member is shown a version to sign. The first that fails is the answer.
 export async function checkVersion({
   id,
   stored,
+  before,
   draft,
   sub,
   mine,
 }: {
   id: string;
-  stored: { digest: string; study_version: VersionDoc & { signature?: MemberSignature } };
+  stored: Stored;
+  // The version before it, when it is not the first.
+  before?: Stored;
   draft: SignedDraft;
   sub: string;
   mine: { signingKey: MemberKey; resultKey: string } | null;
@@ -118,10 +131,12 @@ export async function checkVersion({
   if (version.study_id !== id || (await versionDigest(version)) !== stored.digest) return fail(VERSION_CHECK.study);
   const author = version.members.find((m) => m.member === version.proposer);
   if (!author?.signing_key || !sameKeys(author as Keys, { signingKey: draft.proposer.signing_key, resultKey: draft.proposer.result_key })) return fail(VERSION_CHECK.author);
+  if (!(await follows(version, before, draft.proposer.signing_key))) return fail(VERSION_CHECK.follows);
   const me = version.members.find((m) => m.ls_aai_id === sub);
   if (!me) return fail(VERSION_CHECK.notIn);
   if (!mine || !me.signing_key || !sameKeys(me as Keys, mine)) return fail(VERSION_CHECK.otherBrowser, { otherBrowser: true, member: me.member });
   const changed = changes(draft, version);
-  if (changed.length) return fail(VERSION_CHECK.changed, { changes: changed, member: me.member });
-  return { problem: null, changes: [], otherBrowser: false, member: me.member };
+  // Version 1 is of the draft each one accepted. A later one can change it, and says so.
+  if (changed.length && version.version === 1) return fail(VERSION_CHECK.changed, { changes: changed, member: me.member });
+  return { problem: null, changes: changed, otherBrowser: false, member: me.member };
 }
