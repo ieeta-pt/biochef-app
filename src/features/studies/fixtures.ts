@@ -1,10 +1,11 @@
 // Studies for the tests, made from the signed documents in core/signed/vectors.json.
 import { beforeEach, vi } from 'vitest';
 import type { AtNode, Decision } from '../../core/decisions';
-import { base64url, canonical } from '../../core/signed';
+import { base64url, canonical, keysNonce, versionDigest } from '../../core/signed';
 import V from '../../core/signed/vectors.json';
+import type { StoredKeys } from '../../services/keys/store';
 import type { ReadList, SiteList } from '../../services/siteList';
-import type { StoredVersion, StudySummary, StudyView } from '../../services/studies';
+import type { Acceptance, StoredVersion, StudySummary, StudyVersion, StudyView } from '../../services/studies';
 import { forgetFeed } from '../../services/studiesFeed';
 
 // The signed documents end on 30 June 2027, so the tests of the studies live in the January before it,
@@ -25,7 +26,8 @@ export const summary = (change: Partial<StudySummary> = {}): StudySummary => ({
   nodes: ['node-a'],
   proposer_name: 'Researcher A',
   latest_version: 1,
-  ends_at: V.version.ends_at,
+  // The registry writes the same moment in another way than the version does.
+  ends_at: V.version.ends_at.replace('Z', '+00:00'),
   ...change,
 });
 
@@ -66,3 +68,35 @@ export async function nodeKeys(names: string[]) {
 }
 
 export const at = (node: string, state: AtNode['state'], decisions: Decision[] = []): AtNode => ({ node, state, decisions });
+
+// The synthetic keys of a person of the vectors, as the browser keeps them.
+type Person = typeof V.people.a;
+export async function keptKeys(person: Person): Promise<StoredKeys> {
+  const signingKey = person.signing_key as StoredKeys['signingKey'];
+  return {
+    person: `${V.issuer}#${person.sub}`,
+    signing: await crypto.subtle.importKey('jwk', { ...person.signing_key, d: person.signing_private_d }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']),
+    result: await crypto.subtle.importKey('jwk', person.result_private_jwk, { name: 'X25519' }, false, ['deriveBits']),
+    signingKey,
+    resultKey: person.result_key,
+    nonce: await keysNonce(signingKey, person.result_key),
+    madeAt: '2026-12-20T10:00:00Z',
+    copySavedAt: null,
+    broughtAt: null,
+    bindingToken: person.binding_token,
+  };
+}
+
+// The version that follows one, signed by whoever created the study, with what the test changes in it.
+export async function versionAfter(before: StoredVersion, change: object = {}, stored: Partial<StoredVersion> = {}): Promise<StoredVersion> {
+  const { signature: _signature, ...body } = before.study_version;
+  const doc = { ...body, version: before.version + 1, previous_digest: before.digest, ...change };
+  const { signing } = await keptKeys(V.people.a);
+  const sig = base64url(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signing, canonical(doc))));
+  const signed = { ...doc, signature: { alg: 'ES256', sig } } as unknown as StudyVersion;
+  return { version: doc.version, digest: await versionDigest(signed as never), stored_at: '2027-01-09T10:00:00Z', study_version: signed, acceptances: [], nodes: signed.nodes.map((n) => at(n.node, 'pending')), ...stored };
+}
+
+// That a member accepted a version. Nothing checks its signature here.
+export const acceptanceOf = (version: StoredVersion, member: string, when = '2027-01-09T10:05:00Z') =>
+  ({ ...V.acceptance, version: version.version, digest: version.digest, member, at: when }) as unknown as Acceptance;

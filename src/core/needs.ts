@@ -44,11 +44,12 @@ export type NeedsStudy = {
   version: number | null;
   versionAt: string | null;
   signedByMe: boolean;
-  // Whoever created it, before version 1: who accepted and waits to be confirmed, how many were
-  // confirmed, and the invitations nobody used yet.
+  // Whoever created it: who accepted and waits to be confirmed. Before version 1, how many were
+  // confirmed, and the invitations nobody used yet. After it, who was confirmed since.
   asking: { name: string; at: string; digest: string }[];
   confirmed: number;
   invitationsOpen: number;
+  joining: string[];
   versionCells: Decided[];
   // The newest version of each workflow the nodes were asked about.
   workflows: { digest: string; name: string; version: number; withdrawn: boolean; cells: Decided[] }[];
@@ -102,7 +103,8 @@ function fromWorkflow(study: NeedsStudy, w: NeedsStudy['workflows'][number]): Ne
   if (yes.length > 0 && !nodes.some((c) => c.state === 'pending') && !ran)
     out.push({
       ...about,
-      id: `approved ${study.id} ${w.digest}`,
+      // Each version of the study has its own approvals.
+      id: `approved ${study.id}${(study.version ?? 1) > 1 ? ` v${study.version}` : ''} ${w.digest}`,
       kind: 'approved',
       title: `${last?.node ?? yes[0].node} approved ${label}`,
       text: nodes.length === 1 ? 'It can run now.' : `${listed(yes.map((c) => c.node), Infinity)} approved it, so it can run ${yes.length === nodes.length ? 'now' : 'there now'}.`,
@@ -220,7 +222,7 @@ export function needsOf(studies: NeedsStudy[], invitations: NeedsInvitation[], o
         title: `${person.name} accepted your invitation`,
         text: 'Compare their key code, and confirm them.',
         at: person.at,
-        ways: [{ label: 'Open the study', to: path(study.id) }],
+        ways: [{ label: 'Open the study', to: path(study.id, study.version === null ? '' : '/members') }],
         acts: true,
         confirm: { digest: person.digest },
       });
@@ -237,13 +239,26 @@ export function needsOf(studies: NeedsStudy[], invitations: NeedsInvitation[], o
         ways: [{ label: 'Read and sign it', to: path(study.id) }],
         acts: true,
       });
+    // Whoever was confirmed since goes in with the next version, that whoever created the study signs
+    // once nobody else waits to be confirmed.
+    if (study.version !== null && study.role === 'proposer' && !study.ended && study.joining.length > 0 && study.asking.length === 0)
+      out.push({
+        ...about,
+        id: `next ${study.id} ${study.version + 1} ${study.joining.join(' ')}`,
+        kind: 'sign',
+        title: `${listed(study.joining, Infinity)} ${study.joining.length === 1 ? 'goes' : 'go'} in with version ${study.version + 1}`,
+        text: `You confirmed them. Every member signs version ${study.version + 1}, and each node approves it again.`,
+        at: null,
+        ways: [{ label: 'Read and sign it', to: path(study.id, '/members') }],
+        acts: true,
+      });
     if (study.version !== null && !study.signedByMe && !study.ended)
       out.push({
         ...about,
         id: `sign ${study.id} ${study.version}`,
         kind: 'sign',
         title: `Sign version ${study.version} of ${study.name}`,
-        text: 'No node accepts it before every member signs it.',
+        text: study.version === 1 ? 'No node accepts it before every member signs it.' : 'No node accepts it before every member signs it. Until then each one goes on with the version it has.',
         at: study.versionAt,
         ways: [{ label: 'Read and sign it', to: path(study.id) }],
         acts: true,

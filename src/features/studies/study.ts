@@ -17,7 +17,7 @@ import { readRuns } from '../../services/runs';
 import { shared } from '../../services/studiesFeed';
 import type { Reader } from '../../services/studiesFeed';
 import { studies } from '../../services/studies';
-import type { MyInvitation, StoredVersion, StoredWorkflow, StudyDraft, StudySummary, StudyView } from '../../services/studies';
+import type { MyInvitation, StoredJoinRequest, StoredVersion, StoredWorkflow, StudyDraft, StudySummary, StudyView } from '../../services/studies';
 
 // Whoever waits to be confirmed sees when they accepted, and the key code they read out. It is the code
 // of the keys in this browser: from the registry, one that swapped the keys would swap the code too.
@@ -35,15 +35,20 @@ export type Study = {
   draft: StudyDraft;
   nodes: VersionCell[];
   facts: StudyFacts;
+  // For each node that has not approved the newest version, the one it approved before, which holds
+  // there until it does.
+  held: Map<string, number>;
   mine?: Mine;
   approvals?: Approvals[];
   // When each member who left did, by their LS Login ID. The registry says it only to whoever created the study.
   left?: Map<string, string>;
   // The person's own runs. Null when the coordinator did not answer: what the registry says still shows.
   runs?: Runs | null;
-  // Whoever created a study with no version: who accepted and waits to be confirmed, and how many were.
+  // For whoever created the study: who accepted and waits to be confirmed, how many were before
+  // version 1, and after it the names of who was confirmed since and goes in with the next one.
   asking?: { name: string; at: string; digest: string }[];
   confirmed?: number;
+  joining?: string[];
 };
 export type Runs = { jobs: Job[]; latest: Map<string, Map<string, Latest>>; access: Map<string, Latest>; checks: Map<string, RefusalCheck> };
 export const checkKey = (jobId: string, node: string) => `${jobId}/${node}`;
@@ -114,9 +119,30 @@ export const personName = (person: { binding_token: string; ls_aai_id: string })
 export const accepted = (version: StoredVersion, member: string) =>
   version.acceptances.some((a) => a.member === member && a.version === version.version && a.digest === version.digest);
 
+// A node approves one version at a time. One that has not approved the newest, or refused it, still
+// holds the last it approved; one that took back an approval holds none.
+export async function heldBefore(view: StudyView, newest: VersionCell[], listed: Listed): Promise<Map<string, number>> {
+  const held = new Map<string, number>();
+  const open = new Set(newest.filter((c) => c.state === 'pending' || c.state === 'refused').map((c) => c.node));
+  const older = [...view.versions].sort((a, b) => b.version - a.version).slice(1);
+  for (const version of older) {
+    if (!open.size) break;
+    for (const cell of await versionCells(version, listed)) {
+      if (!open.has(cell.node) || cell.state === 'pending' || cell.state === 'refused') continue;
+      open.delete(cell.node);
+      if (cell.state === 'approved') held.set(cell.node, version.version);
+    }
+  }
+  return held;
+}
+
 type VersionMember = StoredVersion['study_version']['members'][number];
 export const unsigned = (version: StoredVersion): VersionMember[] => version.study_version.members.filter((m) => !accepted(version, m.member));
 export const memberName = (m: VersionMember) => ('binding_token' in m ? personName(m) : m.member);
+
+// Whether someone is in a version. Who only gets results is in it without their LS Login ID, so with one
+// of those nobody can be said to be out.
+const isIn = (version: StoredVersion, sub: string | undefined) => version.study_version.members.some((m) => !('ls_aai_id' in m) || m.ls_aai_id === sub);
 
 export function signedByMe(version: StoredVersion, sub: string | undefined): boolean {
   const me = version.study_version.members.find((m) => 'ls_aai_id' in m && m.ls_aai_id === sub);
@@ -126,26 +152,36 @@ export function signedByMe(version: StoredVersion, sub: string | undefined): boo
   return accepted(version, me.member);
 }
 
+const askingOf = (requests: StoredJoinRequest[]): NonNullable<Study['asking']> =>
+  requests.filter((r) => !r.accepted && r.left_at === null).map((r) => ({ name: personName(r.join_request), at: r.join_request.at, digest: r.digest }));
+
 async function waitingFor(id: string): Promise<{ waiting: StudyFacts['waiting']; asking: Study['asking']; confirmed: number }> {
   const [requests, invitations] = await Promise.all([studies.joinRequests(id), studies.invitations(id)]);
-  const asking = requests.filter((r) => !r.accepted && r.left_at === null);
+  const asking = askingOf(requests);
   return {
     confirmed: requests.filter((r) => r.accepted && r.left_at === null).length,
     waiting: { toConfirm: asking.length, notUsed: invitations.filter((i) => i.state === 'sent' || i.state === 'not_sent').length },
-    asking: asking.map((r) => ({ name: personName(r.join_request as { ls_aai_id: string; binding_token: string }), at: (r.join_request as { at: string }).at, digest: r.digest })),
+    asking,
   };
 }
 
-// Without it the members still show.
-const whoLeft = (id: string): Promise<Study['left']> =>
-  studies.joinRequests(id).then(
-    (requests) => new Map(requests.flatMap((r) => (r.left_at === null ? [] : [[r.join_request.ls_aai_id, r.left_at] as const]))),
+// What changed in the people since the newest version was signed. Without it the members still show.
+const sinceVersion = (id: string, version: StoredVersion, by: Reader): Promise<Pick<Study, 'asking' | 'joining' | 'left'>> =>
+  feed(`requests ${id}`, () => studies.joinRequests(id), by).then(
+    (requests) => ({
+      asking: askingOf(requests),
+      joining: requests.filter((r) => r.accepted && r.left_at === null && !listed(version, r)).map((r) => personName(r.join_request)),
+      left: new Map(requests.flatMap((r) => (r.left_at === null ? [] : [[r.join_request.ls_aai_id, r.left_at] as const]))),
+    }),
     (error: unknown) => {
       if (error instanceof NeedsLogin) throw error;
-      console.warn('Who left the study was not read', error);
-      return undefined;
+      console.warn('Who joined or left the study since its version was not read', error);
+      return {};
     },
   );
+// Whether a version has someone with the keys of their request: with new ones they go in with the next.
+const listed = (version: StoredVersion, { join_request: { result_key, ls_aai_id } }: StoredJoinRequest) =>
+  version.study_version.members.some((m) => m.result_key === result_key && (!('ls_aai_id' in m) || m.ls_aai_id === ls_aai_id));
 
 // `whole` is for the page of one study. The list of the studies says only what is happening, and for
 // that it is enough to check the newest version of each workflow the nodes were asked about.
@@ -157,20 +193,21 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
     const request = requests.find((r) => r.left_at === null)?.join_request;
     const same = request && keys?.nonce === (await keysNonce(request.signing_key, request.result_key));
     const mine = request && { at: request.at, code: same ? keys!.code : null };
-    return { summary, view: null, draft, nodes: rows, facts: { ...base, endsAt: summary.ends_at, signedByMe: true, nodes: rows, workflows: 0 }, mine };
+    return { summary, view: null, draft, nodes: rows, held: new Map(), facts: { ...base, endsAt: summary.ends_at, signedByMe: true, nodes: rows, workflows: 0 }, mine };
   }
   const view = await feed(`view ${summary.study_id}`, () => studies.view(summary.study_id), by);
   const version = latest(view);
-  const listed = { nodes: nodes.list.nodes, expired: nodes.expired };
-  const rows = version ? await versionCells(version, listed) : [];
+  const inList = { nodes: nodes.list.nodes, expired: nodes.expired };
+  const rows = version ? await versionCells(version, inList) : [];
+  const held = await heldBefore(view, rows, inList);
   const workflows = view.workflows.filter((w) => w.study_version === version?.version);
   const newest = () => byName(workflows.map((stored) => ({ stored }))).map(({ main }) => main.stored).filter((w) => !w.withdrawn && w.asked_at !== null);
   const approvals = version
-    ? await Promise.all((whole ? workflows : newest()).map(async (stored) => ({ stored, ...(await workflowCells(stored, version, listed)) })))
+    ? await Promise.all((whole ? workflows : newest()).map(async (stored) => ({ stored, ...(await workflowCells(stored, version, inList)) })))
     : [];
   const reading = version
     ? feed(`runs ${summary.study_id}`, () => readRuns(summary.study_id), by).then(
-        (jobs) => runsFrom(jobs, workflows.map((w) => w.digest), listed),
+        (jobs) => runsFrom(jobs, workflows.map((w) => w.digest), inList),
         (error: unknown) => {
           if (error instanceof NeedsLogin) throw error;
           console.warn('The runs were not read', error);
@@ -179,17 +216,21 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
       )
     : undefined;
   const creating = summary.role === 'proposer';
-  const [runs, left, people] = await Promise.all([
+  const over = ended({ endsAt: view.end?.ends_at ?? summary.ends_at }, new Date());
+  const sub = session()?.person.sub;
+  const [runs, since, people] = await Promise.all([
     reading,
-    whole && version && creating ? whoLeft(summary.study_id) : undefined,
+    // Once it ended nobody joins, and the list of the studies has nothing to say of it.
+    creating && version && (whole || !over) ? sinceVersion(summary.study_id, version, by) : undefined,
     !version && creating ? waitingFor(summary.study_id) : undefined,
   ]);
   const facts: StudyFacts = {
     ...base,
-    runs: runs ? runFacts(runs, session()?.person.sub) : undefined,
+    runs: runs ? runFacts(runs, sub) : undefined,
     version: version?.version ?? null,
     endsAt: view.end?.ends_at ?? summary.ends_at,
-    signedByMe: version ? signedByMe(version, session()?.person.sub) : true,
+    signedByMe: version ? signedByMe(version, sub) : true,
+    goesIn: summary.role === 'member' && version && !isIn(version, sub) ? version.version + 1 : undefined,
     unsigned: version ? unsigned(version).map(memberName) : [],
     nodes: rows,
     workflows: workflows.filter((w) => !w.withdrawn).length,
@@ -198,7 +239,7 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
       main.stored.withdrawn ? [] : [{ name, nodes: main.cells.flatMap(({ node, state }) => (state === 'not sent' ? [] : [{ node, state }])) }],
     ),
   };
-  return { summary, view, draft: view.draft, nodes: rows, facts, approvals, runs, left, asking: people?.asking, confirmed: people?.confirmed };
+  return { summary, view, draft: view.draft, nodes: rows, held, facts, approvals, runs, left: since?.left, asking: people?.asking ?? since?.asking, confirmed: people?.confirmed, joining: since?.joining };
 }
 
 export type Loaded = { studies: (Study | Unread)[]; nodes: ReadList; invitations: MyInvitation[] };

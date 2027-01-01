@@ -150,7 +150,7 @@ export function InviteCard({ nodes, onAnswered }: { nodes: ReadList; onAnswered:
   const steps = [
     `You ask to join as ${me?.name ?? me?.sub ?? 'yourself'}, signed with the key kept in this browser. ${inviter} gets that name and your public keys.`,
     `${inviter} asks you for your key code, by phone or message, to be sure it is you, and confirms you.`,
-    `${inviter} signs version 1 of the study with you in it. You read it here and sign it too.`,
+    `${inviter} signs a version of the study with you in it. You read it here and sign it too.`,
     `${names(nodeNames)} ${nodeNames.length === 1 ? 'decides' : 'each decide'}. From then on you run workflows in ${nodeNames.length === 1 ? 'it' : 'them'} from here.`,
   ];
   const decline = async () => {

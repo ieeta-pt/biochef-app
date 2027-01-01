@@ -17,6 +17,7 @@ const study = (change: Partial<NeedsStudy> = {}): NeedsStudy => ({
   asking: [],
   confirmed: 1,
   invitationsOpen: 0,
+  joining: [],
   versionCells: [{ node: 'Node A', state: 'approved', at: '2027-01-03T10:00:00Z' }],
   workflows: [{ digest: 'w', name: 'Counts', version: 1, withdrawn: false, cells: [{ node: 'Node A', state: 'pending', at: null }] }],
   names: new Map([['w', 'Counts, version 1']]),
@@ -49,10 +50,20 @@ describe('what needs the person', () => {
   it('says who accepted and waits to be confirmed, and leads to the people of the study', () => {
     const need = one(study({ role: 'proposer', version: null, versionCells: [], workflows: [], asking: [{ name: 'Researcher B', at: '2027-01-08T09:00:00Z', digest: 'sha256:j' }] }));
     expect(need).toMatchObject({ kind: 'confirm', title: 'Researcher B accepted your invitation', ways: [{ to: '/studies/s1' }], acts: true, confirm: { digest: 'sha256:j' }, at: '2027-01-08T09:00:00Z' });
+    // Once the study has a version, its people are with its versions.
+    expect(one(study({ role: 'proposer', asking: [{ name: 'Researcher B', at: '2027-01-08T09:00:00Z', digest: 'sha256:j' }], joining: ['Researcher C'] })).ways).toEqual([{ label: 'Open the study', to: '/studies/s1/members' }]);
+  });
+
+  it('asks whoever created the study to sign the next version for who was confirmed since, once nobody waits to be confirmed', () => {
+    const need = one(study({ role: 'proposer', joining: ['Researcher C'] }));
+    expect(need).toMatchObject({ kind: 'sign', id: 'next s1 2 Researcher C', title: 'Researcher C goes in with version 2', text: 'You confirmed them. Every member signs version 2, and each node approves it again.', ways: [{ label: 'Read and sign it', to: '/studies/s1/members' }], acts: true });
+    expect(one(study({ role: 'proposer', joining: ['Researcher C', 'Researcher D'] })).title).toBe('Researcher C and Researcher D go in with version 2');
+    expect(kinds(study({ role: 'proposer', joining: ['Researcher C'], ended: true }))).toEqual([]);
   });
 
   it('asks to sign a version until it is signed, and not once the study ended', () => {
     expect(one(study({ signedByMe: false }))).toMatchObject({ kind: 'sign', title: 'Sign version 1 of Rare variants', ways: [{ label: 'Read and sign it', to: '/studies/s1' }], acts: true });
+    expect(one(study({ signedByMe: false, version: 2 })).text).toBe('No node accepts it before every member signs it. Until then each one goes on with the version it has.');
     expect(kinds(study({ signedByMe: false, ended: true }))).toEqual([]);
   });
 

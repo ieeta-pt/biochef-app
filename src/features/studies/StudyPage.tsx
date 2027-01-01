@@ -20,6 +20,7 @@ import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
 import { AccessCard, CellPanel, gridWidth, StudyWorkflows } from './Approvals';
 import type { Chosen } from './Approvals';
+import { MembersAndDates, NotInYet } from './MembersAndDates';
 import { MemberSign, ProposerSign, WhoSigned } from './SignVersion';
 import { StudyPeople } from './StudyPeople';
 import { NewsLine, NodeMarks, NotUpdated } from './parts';
@@ -215,6 +216,7 @@ function Signed({ study: read, version, nodes, reload, narrow }: { study: Study;
     <div className="flex flex-wrap items-start gap-4">
       <div className="flex grow-[999] basis-0 flex-col gap-4" style={{ minWidth: `min(100%, ${gridWidth(study.nodes.length)}px)` }}>
         <NewsLine news={news(study)} />
+        {study.facts.goesIn && !over && <NotInYet study={study} version={study.facts.goesIn} />}
         {!study.facts.signedByMe && !over && <MemberSign study={study} version={version} onSigned={reload} />}
         {!approved && <NodeDecisions study={study} version={version} nodes={nodes} />}
         {study.runs === null && <RunsMissing />}
@@ -244,14 +246,15 @@ function Members({ study, nodes, reload }: { study: Study; nodes: ReadList; relo
           key: m.member,
           name: 'binding_token' in m ? personName(m) : m.member,
           role: proposer ? 'Created it, runs workflows' : 'Runs workflows',
-          signed: left ? `Left on ${longDay(left)}` : signed ? `Signed version ${version.version}` : `Has not signed version ${version.version} yet`,
+          signed: left ? `Left on ${longDay(left)}` : signed ? `Signed version ${version.version}` : `Hasn’t signed version ${version.version} yet`,
           late: !signed && !left,
         };
       })
     : [{ key: 'proposer', name: personName(study.draft.proposer), role: 'Created it, runs workflows', signed: 'Not signed yet', late: true }];
   const me = version && !signedByMe(version, session()?.person.sub);
+  const mine = study.summary.role === 'proposer';
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,380px)] items-start gap-4 max-[1100px]:grid-cols-1">
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,440px)] items-start gap-4 max-[1100px]:grid-cols-1">
       <div className="flex min-w-0 flex-col gap-4">
         <Section title={version ? `Study version ${version.version}` : 'The draft'}>
           <dl className="m-0 flex flex-col gap-3">
@@ -296,7 +299,8 @@ function Members({ study, nodes, reload }: { study: Study; nodes: ReadList; relo
         {version && <NodeDecisions study={study} version={version} nodes={nodes} />}
       </div>
       <div className="flex min-w-0 flex-col gap-4">
-      <Section title="Members">
+      {version && mine ? <MembersAndDates study={study} reload={reload} /> : <Section title="Members">
+        {study.facts.goesIn && <p className="m-0 mb-2 text-sm text-warn">You go in with version {study.facts.goesIn}.</p>}
         {me && <p className="m-0 mb-2 text-sm text-warn">You have not signed this version yet.</p>}
         <ul className="m-0 list-none p-0">
           {people.map((p) => (
@@ -307,8 +311,8 @@ function Members({ study, nodes, reload }: { study: Study; nodes: ReadList; relo
             </li>
           ))}
         </ul>
-      </Section>
-      {version && study.summary.role === 'proposer' && <EndStudy study={study} onEnded={reload} />}
+      </Section>}
+      {version && mine && <EndStudy study={study} onEnded={reload} />}
       {study.summary.role === 'member' && <LeaveStudy study={study} />}
       </div>
     </div>

@@ -14,6 +14,9 @@ export type StudyFacts = {
   endsAt: string | null;
   version: number | null;
   signedByMe: boolean;
+  // Someone confirmed since the newest version was signed is in the study and in no version yet. It is
+  // the number of the one they go in with.
+  goesIn?: number;
   // The others in the newest version who have not signed it, by name. No node accepts it before they do.
   unsigned?: string[];
   nodes: NodeStanding[];
@@ -34,6 +37,9 @@ export const longDay = (iso: string) =>
 // Every month in three letters: en-GB writes Sept.
 export const shortDay = (iso: string) =>
   new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('Sept', 'Sep');
+
+// "17 Dec", where the year is of no use.
+export const dayMonth = (iso: string) => shortDay(iso).replace(/ \d{4}$/, '');
 
 // "A", "A and B", "A, B and C".
 export const names = (list: string[]) => listed(list, Infinity);
@@ -95,6 +101,7 @@ export function studyNews(facts: StudyFacts, now: Date): News {
   if (facts.version === null && facts.role === 'proposer') return { text: notSigned(facts.waiting), tone: 'waiting' };
   if (facts.role === 'pending') return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to confirm you`, tone: 'waiting' };
   if (facts.version === null) return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to sign version 1`, tone: 'waiting' };
+  if (facts.goesIn) return { text: `Waiting for ${facts.proposerName ?? 'whoever created the study'} to sign version ${facts.goesIn}, with you in it`, tone: 'waiting' };
   if (!facts.signedByMe && facts.role === 'proposer') return { text: 'Your acceptance is missing', tone: 'problem' };
   if (!facts.signedByMe) return { text: `Waiting for you to sign version ${facts.version}`, tone: 'waiting' };
 

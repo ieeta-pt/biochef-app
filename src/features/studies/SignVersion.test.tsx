@@ -240,7 +240,7 @@ describe('whoever created the study', () => {
     expect(screen.getAllByText('You sign the version, and that you accept it.').length).toBeGreaterThan(0);
     expect(screen.getByText('You did not confirm Researcher B in this browser. Compare their key code before you sign.')).toBeTruthy();
     expect(screen.getByText(V.people.b.key_code)).toBeTruthy();
-    expect(screen.getByText(/Once version 1 is signed, nobody else joins this study/)).toBeTruthy();
+    expect(screen.getByText('Whoever you confirm later goes in with a new version, that everyone signs and each node approves again.')).toBeTruthy();
     fireEvent.click(box());
     expect(box().checked).toBe(true);
     expect(screen.getByRole('button', { name: 'Sign version 1 and send it' }).hasAttribute('disabled')).toBe(true);

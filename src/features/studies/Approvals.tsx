@@ -66,7 +66,8 @@ function RowMenu({ row, actions }: { row: Row; actions: Actions }) {
 
 // A workflow that at least one node approved runs from its page, until the study ends.
 function RunIt({ study, row }: { study: Study; row: Row }) {
-  const runs = !row.a.stored.withdrawn && row.a.stored.asked_at !== null && row.a.cells.some((c) => c.state === 'approved') && !ended(study.facts, new Date());
+  // Someone in no version yet runs nothing.
+  const runs = !study.facts.goesIn && !row.a.stored.withdrawn && row.a.stored.asked_at !== null && row.a.cells.some((c) => c.state === 'approved') && !ended(study.facts, new Date());
   if (!runs) return null;
   return (
     <Link
@@ -357,6 +358,7 @@ export function AccessCard({ study, version, list }: { study: Study; version: St
     endsAt: study.facts.endsAt ?? version.study_version.ends_at,
     list: list.list,
     acceptedAt: acceptance ? String(acceptance.at) : null,
+    goesIn: study.facts.goesIn,
     proposer: study.summary.role === 'proposer',
     refusals: accessRefusals(study.runs, version),
   });

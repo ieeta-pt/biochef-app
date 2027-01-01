@@ -103,11 +103,13 @@ function targetOf(summary: StudySummary, view: StudyView, needed: string[], node
   const me = session()?.person.sub;
   const all = signed?.members ?? [];
   const isMe = (m: (typeof all)[number]) => 'ls_aai_id' in m && m.ls_aai_id === me;
+  // Who only gets results is in the version with no LS Login ID, and the registry takes no workflow from
+  // them. When everyone in it has one, this person was confirmed after it was signed.
+  const out = all.some(isMe) ? null : all.every((m) => 'ls_aai_id' in m) ? `You go in with version ${target.version + 1}, that ${summary.proposer_name ?? 'whoever created it'} signs.` : 'You only get results in this study.';
   const fits = fitsTypes(view, target.version, needed, nodes, rules);
   return {
     ...target,
-    // Who only gets results is in the version with no LS Login ID, and the registry takes no workflow from them.
-    why: !all.some(isMe) ? 'You only get results in this study.' : fits ? null : `Its nodes have no ${typesText(needed)}, so it can’t run this.`,
+    why: out ?? (fits ? null : `Its nodes have no ${typesText(needed)}, so it can’t run this.`),
     members: all
       .filter((m) => !isMe(m))
       .map((m) => ({ name: nameIn(m), role: m.member === signed?.proposer ? 'Created it, runs workflows' : 'ls_aai_id' in m ? 'Runs workflows' : 'Gets results' })),

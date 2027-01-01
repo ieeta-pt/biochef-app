@@ -348,13 +348,14 @@ describe('whoever created the study ends it', () => {
   it('sees which member left, and when, in place of what they signed', async () => {
     svc.requests = [{ digest: 'sha256:r', role: 'runs_jobs', accepted: true, left_at: '2026-12-28T14:10:00Z', join_request: V.join_request }];
     await open(members);
-    expect(screen.getByText('Left on 28 December 2026')).toBeTruthy();
+    expect(screen.getByText('Left on 28 December 2026. They go out with version 2.')).toBeTruthy();
     cleanup();
     // Without the answer, the page still shows.
     svc.requestsFail = true;
     await open(members);
     expect(screen.queryByText(/^Left on/)).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Members' })).toBeTruthy();
+    expect(screen.getByText('Who joined since did not load. The studies registry answered 500.')).toBeTruthy();
+    expect(screen.getByText('Researcher B')).toBeTruthy();
   });
 
   it('sends them to their account when this browser has no keys', async () => {

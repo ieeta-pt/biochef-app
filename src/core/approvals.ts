@@ -119,13 +119,15 @@ export type AccessRow = { node: string; dataset: string; title: string; state: s
 // For each dataset of the version, where the request for access stands. The node asks the data
 // access committee on behalf of the person when they accept the version; the editor only knows
 // what the node says.
-export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt, refusals = [] }: {
+export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt, goesIn, refusals = [] }: {
   version: { version: number; study_version: { nodes: { node: string; datasets: string[] }[] } };
   // What each node decided about the version.
   nodes: Cell[];
   endsAt: string;
   list: { nodes: { node: string; datasets: { id: string; title: string }[] }[] };
   acceptedAt: string | null;
+  // The version someone in none yet goes in with. No node was asked anything for them.
+  goesIn?: number;
   proposer: boolean;
   refusals?: AccessRefusal[];
 }): AccessRow[] {
@@ -134,6 +136,8 @@ export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt,
     const titles = list.nodes.find((n) => n.node === node)?.datasets ?? [];
     return datasets.map((dataset): AccessRow => {
       const row = { node, dataset, title: titles.find((d) => d.id === dataset)?.title ?? dataset, comment: null, note: null };
+      const notAsked = (number: number): AccessRow => ({ ...row, state: `Not asked yet. ${node} asks when you sign version ${number}.`, tone: 'wait' });
+      if (goesIn) return notAsked(goesIn);
       const refusal = refusals.find((r) => r.node === node && r.datasets.includes(dataset));
       if (refusal?.reason === 'visa_missing') return { ...row, state: 'Your access is not approved yet', tone: 'wait' };
       if (refusal?.reason === 'access_revoked') return { ...row, state: 'Your access was taken back', tone: 'bad' };
@@ -143,9 +147,7 @@ export function accessRows({ version, nodes, list, acceptedAt, proposer, endsAt,
         case 'refused':
           return { ...row, state: 'Refused', tone: 'bad', comment: cell.comment };
         case 'pending':
-          return acceptedAt
-            ? { ...row, state: `Asked on ${shortDay(acceptedAt)}`, tone: 'wait' }
-            : { ...row, state: `Not asked yet. ${node} asks when you sign version ${version.version}.`, tone: 'wait' };
+          return acceptedAt ? { ...row, state: `Asked on ${shortDay(acceptedAt)}`, tone: 'wait' } : notAsked(version.version);
         default:
           return { ...row, state: cellText(cell), tone: toneOf(cell.state) };
       }

@@ -126,6 +126,13 @@ describe('access to data', () => {
     ]);
   });
 
+  it('says that no node was asked for someone in no version yet, whatever the nodes decided for the others', () => {
+    expect(rows([cell('node-a', 'approved'), cell('node-b', 'pending')], { acceptedAt: null, goesIn: 2 }).map((r) => r.state)).toEqual([
+      'Not asked yet. node-a asks when you sign version 2.',
+      'Not asked yet. node-b asks when you sign version 2.',
+    ]);
+  });
+
   it('says what a refused run said about access, before what the node decided', () => {
     const refusals = [{ node: 'node-a', datasets: ['node-a-reads'], reason: 'visa_missing' as const }, { node: 'node-b', datasets: ['node-b-exomes'], reason: 'access_revoked' as const }];
     expect(rows([cell('node-a', 'approved'), cell('node-b', 'approved')], { refusals }).map((r) => r.state)).toEqual(['Your access is not approved yet', 'Your access was taken back']);

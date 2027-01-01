@@ -58,8 +58,10 @@ export function nextBody({ before, digest, used, people, out, endsAt, data, keys
   };
 }
 
-// One thing that is not the same in two versions, said in a title and a line under it.
-export type Change = { title: string; text: string };
+// One thing that is not the same in two versions, said in a title and a line under it, and the field
+// of the document it comes from.
+export type Change = { field: string; title: string; text: string };
+type Said = Omit<Change, 'field'>;
 
 const same = (a: unknown, b: unknown) => {
   const [x, y] = [canonical({ value: a ?? null }), canonical({ value: b ?? null })];
@@ -70,10 +72,10 @@ const day = (at: string | null | undefined) => (at ? `on ${shortDay(at)}` : 'wit
 // The same person with the other role: only the result key says so, because one side has no LS Login ID.
 const roleOnly = (was: Member, now: Member) => isRunner(was) !== isRunner(now) && was.result_key === now.result_key;
 
-function membersChanged(before: VersionDoc, after: VersionDoc, nameOf: (m: Member) => string): Change[] {
+function membersChanged(before: VersionDoc, after: VersionDoc, nameOf: (m: Member) => string): Said[] {
   const role = (m: Member) => (isRunner(m) ? 'Runs workflows' : 'Gets results');
-  const joins: Change[] = [];
-  const stays: Change[] = [];
+  const joins: Said[] = [];
+  const stays: Said[] = [];
   for (const m of after.members) {
     const was = before.members.find((b) => b.member === m.member);
     if (!was || was.ls_aai_id !== m.ls_aai_id) {
@@ -87,17 +89,17 @@ function membersChanged(before: VersionDoc, after: VersionDoc, nameOf: (m: Membe
     } else if (!same(was, m)) throw new UnreadField(unknownText(`something else about ${nameOf(m)}`));
   }
   const stillIn = (m: Member) => after.members.some((a) => a.member === m.member && (a.ls_aai_id === m.ls_aai_id || roleOnly(m, a)));
-  const leaves = before.members.filter((m) => !stillIn(m)).map((m): Change => ({
+  const leaves = before.members.filter((m) => !stillIn(m)).map((m): Said => ({
     title: `${nameOf(m)} goes out`,
     text: `A node that has version ${after.version} takes nothing more from them, and sends them no result.`,
   }));
   return [...joins, ...leaves, ...stays];
 }
 
-function nodesChanged(before: VersionDoc, after: VersionDoc, titleOf: TitleOf): Change[] {
+function nodesChanged(before: VersionDoc, after: VersionDoc, titleOf: TitleOf): Said[] {
   const called = (node: string, ids: string[]) => names(ids.map((id) => titleOf(node, id) ?? id));
   return [
-    ...after.nodes.flatMap((n): Change[] => {
+    ...after.nodes.flatMap((n): Said[] => {
       const was = before.nodes.find((b) => b.node === n.node);
       if (!was) return [{ title: `${n.node} is asked to take part`, text: n.datasets.length ? `With ${called(n.node, n.datasets)}` : 'With no data' }];
       const added = n.datasets.filter((id) => !was.datasets.includes(id));
@@ -109,7 +111,7 @@ function nodesChanged(before: VersionDoc, after: VersionDoc, titleOf: TitleOf): 
         ...(same({ ...was, datasets: [], encryption_key: '' }, { ...n, datasets: [], encryption_key: '' }) ? [] : (() => { throw new UnreadField(unknownText(`something else about ${n.node}`)); })()),
       ];
     }),
-    ...before.nodes.filter((b) => !after.nodes.some((n) => n.node === b.node)).map((b): Change => ({ title: `${b.node} is not in it any more`, text: 'Nothing new goes there from the editor. What it approved before holds there until it ends.' })),
+    ...before.nodes.filter((b) => !after.nodes.some((n) => n.node === b.node)).map((b): Said => ({ title: `${b.node} is not in it any more`, text: 'Nothing new goes there from the editor. What it approved before holds there until it ends.' })),
   ];
 }
 
@@ -117,7 +119,7 @@ function nodesChanged(before: VersionDoc, after: VersionDoc, titleOf: TitleOf): 
 // that nothing here reads stops it, so that nothing is signed without being said.
 export function versionChanges(before: VersionDoc, after: VersionDoc, nameOf: (m: Member) => string, titleOf: TitleOf = () => undefined): Change[] {
   // The one before may have been written with a field this page does not know.
-  const read: Record<string, () => Change[]> = {
+  const read: Record<string, () => Said[]> = {
     study_id: () => { throw new VersionProblem('The two versions are of different studies.'); },
     proposer: () => { throw new VersionProblem('It says that someone else created the study.'); },
     members: () => membersChanged(before, after, nameOf),
@@ -138,6 +140,6 @@ export function versionChanges(before: VersionDoc, after: VersionDoc, nameOf: (m
   return fields.flatMap((field) => {
     if (same(was[field], now[field])) return [];
     if (!read[field]) throw new UnreadField(unknownText(field));
-    return read[field]();
+    return read[field]().map((said) => ({ field, ...said }));
   });
 }

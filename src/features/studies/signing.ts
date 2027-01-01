@@ -4,20 +4,20 @@ import { digest, studyId, verifyMember, versionDigest } from '../../core/signed'
 import type { MemberKey, MemberSignature } from '../../core/signed';
 import { endsAt } from '../../core/studyDraft';
 import { longDay, names } from '../../core/studyNews';
-import { acceptanceBody, checkVersion, nodeKeys, sameDoc, sameKeys, VERSION_CHECK, VersionProblem, versionBody } from '../../core/studyVersion';
+import { acceptanceBody, checkVersion, iso, nodeKeys, sameDoc, sameKeys, VERSION_CHECK, VersionProblem, versionBody } from '../../core/studyVersion';
 import type { Keys, SignedDraft, VersionCheck } from '../../core/studyVersion';
 import { UnreadField, versionWords } from '../../core/studyWords';
 import type { VersionDoc, Words } from '../../core/studyWords';
-import { ApiError, NeedsLogin, refused } from '../../services/http';
+import { NeedsLogin, refused } from '../../services/http';
 import { currentKeys, sign } from '../../services/keys';
 import { session } from '../../services/login/login';
 import { readSiteList, SiteListExpired } from '../../services/siteList';
-import type { SiteList } from '../../services/siteList';
+import type { ReadList, SiteList } from '../../services/siteList';
 import { studies } from '../../services/studies';
 import type { Acceptance, StoredJoinRequest, StoredVersion, StudyVersion } from '../../services/studies';
 import { keptConfirmed, keptPlan, keptSigned } from '../../services/studies/kept';
-import { toCompare } from './people';
-import type { Asking } from './people';
+import { peopleFrom, toCompare } from './people';
+import type { Asking, People } from './people';
 import { accepted, latest, personName } from './study';
 import type { Study } from './study';
 
@@ -27,14 +27,13 @@ export const SIGN_WORDS = {
   notTheDigest:
     'The studies registry gave back another digest than the one of the version you signed, so BioChef stopped here. Your acceptance was not sent. Try again later, and tell whoever runs BioChef if it happens again.',
   acceptanceMissing: 'Your acceptance is missing',
-  closed: 'Once version 1 is signed, nobody else joins this study in this editor.',
+  later: 'Whoever you confirm later goes in with a new version, that everyone signs and each node approves again.',
   notConfirmedHere: (name: string) => `You did not confirm ${name} in this browser. Compare their key code before you sign.`,
-  unanswered: (who: string[]) =>
-    `${names(who)} ${who.length === 1 ? 'has' : 'have'} not answered yet. Without them, they are not in the study.`,
+  unanswered: (who: string[]) => `${names(who)} ${who.length === 1 ? 'has' : 'have'} not answered yet, so ${who.length === 1 ? 'that person is' : 'they are'} not in version 1.`,
   ended: (day: string) => `The end you chose, ${longDay(day)}, has passed. Choose a later one.`,
-  answered: (who: string) => `${who} accepted in the meantime. Confirm or refuse them in People, and then sign.`,
   toConfirm: (who: string[]) => `Confirm or refuse ${names(who)} first.`,
-  newKeys: (who: string[]) => `${names(who)} ${who.length === 1 ? 'has' : 'have'} new keys. Confirm them, or take ${who.length === 1 ? 'that person' : 'them'} out, and then sign.`,
+  newKeys: (who: string[]) => `${names(who)} ${who.length === 1 ? 'has' : 'have'} new keys. Confirm them, or refuse them, and then sign.`,
+  passed: 'That end day has passed. Choose today or a later day.',
   over: (day: string) => `The study ended on ${longDay(day)}. Choose a later day for it to go on.`,
   nothing: 'Nothing changed, so there is nothing to sign.',
 };
@@ -59,8 +58,8 @@ export type Proposing = {
   choose: string | null;
   // Confirmed in the registry, but not in this browser: compared again before signing.
   compare: Asking[];
-  // Invitations and addresses nobody answered, canceled when version 1 is signed.
-  unanswered: { email: string; invitation: string | null }[];
+  // The addresses of who has not answered. They can still accept, for the version after.
+  unanswered: string[];
   // The others in the version, in order, for what happens next.
   others: string[];
   body: VersionDoc | null;
@@ -95,10 +94,7 @@ export async function loadProposing(study: Study, now = new Date()): Promise<Pro
   for (const person of compare) problems.push(SIGN_WORDS.notConfirmedHere(person.name));
 
   const plan = keptPlan.read(id);
-  const unanswered = [
-    ...invitations.filter((i) => i.state === 'sent' || i.state === 'not_sent').map((i) => ({ email: i.email ?? 'An address that was deleted', invitation: i.invitation_id })),
-    ...(plan?.emails ?? []).map((email) => ({ email, invitation: null })),
-  ];
+  const unanswered = [...invitations.filter((i) => i.state === 'sent' || i.state === 'not_sent').map((i) => i.email ?? 'An address that was deleted'), ...(plan?.emails ?? [])];
   const nodes = draft.nodes.map((n) => n.node);
   let body: VersionDoc | null = null;
   let words: Words | null = null;
@@ -119,6 +115,19 @@ export async function loadProposing(study: Study, now = new Date()): Promise<Pro
   return { version: 1, problems, choose, compare, unanswered, others: here.map(personOf), body, words, changes: [], nodes };
 }
 
+// The end a study has now: an earlier one set since holds until the next version, which keeps it
+// unless another day is chosen. The registry writes the same moment in another way than the version
+// does, and the same end is not a change, so it stays as every member signed it.
+export function heldEnd(study: Study): string {
+  const own = docOf(latest(study.view)!).ends_at;
+  const held = study.facts.endsAt;
+  return held === null || Date.parse(held) === Date.parse(own) ? own : iso(new Date(held));
+}
+export function endPassed(ends: string, edits: Edits, now: Date): string | null {
+  if (Date.parse(ends) > now.getTime()) return null;
+  return edits.ends ? SIGN_WORDS.passed : SIGN_WORDS.over(ends);
+}
+
 type VersionMember = VersionDoc['members'][number];
 const docOf = (version: StoredVersion) => version.study_version as unknown as VersionDoc & { signature: MemberSignature };
 const nameOf = (m: VersionMember) => (m.ls_aai_id && m.binding_token ? personName({ ls_aai_id: m.ls_aai_id, binding_token: m.binding_token }) : m.member);
@@ -135,16 +144,22 @@ export function standingOf(m: VersionMember, requests: StoredJoinRequest[]): { s
   return { standing: own.accepted ? 'new keys, confirmed' : 'new keys', request: own };
 }
 
+// What the next version is made from, besides the last one: who asked to be in the study, and the nodes.
+export type NextFacts = { requests: StoredJoinRequest[]; people: People; sites: ReadList };
+export async function readNext(id: string): Promise<NextFacts> {
+  const [requests, invitations, sites] = await Promise.all([studies.joinRequests(id), studies.invitations(id), readSiteList()]);
+  return { requests, people: await peopleFrom(requests, invitations, id), sites };
+}
+
 // The next version of a study that has one: the last one, with who was confirmed since, without who
 // left or goes out, and with the end and the data chosen on the page.
-export async function loadNext(study: Study, edits: Edits, now = new Date()): Promise<Proposing> {
+export async function makeNext(study: Study, { requests, people, sites: { list, expired } }: NextFacts, edits: Edits, now = new Date()): Promise<Proposing> {
   const id = study.summary.study_id;
   const draft = study.draft as unknown as SignedDraft;
   const last = latest(study.view);
   if (!last) throw new Error(SIGN_WORDS.noPlan);
   const before = docOf(last);
   const problems: string[] = [];
-  const [requests, invitations, { list, expired }] = await Promise.all([studies.joinRequests(id), studies.invitations(id), readSiteList()]);
   if (expired) problems.push(new SiteListExpired(list).message);
   if ((await studyId(draft)) !== id) problems.push(VERSION_CHECK.draft);
   // The new one names the one before by its digest, so it has to be one this person signed.
@@ -166,12 +181,12 @@ export async function loadNext(study: Study, edits: Edits, now = new Date()): Pr
     .filter(({ mine }) => kept.some((c) => c.digest === mine))
     .sort((a, b) => kept.findIndex((c) => c.digest === a.mine) - kept.findIndex((c) => c.digest === b.mine))
     .map(({ r }) => r);
-  const compare = await toCompare(since.filter(({ r }) => !here.includes(r)).map(({ r }) => r), id, invitations);
+  const compare = await toCompare(since.filter(({ r }) => !here.includes(r)).map(({ r }) => r), id, people.invitations);
   for (const person of compare) problems.push(SIGN_WORDS.notConfirmedHere(person.name));
 
-  const held = study.facts.endsAt ?? before.ends_at;
-  const ends = edits.ends ? endsAt(edits.ends) : held;
-  if (Date.parse(ends) <= now.getTime()) problems.push(SIGN_WORDS.over(ends));
+  const ends = edits.ends ? endsAt(edits.ends) : heldEnd(study);
+  const passed = endPassed(ends, edits, now);
+  if (passed) problems.push(passed);
 
   // In the order of the list of nodes, as in the draft. A node that is no longer in the list has no key
   // to be named by, so it cannot stay.
@@ -184,13 +199,14 @@ export async function loadNext(study: Study, edits: Edits, now = new Date()): Pr
   let body: VersionDoc | null = null;
   let words: Words | null = null;
   let changes: Change[] = [];
+  const titles = titlesOf(list);
   try {
     const keys = await nodeKeys(data.map((n) => n.node), list.nodes);
     const used = (study.view?.versions ?? []).flatMap((v) => docOf(v).members.map((m) => m.member));
     const out = others.filter(({ m, standing }) => standing === 'left' || edits.out.includes(m.member)).map(({ m }) => m.member);
     body = nextBody({ before, digest: digestBefore, used, people: here.map((r) => r.join_request as Keys), out, endsAt: ends, data, keys });
-    words = versionWords(body, keys, titlesOf(list));
-    changes = versionChanges(before, body, nameOf, titlesOf(list));
+    words = versionWords(body, keys, titles);
+    changes = versionChanges(before, body, nameOf, titles);
     if (!changes.length) problems.push(SIGN_WORDS.nothing);
   } catch (error) {
     if (!(error instanceof VersionProblem || error instanceof UnreadField)) throw error;
@@ -234,8 +250,8 @@ async function sendSigned<T>(id: string, send: () => Promise<T>): Promise<T> {
   }
 }
 
-// Signs the version and the acceptance before anything goes out, keeps both, cancels the
-// invitations nobody answered, then sends. Sending again sends the same bytes.
+// Signs the version and the acceptance before anything goes out, keeps both, then sends. Sending again
+// sends the same bytes.
 export async function signVersion(study: Study, proposing: Proposing): Promise<{ digest: string }> {
   const id = study.summary.study_id;
   const body = proposing.body;
@@ -253,15 +269,6 @@ export async function signVersion(study: Study, proposing: Proposing): Promise<{
   }
   const expected = await versionDigest(version);
   const acceptance = await signAcceptance(id, body.version, expected, body.proposer);
-
-  for (const { invitation, email } of proposing.unanswered) {
-    if (!invitation) continue;
-    await studies.cancelInvitation(id, invitation).catch((error: unknown) => {
-      throw error instanceof ApiError && error.status === 409 ? new Error(SIGN_WORDS.answered(email)) : error;
-    });
-  }
-  const plan = keptPlan.read(id);
-  if (plan?.emails.length) keptPlan.write(id, { ...plan, emails: [] });
 
   const signed = version;
   const sent = await sendSigned(id, () => studies.addVersion(id, signed));
@@ -312,4 +319,19 @@ export async function acceptVersion(study: Study, version: StoredVersion, member
   const acceptance = await signAcceptance(id, version.version, version.digest, member);
   await sendSigned(id, () => studies.accept(id, version.version, acceptance));
   keptSigned.clear(id);
+}
+
+// Each workflow is approved again in a new version, and the nodes get it only when a member asks. What
+// did not go stays in the study, where anyone in it can ask.
+export async function askAgain(id: string, digests: string[]): Promise<string[]> {
+  const left: string[] = [];
+  for (const each of digests) {
+    try {
+      await studies.askWorkflow(id, each);
+    } catch (error) {
+      console.warn('A workflow was not sent to the nodes', error);
+      left.push(each);
+    }
+  }
+  return left;
 }
