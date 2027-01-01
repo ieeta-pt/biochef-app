@@ -244,8 +244,12 @@ describe('the page of a study', () => {
     expect(screen.getByText('Researcher A')).toBeTruthy();
     expect(screen.getByText('1 Dec 2026 to 30 Jun 2027')).toBeTruthy();
     expect(screen.getByText('1, accepted by its node')).toBeTruthy();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Status', 'Versions and members', 'Results']);
-    expect(screen.queryByText('History')).toBeNull();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Status', 'Versions and members', 'Results', 'History']);
+    fireEvent.click(screen.getByRole('tab', { name: 'History' }));
+    await settle();
+    expect(screen.getByTestId('where').textContent).toBe(`${page}/history`);
+    expect(screen.getByText('Researcher A created the study.')).toBeTruthy();
+    expect(screen.getByText('node-a approved version 1 of the study.')).toBeTruthy();
   });
 
   it('reads who is online again each time it reads the study, so a node that stops shows as offline', async () => {

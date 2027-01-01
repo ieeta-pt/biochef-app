@@ -31,7 +31,7 @@ export type Mine = { at: string; code: string | null };
 export type Approvals = { stored: StoredWorkflow; digest: string | null; cells: Cell[] };
 
 // Read through the tab's shared reads, by person, so that the bar and an open page ask once.
-const feed = <T>(key: string, load: () => Promise<T>, by: Reader) => shared(`${session()?.person.sub ?? ''} ${key}`, load, by);
+export const feed = <T>(key: string, load: () => Promise<T>, by: Reader) => shared(`${session()?.person.sub ?? ''} ${key}`, load, by);
 export type Study = {
   summary: StudySummary;
   view: StudyView | null;
