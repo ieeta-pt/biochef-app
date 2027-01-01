@@ -3,9 +3,11 @@ import type { ReactNode } from 'react';
 import { byName } from '../../core/approvals';
 import { noEdits } from '../../core/nextVersion';
 import type { Edits } from '../../core/nextVersion';
+import { picked } from '../../core/studyDraft';
 import { dayMonth, ended, longDay, names, shortDay } from '../../core/studyNews';
 import type { VersionDoc } from '../../core/studyWords';
 import { keptConfirmed, keptEdits } from '../../services/studies/kept';
+import type { ListState } from '../../services/useSiteList';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { Field } from '../../ui/Field';
@@ -17,6 +19,7 @@ import { toast } from '../../ui/Toasts';
 import { wrongOf } from './again';
 import type { Wrong } from './again';
 import { ROLE_NAMES, when } from './Invitations';
+import { Data } from './NewStudySteps';
 import { WrongLine } from './parts';
 import { AcceptanceMissing, askAgain, endPassed, heldEnd, makeNext, readNext, SIGN_WORDS, signVersion, standingOf } from './signing';
 import type { NextFacts, Proposing } from './signing';
@@ -49,6 +52,16 @@ function useEdits(id: string) {
   return { edits, change, undo };
 }
 
+// The datasets asked of each node, by node.
+type NodeData = Record<string, string[]>;
+const dataOf = (doc: VersionDoc): NodeData => Object.fromEntries(doc.nodes.map((n) => [n.node, n.datasets]));
+const withSome = (data: NodeData): NodeData => Object.fromEntries(Object.entries(data).filter(([, ids]) => ids.length));
+const sameData = (a: NodeData, b: NodeData) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([node, ids]) => ids.length === b[node]?.length && ids.every((id) => b[node].includes(id)));
+const dataWords = (data: NodeData) => {
+  const count = picked({ data });
+  return `${count} ${count === 1 ? 'dataset' : 'datasets'} in ${names(Object.keys(data))}`;
+};
+
 // The next version as it would be signed now, made again whenever something it comes from changes.
 function useNext(study: Study, facts: NextFacts | undefined, edits: Edits) {
   const [made, setMade] = useState<{ next: Proposing | null; wrong: Wrong | null }>({ next: null, wrong: null });
@@ -79,6 +92,7 @@ export function MembersAndDates({ study, reload }: { study: Study; reload: () =>
   const [notice, setNotice] = useState('');
   const [inviting, setInviting] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [open, setOpen] = useState(false);
   const refresh = useCallback(
     (text = '') => {
@@ -112,6 +126,24 @@ export function MembersAndDates({ study, reload }: { study: Study; reload: () =>
           setOpen(false);
           undo();
           refresh();
+        }}
+      />
+    );
+  }
+
+  const dataNow = withSome(dataOf(doc));
+  if (picking) {
+    const sites: ListState = facts ? { state: 'ready', ...facts.sites } : failed ? { state: 'failed', reason: failed } : { state: 'loading' };
+    return (
+      <PickData
+        number={number}
+        start={edits.data ?? dataNow}
+        sites={sites}
+        retry={readPeople}
+        onCancel={() => setPicking(false)}
+        onDone={(data) => {
+          setPicking(false);
+          change({ data: sameData(data, dataNow) ? null : data });
         }}
       />
     );
@@ -185,7 +217,7 @@ export function MembersAndDates({ study, reload }: { study: Study; reload: () =>
 
   return (
     <section aria-labelledby="members-heading" className={section}>
-      <h2 id="members-heading" className={title}>Members and dates</h2>
+      <h2 id="members-heading" className={title}>Members, data and dates</h2>
       {failed && !facts && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-sm font-semibold text-bad">
           <span>Who joined since did not load. {failed}</span>
@@ -227,6 +259,14 @@ export function MembersAndDates({ study, reload }: { study: Study; reload: () =>
       {edits.ends && !endProblem && edits.ends < dayOf(held) && (
         <p className="m-0 text-[13px] leading-[18px] text-muted">To end it sooner you don’t need a new version. End the study, below, holds at once in every node.</p>
       )}
+      {!over && (
+        <div className="flex flex-col">
+          <span className="text-[13px] leading-[18px] font-semibold text-soft">Data</span>
+          <span className="pt-1.5 text-[15px] leading-[22px] break-words">{dataWords(edits.data ?? dataNow)}</span>
+          {edits.data && <span className="text-[13px] leading-[18px] break-words text-muted">Before, {dataWords(dataNow)}</span>}
+          {editing && <button type="button" className={link} onClick={() => setPicking(true)}>Change the data</button>}
+        </div>
+      )}
 
       {wrong && <WrongLine wrong={wrong} />}
       {editing && changed ? (
@@ -246,6 +286,26 @@ export function MembersAndDates({ study, reload }: { study: Study; reload: () =>
           </>
         )
       )}
+    </section>
+  );
+}
+
+// The nodes and the datasets the next version asks for, in place of the panel while they are chosen.
+function PickData({ number, start, sites, retry, onCancel, onDone }: { number: number; start: NodeData; sites: ListState; retry: () => void; onCancel: () => void; onDone: (data: NodeData) => void }) {
+  const [data, setData] = useState(start);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <section aria-labelledby="data-heading" className={section}>
+      <div>
+        <h2 id="data-heading" ref={heading} tabIndex={-1} className={`${title} outline-none`}>Data in version {number}</h2>
+        <p className="m-0 mt-1 text-[15px] leading-[22px] text-soft">Tick what the study needs from each node. One you add is asked to take part, and its manager says yes or no.</p>
+      </div>
+      <Data form={{ data }} change={(next) => setData(next.data)} list={sites} retry={retry} />
+      <div className={`${foot} narrow:bg-white`}>
+        <Button variant="primary" disabled={picked({ data }) === 0} onClick={() => onDone(withSome(data))}>Done</Button>
+        <Button onClick={onCancel}>Cancel</Button>
+      </div>
     </section>
   );
 }

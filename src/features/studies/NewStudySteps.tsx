@@ -69,7 +69,9 @@ export function Purpose({ form, change, problem }: { form: StudyForm; change: Ch
   );
 }
 
-export function Data({ form, change, list, retry }: { form: StudyForm; change: Change; list: ListState; retry: () => void }) {
+// The data asked of each node, for a new study and for the next version of one.
+type Picked = Pick<StudyForm, 'data'>;
+export function Data({ form, change, list, retry }: { form: Picked; change: (change: Picked) => void; list: ListState; retry: () => void }) {
   if (list.state === 'loading') return <Spinner label="Loading the list of nodes" />;
   if (list.state === 'failed') {
     return (
