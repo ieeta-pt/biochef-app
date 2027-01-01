@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { byName } from '../../core/approvals';
 import type { ApprovedWorkflow, Cell, ManagersRead } from '../../core/approvals';
 import { compareWorkflows } from '../../core/compareWorkflows';
@@ -101,12 +101,24 @@ function Changed({ before, after, of }: { before: Row; after: Row; of: Compared 
 // A row of buttons while they fit in one line, and a list when there are more.
 const FITS = 46;
 
+// The history opens the page on two versions of one workflow.
+export type ToCompareHere = { name: string; digests: [string, string] };
+const askedOf = (state: unknown): ToCompareHere | null => {
+  const compare = (state as { compare?: Partial<ToCompareHere> } | null)?.compare;
+  return typeof compare?.name === 'string' && Array.isArray(compare.digests) ? (compare as ToCompareHere) : null;
+};
+
 // Every version of each workflow the study ever had, where each is approved, and what changed between two.
 export function WorkflowVersions({ study, version, list, reload }: { study: Study; version: StoredVersion; list: ReadList; reload: () => void }) {
   const actions = useWorkflowActions(study, version, reload);
   const groups = byName(oneOfEach(study.view?.workflows ?? []).map((stored) => ({ stored })));
-  const [name, setName] = useState<string | null>(null);
-  const [ticks, setTicks] = useState<Record<string, string[]>>({});
+  const asked = askedOf(useLocation().state);
+  const [name, setName] = useState<string | null>(asked?.name ?? null);
+  const [ticks, setTicks] = useState<Record<string, string[]>>(asked ? { [asked.name]: asked.digests } : {});
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (asked) heading.current?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // It opens on one that has something to compare.
   const group = groups.find((g) => g.name === name) ?? groups.find((g) => g.others.length > 0) ?? groups[0];
   const rows = group
@@ -128,13 +140,13 @@ export function WorkflowVersions({ study, version, list, reload }: { study: Stud
   const runs = (row: Row) => (row.cells && !study.facts.goesIn ? row.cells.filter((c) => takesRuns(study, { stored: row.stored, digest: row.stored.digest, cells: row.cells! }, c.node)).length : 0);
   // The one that runs in the most nodes, the newest of them, has the button that runs it.
   const best = rows.reduce<Row | null>((most, row) => (runs(row) > (most ? runs(most) : 0) ? row : most), null);
-  const asked = (row: Row) => !row.stored.withdrawn && row.stored.asked_at !== null;
+  const sent = (row: Row) => !row.stored.withdrawn && row.stored.asked_at !== null;
   const choose = groups.map((g) => ({ value: g.name, label: g.name }));
   const fits = groups.length <= 4 && choose.reduce((n, g) => n + g.label.length, 0) <= FITS;
   return (
     <Card>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="m-0 text-[17px] leading-6 font-semibold">Versions of each workflow</h2>
+        <h2 ref={heading} tabIndex={-1} className="m-0 text-[17px] leading-6 font-semibold outline-none">Versions of each workflow</h2>
         <span className="text-[13px] leading-[18px] text-muted">{rows.length > 1 ? 'Tick two to compare them' : 'It has one version so far, so there is nothing to compare'}</span>
       </div>
       {groups.length > 1 && (
@@ -159,7 +171,7 @@ export function WorkflowVersions({ study, version, list, reload }: { study: Stud
       </div>
       <ul aria-label={`Versions of ${group.name}`} className="m-0 list-none p-0 narrow:mt-3 narrow:border-0 narrow:border-t narrow:border-solid narrow:border-line-soft">
         {rows.map((row) => {
-          const newer = rows.find((r) => r.version > row.version && asked(r))?.version ?? null;
+          const newer = rows.find((r) => r.version > row.version && sent(r))?.version ?? null;
           const { yes, line } = standing(row, newer);
           return (
             <li key={row.stored.digest} className="grid grid-cols-[44px_64px_104px_minmax(0,1fr)] items-center gap-x-2 gap-y-1 border-0 border-b border-solid border-line-soft py-2 narrow:grid-cols-[44px_minmax(0,1fr)]">

@@ -28,6 +28,7 @@ import { ExpiredList, RunsMissing, studyPath } from './StudiesPage';
 import { useWorkflowActions } from './workflowActions';
 import { EndStudy, LeaveStudy } from './EndOrLeave';
 import { endsSoon, endsSoonWords } from '../../core/studyEnd';
+import { History } from './History';
 import { Results } from './Results';
 import { accepted, isRead, latest, loadStudies, news, personName, signedByMe, studyName } from './study';
 import type { Study } from './study';
@@ -37,7 +38,7 @@ import { useSites } from './useSites';
 import { WorkflowVersions } from './WorkflowVersions';
 import { SIGN_IN_AGAIN } from './again';
 
-const TABS = { status: 'Status', members: 'Versions and members', results: 'Results' } as const;
+const TABS = { status: 'Status', members: 'Versions and members', results: 'Results', history: 'History' } as const;
 type Tab = keyof typeof TABS;
 
 const versionText = (study: Study) => {
@@ -372,6 +373,7 @@ export default function StudyPage() {
     status: <Status study={study} nodes={data.nodes} reload={reload} narrow={narrow} />,
     members: <Members study={study} nodes={data.nodes} reload={reload} />,
     results: <Results study={study} list={data.nodes} narrow={narrow} />,
+    history: <History study={study} list={data.nodes} />,
   };
   return (
     <main className="box-border min-h-[var(--page-height,100vh)] bg-white font-sans text-[15px] leading-[22px] text-ink">
