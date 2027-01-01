@@ -34,6 +34,7 @@ import type { Study } from './study';
 import { useLive } from './useLive';
 import { useLiveStudy } from './useFollow';
 import { useSites } from './useSites';
+import { WorkflowVersions } from './WorkflowVersions';
 import { SIGN_IN_AGAIN } from './again';
 
 const TABS = { status: 'Status', members: 'Versions and members', results: 'Results' } as const;
@@ -305,6 +306,7 @@ function Members({ study, nodes, reload }: { study: Study; nodes: ReadList; relo
           </dl>
         </Section>
         {version && <NodeDecisions study={study} version={version} nodes={nodes} />}
+        {version && <WorkflowVersions study={study} version={version} list={nodes} reload={reload} />}
       </div>
       <div className="flex min-w-0 flex-col gap-4">
       {version && mine ? <MembersAndDates study={study} reload={reload} /> : <Section title="Members">
