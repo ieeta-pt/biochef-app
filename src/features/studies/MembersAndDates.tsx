@@ -138,14 +138,15 @@ export function MembersAndDates({ study, reload }: { study: Study; reload: () =>
     const confirmed = facts?.people.confirmed.find((p) => p.request.digest === request?.digest);
     if (standing === 'left') {
       const at = study.left?.get(m.ls_aai_id ?? '');
-      return <MemberRow key={m.member} name={name} role={role} gone line={`${at ? `Left on ${longDay(at)}` : 'Left the study'}. They go out with ${into}.`} />;
+      return <MemberRow key={m.member} name={name} role={role} gone line={`${at ? `Left on ${longDay(at)}` : 'No longer in the study'}. They go out with ${into}.`} />;
     }
-    if (standing === 'new keys' && asking) return <MemberRow key={m.member} name={name} role={role} line="Has new keys"><Confirm person={asking} id={id} done={refresh} /></MemberRow>;
-    if (standing === 'new keys, confirmed' && confirmed) {
-      return <MemberRow key={m.member} name={name} role={role} line={`New keys, confirmed${confirmedOn(confirmed.request.digest)}`} act={<TakeOut person={confirmed} id={id} refresh={refresh} into={number} />} />;
-    }
+    if (standing === 'new keys' && asking) return <MemberRow key={m.member} name={name} role={role} line="Has new keys"><Confirm person={asking} id={id} done={refresh} next={number} /></MemberRow>;
+    // Who was to go out before their new keys came still goes out once these are confirmed.
     if (out.includes(m.member)) {
       return <MemberRow key={m.member} name={name} role={role} gone line={`Goes out with ${into}`} act={<Button onClick={() => change({ out: out.filter((o) => o !== m.member) })}>Keep</Button>} />;
+    }
+    if (standing === 'new keys, confirmed' && confirmed) {
+      return <MemberRow key={m.member} name={name} role={role} line={`New keys, confirmed${confirmedOn(confirmed.request.digest)}`} act={<TakeOut person={confirmed} id={id} refresh={refresh} into={number} />} />;
     }
     const signed = accepted(version, m.member);
     return (

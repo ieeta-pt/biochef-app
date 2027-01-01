@@ -62,7 +62,10 @@ describe('what needs the person', () => {
     expect(kinds(study({ role: 'proposer', joining: [{ name: 'Researcher C' }], ended: true }))).toEqual([]);
     // Someone in it already, with new keys.
     expect(one(study({ role: 'proposer', joining: [{ name: 'Researcher B', again: true }] })).title).toBe('The new keys of Researcher B go in with version 2');
-    expect(one(study({ role: 'proposer', asking: [{ name: 'Researcher B', at: '2027-01-08T09:00:00Z', digest: 'sha256:j', again: true }] })).title).toBe('Researcher B has new keys');
+    expect(one(study({ role: 'proposer', asking: [{ name: 'Researcher B', at: '2027-01-08T09:00:00Z', digest: 'sha256:j', again: true }] }))).toMatchObject({
+      title: 'Researcher B has new keys',
+      text: 'Compare their key code, and confirm them. If you refuse, they are no longer in the study, and go out with version 2.',
+    });
   });
 
   it('asks to sign a version until it is signed, and not once the study ended', () => {
