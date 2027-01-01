@@ -7,6 +7,7 @@ import { NO_KEYS, withheldWords, type Checked } from '../../core/partial';
 import { fileNameOf, kindOf, typesOf } from '../../core/result';
 import { dayOf, fromWords, keptWords, listed, missingWords, notLeft, outputsOf, resultRuns, type FromNode, type Output } from '../../core/results';
 import { whatHappened, type Task } from '../../core/runs';
+import { oneOfEach } from '../../core/workflow/studyForm';
 import { download } from '../../services/files';
 import { sendToBuilder } from '../../services/forBuilder';
 import { session } from '../../services/login/login';
@@ -36,8 +37,8 @@ function rowsOf(study: Study, list: ReadList): Row[] {
   const places = placesOf(list);
   const inOrder = (all: Map<string, FromNode>) => [...all.values()].sort((a, b) => (places.get(a.node) ?? 99) - (places.get(b.node) ?? 99));
   const jobs = study.runs?.jobs ?? [];
-  const all = study.view?.workflows ?? [];
-  const named = byName(all.map((stored) => ({ stored })));
+  const all = oneOfEach(study.view?.workflows ?? []);
+  const named = byName(all.map((stored) => ({ stored })), study.view?.workflows);
   return all
     .flatMap((stored): Row[] => {
       const runs = resultRuns(jobs, stored.digest);

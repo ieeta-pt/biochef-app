@@ -2,10 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReadList } from '../../services/siteList';
 import type { StudySummary, StudyView } from '../../services/studies';
-import { acceptanceOf, at, nodeKeys, realList, summary, V, version, versionAfter, view } from './fixtures';
+import { acceptanceOf, at, nodeKeys, realList, summary, twoVersions, V, version, versionAfter, view } from './fixtures';
 import { ApiError, NeedsLogin, NotFound } from '../../services/http';
 import { forgetFeed } from '../../services/studiesFeed';
-import { isRead, loadStudies, loadStudy, news, studyName } from './study';
+import { isRead, loadStudies, loadStudy, news, studyName, takesRuns } from './study';
+import { needsStudy } from './useNeeds';
 
 const svc = vi.hoisted(() => ({
   runs: [] as unknown[] | Error,
@@ -153,6 +154,35 @@ describe('what is happening in a study', () => {
     svc.requests = [one({}, { result_key: 'age1new' })];
     forgetFeed();
     expect((await loadStudy(summary({ role: 'proposer' }), realList(), false)).joining).toEqual(['Researcher B']);
+  });
+
+  it('says where a workflow goes on with the version before, for whoever is in it', async () => {
+    const { list, view: both, own } = await twoVersions({ 'node-a': { two: 'approved', inTwo: 'approved' }, 'node-b': {} });
+    svc.views.set(V.study_id, both);
+    const loaded = await loadStudy(summary({ latest_version: 2 }), list);
+    const [counts] = loaded.approvals!;
+    expect(counts.cells.map((c) => [c.node, c.state, c.on])).toEqual([['node-a', 'approved', undefined], ['node-b', 'approved', 1]]);
+    expect(loaded.approvals).toHaveLength(1);
+    expect(['node-a', 'node-b'].map((node) => takesRuns(loaded, counts, node))).toEqual([true, true]);
+    expect(needsStudy(loaded, NOW).workflows[0]).toMatchObject({ digest: own, version: 1 });
+    // The bar says the same as the page.
+    expect(news(await loadStudy(summary({ latest_version: 2 }), list, false), NOW).text).toBe('Waiting for node-b');
+    // Someone who only came in with version 2 waits for the node.
+    svc.me = 'c@example.org';
+    const late = await twoVersions({ 'node-a': { two: 'approved', inTwo: 'approved' }, 'node-b': {} }, { change: { members: [...V.version.members, { ...V.version.members[1], member: 'm-03', ls_aai_id: 'c@example.org' }] } });
+    svc.views.set(V.study_id, late.view);
+    forgetFeed();
+    const theirs = await loadStudy(summary({ latest_version: 2 }), late.list);
+    expect(theirs.approvals![0].cells.map((c) => c.state)).toEqual(['approved', 'pending']);
+    expect([...theirs.held]).toEqual([['node-b', 1]]);
+    expect([...theirs.mineHeld]).toEqual([]);
+  });
+
+  it('keeps in the list a workflow the newest version did not ask for, where a node runs it with the one before', async () => {
+    const { list, view: both } = await twoVersions({ 'node-a': { two: 'approved' }, 'node-b': {} }, { asked: false });
+    svc.views.set(V.study_id, both);
+    const loaded = await loadStudy(summary({ latest_version: 2 }), list, false);
+    expect(loaded.approvals!.map((a) => a.cells.map((c) => [c.node, c.state, c.on]))).toEqual([[['node-a', 'not sent', undefined], ['node-b', 'approved', 1]]]);
   });
 
   it('knows which version holds in each node that has not approved the newest', async () => {

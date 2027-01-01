@@ -19,6 +19,7 @@ const study = (change: Partial<NeedsStudy> = {}): NeedsStudy => ({
   invitationsOpen: 0,
   joining: [],
   versionCells: [{ node: 'Node A', state: 'approved', at: '2027-01-03T10:00:00Z' }],
+  held: new Map(),
   workflows: [{ digest: 'w', name: 'Counts', version: 1, withdrawn: false, cells: [{ node: 'Node A', state: 'pending', at: null }] }],
   names: new Map([['w', 'Counts, version 1']]),
   jobs: [],
@@ -102,6 +103,22 @@ describe('what needs the person', () => {
     expect(one(all).id).toBe(need.id);
     // Once the study ended it does not run, so it is not said.
     expect(kinds({ ...all, ended: true })).toEqual([]);
+    // Each version of the study has its own approvals, so in the next one it is said again.
+    expect(one({ ...all, version: 2 }).id).not.toBe(need.id);
+  });
+
+  it('does not say that it can run where it still runs with the version before, and says what goes on there', () => {
+    const held = new Map([['Node C', 1]]);
+    const half = decided(['approved', 'approved', 'approved']);
+    half[0].cells[2] = { ...half[0].cells[2], on: 1 } as never;
+    const waits = versionCells.map((c) => (c.node === 'Node C' ? { ...c, state: 'pending', at: null } : c));
+    expect(kinds(study({ version: 2, held, versionCells: waits, workflows: half }))).toEqual([]);
+    const refused = needsOf([study({ version: 2, held, versionCells: waits.map((c) => (c.node === 'Node C' ? { ...c, state: 'refused', at: '2027-01-09T10:00:00Z' } : c)), workflows: half })], [], new Set(), NOW);
+    expect(refused.map((x) => [x.title, x.text])).toEqual([['Node C refused version 2 of Rare variants', 'Version 1 goes on there.']]);
+    // A run that failed there can be sent again.
+    const failed = job([{ node: 'Node C', state: 'failed', reason: 'system_error' }]);
+    const again = needsOf([study({ version: 2, held, versionCells: waits, workflows: half, jobs: [failed] })], [], new Set(), NOW);
+    expect(again[0].ways[0]).toMatchObject({ label: 'Run again in Node C', state: { only: 'Node C' } });
   });
 
   it('says where it can run when a node refused it, or did not approve the study', () => {
@@ -261,8 +278,8 @@ describe('what is running', () => {
       const run = job(states.map((state, i) => ({ node: ['Node A', 'Node B'][i], state })));
       return overWords(study({ jobs: [run] }), run.job_id);
     };
-    expect(over('partial_delivered', 'failed')).toEqual({ title: 'Results are ready', body: 'Of Counts, version 1, from Node A, in Rare variants.', way: { label: 'See the results', to: '/studies/s1/results', state: { result: 'w' } } });
-    expect(over('canceled', 'failed')).toEqual({ title: 'Counts, version 1 ended without results', body: 'In Rare variants.', way: { label: 'See why', to: '/studies/s1', state: { cell: { digest: 'w', node: 'Node B' } } } });
+    expect(over('partial_delivered', 'failed')).toEqual({ title: 'Results are ready', body: 'Of Counts, version 1, from Node A, in Rare variants.', sent: true, way: { label: 'See the results', to: '/studies/s1/results', state: { result: 'w' } } });
+    expect(over('canceled', 'failed')).toEqual({ title: 'Counts, version 1 ended without results', body: 'In Rare variants.', sent: false, way: { label: 'See why', to: '/studies/s1', state: { cell: { digest: 'w', node: 'Node B' } } } });
     expect(over('canceled', 'canceled')).toBeNull();
     expect(over('partial_delivered', 'running')).toBeNull();
     expect(overWords(undefined, 'j')).toBeNull();

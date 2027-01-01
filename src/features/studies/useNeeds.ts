@@ -39,8 +39,8 @@ function keepSeen(sub: string, seen: Set<string>) {
 }
 
 export function needsStudy(study: Study, now: Date): NeedsStudy {
-  const shared = (study.view?.workflows ?? []).filter((w) => w.study_version === study.facts.version);
-  const versions = versionsByName(shared);
+  const ever = study.view?.workflows ?? [];
+  const versions = versionsByName(ever);
   return {
     id: study.summary.study_id,
     name: studyName(study.summary),
@@ -55,8 +55,9 @@ export function needsStudy(study: Study, now: Date): NeedsStudy {
     invitationsOpen: study.facts.waiting?.notUsed ?? 0,
     joining: study.joining ?? [],
     versionCells: study.view ? study.nodes.map((c) => ({ node: c.node, state: c.state, at: c.at })) : [],
-    workflows: byName(study.approvals ?? []).map((n) => ({ digest: n.main.stored.digest, name: n.name, version: versions.get(n.main.stored.digest) ?? 1, withdrawn: n.main.stored.withdrawn, cells: n.main.cells })),
-    names: new Map(shared.map((w) => [w.digest, `${w.about?.name ?? UNNAMED}, version ${versions.get(w.digest) ?? 1}`])),
+    held: study.held,
+    workflows: byName(study.approvals ?? [], ever).map((n) => ({ digest: n.main.stored.digest, name: n.name, version: versions.get(n.main.stored.digest) ?? 1, withdrawn: n.main.stored.withdrawn, cells: n.main.cells })),
+    names: new Map(ever.map((w) => [w.digest, `${w.about?.name ?? UNNAMED}, version ${versions.get(w.digest) ?? 1}`])),
     jobs: study.runs?.jobs ?? [],
     access: study.runs?.access ?? new Map(),
     checks: study.runs?.checks ?? new Map(),
@@ -173,7 +174,7 @@ export function useNeeds(on = true): NeedsState | null {
     goingBefore.current = going;
     for (const run of before ?? []) {
       const words = overWords(studies.find((s) => s.id === run.studyId), run.jobId);
-      if (words) toast({ title: words.title, body: words.body, action: { label: words.way.label, onClick: () => navigate(words.way.to, { state: words.way.state }) } });
+      if (words) toast({ title: words.title, body: words.body, kind: words.sent ? 'info' : 'warning', action: { label: words.way.label, onClick: () => navigate(words.way.to, { state: words.way.state }) } });
     }
   }, [loaded]);
 

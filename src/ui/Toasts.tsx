@@ -5,8 +5,9 @@ import { focusRingOnDark } from './focus';
 export interface ToastOptions {
   title: string;
   body?: string;
-  // An error stays until it is closed. Anything else goes after seven seconds.
-  kind?: 'info' | 'error';
+  // An error stays until it is closed. Anything else goes after seven seconds, with a tick unless it is a
+  // warning.
+  kind?: 'info' | 'warning' | 'error';
   action?: { label: string; onClick: () => void };
   // More than one thing to do from the notice. Each closes it.
   actions?: { label: string; onClick: () => void }[];
@@ -44,7 +45,7 @@ function ToastList() {
       toast={item}
       className={`box-border flex w-[392px] max-w-[calc(100vw-48px)] items-start narrow:w-full narrow:max-w-none gap-3 rounded-xl bg-toast py-3.5 pr-2 pl-4 font-sans text-[15px] leading-[22px] text-white shadow-[0_12px_32px_rgba(23,28,27,.24)] ${focusRingOnDark}`}
     >
-      {item.type === 'error' ? (
+      {item.type === 'error' || item.type === 'warning' ? (
         <CircleAlert aria-hidden="true" size={20} className="mt-px shrink-0 text-white" />
       ) : (
         <CircleCheck aria-hidden="true" size={20} className="mt-px shrink-0 text-toast-accent" />

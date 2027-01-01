@@ -133,6 +133,20 @@ describe('access to data', () => {
     ]);
   });
 
+  it('says until when the version before gives it, where that one still holds', () => {
+    const held = new Map([['node-a', { version: 1, until: '2027-06-30T23:59:59Z', datasets: ['node-a-reads'] }], ['node-b', { version: 1, until: '2027-06-30T23:59:59Z', datasets: [] }]]);
+    const two = { version: 2, study_version: twoNodes };
+    const said = (state: Cell['state'], change = {}) => rows([cell('node-a', state), cell('node-b', 'pending')], { version: two, held, endsAt: '2027-09-30T23:59:59Z', ...change }).map((r) => [r.state, r.tone, r.note]);
+    expect(said('pending')).toEqual([
+      ['Approved until 30 Jun 2027', 'ok', 'With version 1. Asked on 3 Jan 2027 with version 2.'],
+      // A dataset the version before did not have is only asked for.
+      ['Asked on 3 Jan 2027', 'wait', null],
+    ]);
+    expect(said('pending', { acceptedAt: null, proposer: false })[0][2]).toBe(`${OWN_ACCESS('node-a')} With version 1. node-a asks again when you sign version 2.`);
+    expect(said('refused')[0][2]).toBe('With version 1. node-a refused version 2.');
+    expect(said('approved')[0]).toEqual(['Approved until 30 Sep 2027', 'ok', null]);
+  });
+
   it('says what a refused run said about access, before what the node decided', () => {
     const refusals = [{ node: 'node-a', datasets: ['node-a-reads'], reason: 'visa_missing' as const }, { node: 'node-b', datasets: ['node-b-exomes'], reason: 'access_revoked' as const }];
     expect(rows([cell('node-a', 'approved'), cell('node-b', 'approved')], { refusals }).map((r) => r.state)).toEqual(['Your access is not approved yet', 'Your access was taken back']);
@@ -152,6 +166,11 @@ describe('access to data', () => {
 
 describe('the workflows with the same name', () => {
   const item = (digest: string, day: number, name: string | null = 'Counts', withdrawn = false) => ({ stored: { digest, about: name === null ? null : { name }, added_at: `2026-12-0${day}T10:00:00Z`, withdrawn } });
+
+  it('keep the number they had when an older one did not go to the next version of the study', () => {
+    const [counts] = byName([item('b', 3), item('d', 4)], [item('a', 1, 'Counts', true), item('b', 3), item('d', 4)].map((i) => i.stored));
+    expect([counts.main, ...counts.others].map((i) => [i.stored.digest, counts.versionOf(i)])).toEqual([['d', 3], ['b', 2]]);
+  });
 
   it('are versions of one, with the newest in front, and the newest names first', () => {
     const [counts, reads] = byName([item('a', 1), item('b', 3), item('c', 2, 'Reads'), item('d', 2)]);

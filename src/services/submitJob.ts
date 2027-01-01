@@ -1,5 +1,6 @@
 import { Encrypter } from 'age-encryption';
 import { versionCells, workflowCells } from '../core/approvals';
+import { heldBefore, holdsUntil, newestOf } from '../core/changeover';
 import { jobRequest, notAfter, payloadOf, requestId, tooLarge } from '../core/jobRequest';
 import type { JobRequest, Mode } from '../core/jobRequest';
 import { started } from '../core/runs';
@@ -15,14 +16,14 @@ import type { Unsent } from './sendStore';
 import { studiesSettings } from './studiesConfig';
 import { readAgain as readStudiesAgain } from './studiesFeed';
 import { studies } from './studies';
-import type { StoredVersion } from './studies';
 
 export const SEND = 'send-run';
 // The ID token the coordinator needs, asked for before anything else.
 const SEND_SIGNED_IN = 'send-run-signed-in';
 
-// What the person chose on the page: the nodes, and the dataset of each input in each.
-export type Plan = { studyId: string; digest: string; nodes: { node: string; inputs: Record<string, string> }[] };
+// What the person chose on the page: the version of the study, the nodes that run with it, and the
+// dataset of each input in each.
+export type Plan = { studyId: string; version: number; digest: string; nodes: { node: string; inputs: Record<string, string> }[] };
 export type Sent = { jobId: string; studyId: string; nodes: string[] };
 
 // Nothing was sent, and why. With `unsent`, the bytes are kept and can be sent again.
@@ -61,27 +62,31 @@ const person = () => {
   return `${now.person.issuer}#${now.person.sub}`;
 };
 
-const newest = (versions: StoredVersion[]) => versions.reduce<StoredVersion | undefined>((last, v) => (!last || v.version > last.version ? v : last), undefined);
-
 // The study and the list of nodes read again, so nothing is sealed to an old key, and each node
-// chosen still approves both the version and the workflow.
+// chosen still runs with the version of the study chosen, and approves the workflow in it.
 async function readAgain(plan: Plan) {
   const [{ list, expired }, view] = await Promise.all([readSiteList({ fresh: true }), studies.view(plan.studyId)]);
   if (expired) throw new SiteListExpired(list);
-  const version = newest(view.versions);
-  const stored = view.workflows.find((w) => w.digest === plan.digest && w.study_version === version?.version);
-  if (!version || !stored || stored.withdrawn) throw new NotSent('This workflow no longer runs in the study, so nothing was sent.');
+  const newest = newestOf(view.versions);
+  const version = view.versions.find((v) => v.version === plan.version);
+  const stored = view.workflows.find((w) => w.digest === plan.digest && w.study_version === plan.version);
+  if (!newest || !version || !stored || stored.withdrawn) throw new NotSent('This workflow no longer runs in the study, so nothing was sent.');
   // Whoever created the study can end it before the date of the version.
-  const endsAt = view.end?.ends_at ?? version.study_version.ends_at;
-  if (Date.parse(endsAt) <= Date.now()) throw new NotSent('The study ended, so nothing was sent.');
+  const endsAt = holdsUntil(view, plan.version);
+  if (Date.parse(endsAt) <= Date.now()) throw new NotSent(version === newest ? 'The study ended, so nothing was sent.' : `Version ${plan.version} of the study ended, so nothing was sent. It runs again once a node approves version ${newest.version}.`);
   const listed = { nodes: list.nodes, expired };
-  const [forVersion, forWorkflow] = await Promise.all([versionCells(version, listed), workflowCells(stored, version, listed)]);
+  const [inNewest, forWorkflow] = await Promise.all([versionCells(newest, listed), workflowCells(stored, version, listed)]);
+  const held = await heldBefore(view, inNewest, listed, new Date());
+  // The version each node runs with now.
+  const holds = (node: string) => (inNewest.find((c) => c.node === node)?.state === 'approved' ? newest.version : held.get(node));
   const nodes = new Map<string, SiteNode>();
   for (const { node } of plan.nodes) {
     const site = list.nodes.find((n) => n.node === node);
     const inVersion = version.study_version.nodes.find((n) => n.node === node);
-    const approved = forVersion.find((c) => c.node === node)?.state === 'approved' && forWorkflow.cells.find((c) => c.node === node)?.state === 'approved';
+    const now = holds(node);
+    const approved = now === plan.version && forWorkflow.cells.find((c) => c.node === node)?.state === 'approved';
     if (!site || !inVersion) throw new NotSent(`${node} is no longer a node of the study, so nothing was sent.`);
+    if (now !== undefined && now !== plan.version) throw new NotSent(`${node} runs with version ${now} of the study now, so nothing was sent. Look at the nodes again, and send it.`);
     if (!approved) throw new NotSent(`${node} no longer approves this workflow, so nothing was sent. Leave it out, or wait until it approves it again.`);
     if ((await sha256(new TextEncoder().encode(site.encryption_key))) !== inVersion.encryption_key) {
       throw new NotSent(`${node} has other keys than the study names, so nothing was sent. Leave it out, or ask whoever runs ${node}.`);

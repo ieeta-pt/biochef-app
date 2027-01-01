@@ -114,6 +114,28 @@ describe('toast', () => {
     }
   });
 
+  it('has a tick on what went well, and not on a warning, which goes like any notice', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<Toasts />);
+      const icon = (title: string) => screen.getAllByText(title).map((said) => said.closest('.bg-toast')?.querySelector('svg')?.getAttribute('class')).find(Boolean);
+      act(() => {
+        toast({ title: 'Results are ready' });
+        toast({ kind: 'warning', title: 'It ended without results' });
+      });
+      await settle();
+      expect(icon('Results are ready')).toContain('circle-check');
+      expect(icon('It ended without results')).toContain('circle-alert');
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      await settle();
+      expect(dismissButtons()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows three at a time, and the older ones when there is room', async () => {
     render(<Toasts />);
     act(() => {

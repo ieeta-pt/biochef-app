@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { stepsInOrder, UNNAMED } from '../../core/approvals';
-import type { ApprovedWorkflow } from '../../core/approvals';
+import type { ApprovedWorkflow, Cell } from '../../core/approvals';
+import { holdsUntil } from '../../core/changeover';
 import { approvedText, beforeRun, datasetsFor, inputsOf, nodeReason, sendText, stops } from '../../core/beforeRun';
 import type { Check, Chosen, Keys, RunFacts } from '../../core/beforeRun';
 import { sentText } from '../../core/jobRequest';
@@ -108,9 +109,9 @@ async function studyCanvas(stored: StoredWorkflow): Promise<{ canvas: WorkflowFi
   return 'canvas' in opened ? { canvas: opened.canvas } : { error: `${listed(opened.notLoaded)} did not load. Try again in a moment.` };
 }
 
-// Running again in one node, from the study: only that node is ticked, with the datasets it had the
-// last time, when that run was sent from this browser.
-function useAgainIn(version: StoredVersion, digest: string | null, choose: (change: (now: RunChoices) => RunChoices) => void) {
+// Running again in one node, from the study: only that node is ticked, with the version of the study it
+// runs with, and the datasets it had the last time, when that run was sent from this browser.
+function useAgainIn(version: StoredVersion, digest: string | null, runsWith: (node: string) => number, choose: (change: (now: RunChoices) => RunChoices) => void) {
   const location = useLocation();
   const navigate = useNavigate();
   const only = (location.state as { only?: unknown } | null)?.only;
@@ -118,7 +119,7 @@ function useAgainIn(version: StoredVersion, digest: string | null, choose: (chan
     if (typeof only !== 'string' || !digest) return;
     navigate(location.pathname, { replace: true, state: null });
     const others = version.study_version.nodes.map((n) => n.node).filter((node) => node !== only);
-    choose((now) => ({ ...now, unticked: others }));
+    choose((now) => ({ ...now, version: runsWith(only), unticked: others }));
     lastInputs(version.study_version.study_id, digest).then(
       (inputs) => {
         const last = inputs?.[only];
@@ -126,7 +127,7 @@ function useAgainIn(version: StoredVersion, digest: string | null, choose: (chan
       },
       (error: unknown) => console.warn('The datasets of the last run were not read', error),
     );
-  }, [only, digest, version, choose, navigate, location.pathname]);
+  }, [only, digest, version, choose, navigate, location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 // Sends what was chosen, goes on with it after LS Login, and keeps a run the coordinator did not answer.
@@ -172,6 +173,12 @@ function useSend(id: string, digest: string | null) {
 const TONE: Record<string, BadgeTone> = { Approved: 'ok', 'Needs approval': 'warn', Refused: 'bad', 'Approval taken back': 'neutral', 'Not verified': 'neutral' };
 const THREE_DAYS = 3 * 24 * 3600_000;
 
+// Whether a node runs this workflow now, with the newest version of the study or with the one before it.
+const takesIt = (study: Study, cells: Cell[], node: string) => {
+  const cell = cells.find((c) => c.node === node);
+  return cell?.state === 'approved' && (cell.on !== undefined || study.nodes.find((n) => n.node === node)?.state === 'approved');
+};
+
 export function RunInStudy(props: Props) {
   const { id, source } = props;
   const load = useCallback(() => loadStudies(id), [id]);
@@ -187,16 +194,15 @@ export function RunInStudy(props: Props) {
   return <Loaded {...props} study={study} version={version} live={live} key={`${id}\n${source.kind === 'study' ? source.digest : 'draft'}`} />;
 }
 
-function Loaded({ id, source, catalogue, narrow, back, places, above, below, whatRunsNote, study, version, live }: Props & { study: Study; version: StoredVersion; live: ReturnType<typeof useLive<Awaited<ReturnType<typeof loadStudies>>>> }) {
+function Loaded({ id, source, catalogue, narrow, back, places, above, below, whatRunsNote, study, version: newest, live }: Props & { study: Study; version: StoredVersion; live: ReturnType<typeof useLive<Awaited<ReturnType<typeof loadStudies>>>> }) {
   const navigate = useNavigate();
   const list = live.data!.nodes;
   const view = study.view!;
-  const lets = version.study_version.output_rules.types;
 
   // The workflow the nodes approve, its digest, and the canvas it is drawn from.
   const draftDigest = useAsync(() => (source.kind === 'draft' ? digestOf(source.workflow) : null), [source]);
   const digest = source.kind === 'study' ? source.digest : draftDigest;
-  const stored = view.workflows.find((w) => w.digest === digest && w.study_version === version.version);
+  const stored = view.workflows.find((w) => w.digest === digest && w.study_version === newest.version);
   const fromStudy = useAsync(
     () => (source.kind === 'study' && stored && catalogue.state === 'ready' ? studyCanvas(stored) : null),
     [stored?.digest, catalogue.state],
@@ -208,19 +214,32 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
   const workflowVersion = stored ? (versionsByName(view.workflows).get(stored.digest) ?? 1) : source.kind === 'draft' ? versionNow(source.target, source.name) : 1;
 
   const [choices, choose] = useRunChoices(`${id}\n${digest ?? 'draft'}`);
-  useAgainIn(version, digest, choose);
+  // Each node runs with the version of the study it approved last, and a run goes only to nodes that are
+  // on the same. The one most of them are on comes chosen.
+  const cells = study.approvals?.find((a) => a.stored.digest === digest)?.cells ?? [];
+  const runsWith = (node: string) => cells.find((c) => c.node === node)?.on ?? newest.version;
+  const able = newest.study_version.nodes.map((n) => n.node).filter((node) => takesIt(study, cells, node));
+  const numbers = [...new Set(able.map(runsWith))].sort((a, b) => able.filter((n) => runsWith(n) === b).length - able.filter((n) => runsWith(n) === a).length || b - a);
+  const number = numbers.includes(choices.version ?? -1) ? choices.version! : (numbers[0] ?? newest.version);
+  const version = view.versions.find((v) => v.version === number) ?? newest;
+  const lets = version.study_version.output_rules.types;
+  useAgainIn(newest, digest, runsWith, choose);
   const sites = useSites(live.updatedAt?.getTime());
   const keys = useKeys(version);
-  const actions = useWorkflowActions(study, version, live.reload);
+  const actions = useWorkflowActions(study, newest, live.reload);
   const [sharing, setSharing] = useState(false);
   const sending = useSend(id, digest);
 
-  // Each node of the version, whether it can run this workflow, and what goes to each input.
-  const cells = study.approvals?.find((a) => a.stored.digest === digest)?.cells ?? [];
+  // Each node of the study, whether it can run this workflow, and what goes to each input.
   const inputs = useMemo(() => (canvas ? inputsOf(canvas, workflowRules) : []), [canvas]);
   const inputName = (input: string) => (canvas?.nodes.find((n) => n.id === input) as CanvasNode | undefined)?.data.label ?? 'Data';
-  const rows = version.study_version.nodes.map(({ node, datasets }) => {
-    const reason = nodeReason(study.nodes.find((c) => c.node === node)?.state ?? 'pending', cells.find((c) => c.node === node)?.state);
+  const rows = newest.study_version.nodes.map((inNewest) => {
+    const { node } = inNewest;
+    const cell = cells.find((c) => c.node === node);
+    const other = able.includes(node) && runsWith(node) !== number;
+    const reason = other ? `Runs with version ${runsWith(node)}` : nodeReason(cell?.on ? 'approved' : (study.nodes.find((c) => c.node === node)?.state ?? 'pending'), cell?.state);
+    // The data it runs on is what the version it runs with names there.
+    const { datasets } = version.study_version.nodes.find((n) => n.node === node) ?? inNewest;
     const listed = list.list.nodes.find((n) => n.node === node);
     const described = datasets.map((dataset) => listed?.datasets.find((d) => d.id === dataset) ?? { id: dataset, title: dataset });
     return { node, reason, listed, described, ticked: reason === null && !choices.unticked.includes(node) };
@@ -244,12 +263,13 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
           return { name: found?.name ?? (n.data?.repo ?? n.id).split('@')[0], listed: found !== undefined };
         })
       : null;
+  const ends = holdsUntil(view, version.version);
   const held = canvas ? { text: heldText(canvas, lets, workflowRules), all: heldBack(canvas, lets, workflowRules).all } : { text: null, all: false };
   const checks = beforeRun({
     tools,
     held,
     datasets,
-    endsAt: study.facts.endsAt ?? version.study_version.ends_at,
+    endsAt: ends,
     version: version.version,
     keys,
     joins: canvas?.nodes.some((n) => n.type === 'combineNode') ?? false,
@@ -267,7 +287,7 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
 
   const studyTitle = studyName(study.summary);
   const waiting = rows.filter((r) => r.reason === 'Needs approval').map((r) => r.node);
-  const sub = narrow ? `Version ${workflowVersion}, in ${studyTitle}` : approvedText(workflowVersion, studyTitle, runnable.map((r) => r.node), waiting);
+  const sub = narrow ? `Version ${workflowVersion}, in ${studyTitle}` : approvedText(workflowVersion, studyTitle, able, waiting);
 
   // What the button does, from where the workflow stands in the study.
   let action: ReactNode;
@@ -295,7 +315,7 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
     const blocked = stops(checks) || ticked.length === 0 || without.length > 0;
     action = (
       <>
-        <Button variant="primary" disabled={blocked} busy={sending.busy} onClick={() => digest && void sending.send({ studyId: id, digest, nodes: ticked.map((r) => ({ node: r.node, inputs: Object.fromEntries(datasets.filter((d): d is Chosen => d.node === r.node && !('missing' in d)).map((d) => [d.input, d.dataset])) })) })}>
+        <Button variant="primary" disabled={blocked} busy={sending.busy} onClick={() => digest && void sending.send({ studyId: id, version: version.version, digest, nodes: ticked.map((r) => ({ node: r.node, inputs: Object.fromEntries(datasets.filter((d): d is Chosen => d.node === r.node && !('missing' in d)).map((d) => [d.input, d.dataset])) })) })}>
           {ticked.length ? sendText(ticked.map((r) => r.node)) : 'Choose a node'}
         </Button>
         {!narrow && <Button onClick={back.go}>Cancel</Button>}
@@ -341,7 +361,8 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
   );
 
   const steps = workflow ? stepsInOrder(workflow) : [];
-  const stepName = (step: { id: string; data?: { repo?: string } }) => (canvas?.nodes.find((n) => n.id === step.id) as CanvasNode | undefined)?.data.label ?? step.data?.repo?.split('@')[0] ?? step.id;
+  // As the drawing calls each step, or its tool until the drawing is there.
+  const stepName = (step: { id: string; data?: { repo?: string } }, at: number) => (canvas?.nodes.find((n) => n.id === step.id) as CanvasNode | undefined)?.data.label ?? tools?.[at]?.name ?? step.data?.repo?.split('@')[0] ?? step.id;
   const joins = canvas?.nodes.filter((n) => n.type === 'combineNode') ?? [];
   const whatRuns = !narrow && (
     <section aria-labelledby="what-heading" className={card}>
@@ -350,14 +371,24 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
         <p className="m-0 text-[13px] leading-[18px] text-soft">{whatRunsNote}</p>
       </div>
       <div className="mt-3">
-        <Chain steps={[{ id: 'data', name: 'Data in the nodes', kind: 'data' }, ...steps.map((s) => ({ id: s.id, name: stepName(s), kind: 'step' as const })), ...joins.map((j) => ({ id: j.id, name: `${j.data.label}, in your editor`, kind: 'join' as const }))]} />
+        <Chain steps={[{ id: 'data', name: 'Data in the nodes', kind: 'data' }, ...steps.map((s, at) => ({ id: s.id, name: stepName(s, at), kind: 'step' as const })), ...joins.map((j) => ({ id: j.id, name: `${j.data.label}, in your editor`, kind: 'join' as const }))]} />
       </div>
     </section>
   );
 
-  const ends = study.facts.endsAt ?? version.study_version.ends_at;
   const waitsUntil = (row: (typeof rows)[number]) =>
     row.listed?.member_token === 'none' || !row.listed ? `until ${shortDay(new Date(Math.min(Date.now() + THREE_DAYS, Date.parse(ends))).toISOString())}` : 'while your sign-in for it lasts';
+
+  // While the nodes change version, those on the other one, and the way to run there instead.
+  const others = numbers.filter((n) => n !== number);
+  const changing = others.length > 0 && (
+    <div role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-rail px-3 py-2 text-sm leading-5 text-soft">
+      <p className="m-0 min-w-0 flex-1 basis-[280px] break-words">
+        This run goes with version {number} of the study. {others.map((n) => `${names(able.filter((node) => runsWith(node) === n))} ${able.filter((node) => runsWith(node) === n).length === 1 ? 'runs' : 'run'} with version ${n}`).join(', and ')}, and one run goes only to nodes on the same version.
+      </p>
+      {others.map((n) => <Button key={n} onClick={() => choose((now) => ({ ...now, version: n }))}>Run with version {n} instead</Button>)}
+    </div>
+  );
 
   const nodes = (
     <section aria-labelledby="nodes-heading" className={narrow ? '' : 'border-0 border-t border-solid border-line-soft pt-4'}>
@@ -366,6 +397,7 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
         <p className="m-0 text-[13px] leading-[18px] text-soft">Untick a node to leave it out of this run</p>
       </div>
       {sites === false && <p className="m-0 mt-2 rounded-lg bg-rail px-3 py-2 text-[13px] leading-[18px] text-soft">The coordinator did not answer, so this page does not know which nodes are online. The rest is as the study says.</p>}
+      {changing}
       <ul className="m-0 mt-1 list-none p-0">
         {rows.map((row) => {
           const index = list.list.nodes.findIndex((n) => n.node === row.node);
@@ -393,7 +425,7 @@ function Loaded({ id, source, catalogue, narrow, back, places, above, below, wha
                   <p className="m-0 text-[13px] leading-[18px] break-words text-soft">{row.described.map((d) => d.title).join(', ') || 'No datasets in the study'}</p>
                   {offline && <p className="m-0 text-[13px] leading-[18px] break-words text-warn">Offline. The request waits for it {waitsUntil(row)}.</p>}
                 </div>
-                <Badge tone={TONE[row.reason ?? 'Approved']}>{row.reason ?? 'Approved'}</Badge>
+                <Badge tone={TONE[row.reason ?? 'Approved'] ?? 'neutral'}>{row.reason ?? 'Approved'}</Badge>
               </div>
               {choosing.map(({ input, options }) => (
                 <label key={input.id} className="mt-1 ml-[73px] flex flex-col gap-1 text-[13px] leading-[18px] narrow:ml-0">

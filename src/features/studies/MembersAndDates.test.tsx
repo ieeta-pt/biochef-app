@@ -7,7 +7,7 @@ import { ApiError } from '../../services/http';
 import type { StoredKeys } from '../../services/keys/store';
 import type { StoredVersion, StoredWorkflow, StudyVersion } from '../../services/studies';
 import { Toasts } from '../../ui/Toasts';
-import { acceptanceOf, at, keptKeys, realList, summary, V, version, versionAfter, view } from './fixtures';
+import { acceptanceOf, at, keptKeys, realList, summary, twoVersions, V, version, versionAfter, view } from './fixtures';
 import { settle } from './settle';
 import StudyPage from './StudyPage';
 
@@ -184,6 +184,19 @@ describe('the members and the dates of a study that has a version', () => {
     svc.sites = null;
     await open();
     expect(panel().textContent).toContain('node-z is no longer in the list of nodes, so version 2 goes without it.');
+  });
+
+  it('says what holds in each node until it approves, also when they are on different versions', async () => {
+    const both = await twoVersions({ 'node-a': { two: 'approved' }, 'node-b': {} }, { ends: V.version.ends_at });
+    svc.sites = both.list;
+    svc.versions = both.view.versions;
+    svc.list = [summary({ role: 'proposer', latest_version: 2 })];
+    await open();
+    expect(panel().textContent).toContain('node-b approves it next. Until a node does, version 1 holds there.');
+    fireEvent.click(button('Change it again'));
+    fireEvent.change(ends(), { target: { value: '2027-09-30' } });
+    await settle();
+    expect(panel().textContent).toContain('Every member signs version 3. Then each node approves it, the access to its data, and the workflows again. Until a node does, the version it approved before holds there.');
   });
 
   it('takes a member out, and keeps them again before it is signed', async () => {

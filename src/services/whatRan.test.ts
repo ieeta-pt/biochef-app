@@ -5,7 +5,7 @@ import type { Job } from '../core/runs';
 const svc = vi.hoisted(() => ({ jobs: [] as unknown[], found: new Map<string, unknown>() }));
 const flow = (n: number) => ({ nodes: [{ id: `view-${n}`, type: 'workflowNode' }], edges: [] });
 const shared = (digest: string, name: string, day: number) => ({ digest, study_version: 1, withdrawn: false, about: { name, canvas: null }, workflow: flow(day), added_at: `2026-12-${day}T10:00:00Z` });
-vi.mock('./studies', () => ({ studies: { view: async () => ({ versions: [{ version: 1, digest: 'sha256:v' }], workflows: [shared('sha256:a', 'Counts', 10), shared('sha256:b', 'Reads', 11), shared('sha256:c', 'Counts', 12)] }) } }));
+vi.mock('./studies', () => ({ studies: { view: async () => ({ versions: [{ version: 1, digest: 'sha256:v' }], workflows: [shared('sha256:a', 'Counts', 10), shared('sha256:b', 'Reads', 11), shared('sha256:c', 'Counts', 12), { ...shared('sha256:c', 'Counts', 12), study_version: 2 }] }) } }));
 vi.mock('./siteList', () => ({ readSiteList: async () => ({ list: { nodes: [] }, expired: false }) }));
 vi.mock('./runs', () => ({ readRuns: async () => svc.jobs }));
 // What a node sent is checked and opened by its own service, which has its own tests.

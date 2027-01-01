@@ -114,6 +114,8 @@ async function make({ names = ['node-a', 'node-b'], workflows = 1, perName = 1, 
     draft: V.draft,
     nodes: names.map((node): VersionCell => ({ node, state: 'approved', at: null, comment: null })),
     facts: { endsAt: '2027-06-30T23:59:59Z' },
+    held: new Map(),
+    mineHeld: new Map(),
     approvals,
   } as unknown as Study;
   return { study, stored, list, keys };

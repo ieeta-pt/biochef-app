@@ -4,6 +4,7 @@ import type { KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { accessRows, byName, cellText, NOT_CHECKED, toneOf, UNNAMED } from '../../core/approvals';
 import type { Cell, Tone } from '../../core/approvals';
+import { holdsUntil } from '../../core/changeover';
 import { ended, shortDay } from '../../core/studyNews';
 import { runTone, runWords } from '../../core/runs';
 import { Bar, joinsIn, RUN_TONES, RunDetail, stepsOf } from './RunBox';
@@ -51,7 +52,11 @@ export const gridWidth = (nodes: number) => CARD_EDGE + NAME + nodes * (GAP + BO
 
 type Row = { a: Approvals; name: string; version: number; first: boolean };
 
+// A workflow the nodes were asked about, or that runs in one with the version of the study before.
+const there = ({ a }: Row) => !a.stored.withdrawn && (a.stored.asked_at !== null || a.cells.some((c) => c.on !== undefined));
+
 function RowMenu({ row, actions }: { row: Row; actions: Actions }) {
+  const ask = there(row) && row.a.stored.asked_at === null ? actions.ask(row.a.stored) : null;
   return (
     <Menu
       trigger={
@@ -59,7 +64,7 @@ function RowMenu({ row, actions }: { row: Row; actions: Actions }) {
           <Ellipsis aria-hidden="true" size={20} />
         </button>
       }
-      items={actions.menu(row.a.stored)}
+      items={[...(ask ? [{ label: ASK, onClick: ask }] : []), ...actions.menu(row.a.stored)]}
     />
   );
 }
@@ -67,7 +72,7 @@ function RowMenu({ row, actions }: { row: Row; actions: Actions }) {
 // A workflow that at least one node approved runs from its page, until the study ends.
 function RunIt({ study, row }: { study: Study; row: Row }) {
   // Someone in no version yet runs nothing.
-  const runs = !study.facts.goesIn && !row.a.stored.withdrawn && row.a.stored.asked_at !== null && row.a.cells.some((c) => c.state === 'approved') && !ended(study.facts, new Date());
+  const runs = !study.facts.goesIn && !row.a.stored.withdrawn && row.a.cells.some((c) => c.state === 'approved') && !ended(study.facts, new Date());
   if (!runs) return null;
   return (
     <Link
@@ -114,7 +119,7 @@ function NotThere({ row, actions }: { row: Row; actions: Actions }) {
 export function StudyWorkflows({ study, version, list, picked, onPick, narrow, actions, offline = new Set() }: { study: Study; version: StoredVersion; list: ReadList; picked: Chosen | null; onPick: (pick: Chosen) => void; narrow: boolean; actions: Actions; offline?: Set<string> }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const columns = version.study_version.nodes.map((n) => n.node);
-  const named = byName(study.approvals ?? []);
+  const named = byName(study.approvals ?? [], study.view?.workflows);
   const toggle = (name: string) =>
     setOpen((last) => {
       const next = new Set(last);
@@ -127,7 +132,6 @@ export function StudyWorkflows({ study, version, list, picked, onPick, narrow, a
     rows: [main, ...(open.has(name) ? others : [])].map((a): Row => ({ a, name, version: versionOf(a), first: a === main })),
   }));
   const shared = (row: Row) => `version ${row.version}, shared by ${actions.who(row.a.stored)} on ${shortDay(row.a.stored.added_at)}`;
-  const there = (row: Row) => !row.a.stored.withdrawn && row.a.stored.asked_at !== null;
   const boxLabel = (row: Row, cell: Cell) => {
     const run = runOf(study, row.a.stored.digest, cell);
     const said = run ? runWords(run, study.runs?.checks.get(checkKey(run.job.job_id, cell.node)), offline.has(cell.node)).text : cellText(cell);
@@ -260,7 +264,9 @@ export function StudyWorkflows({ study, version, list, picked, onPick, narrow, a
 function details(cell: Cell): string[] {
   const on = cell.at ? ` on ${shortDay(cell.at)}` : '';
   switch (cell.state) {
-    case 'approved': return [`Its manager approved it${on}, so ${cell.node} runs it when a member sends it.`];
+    case 'approved': return cell.on
+      ? [`Its manager approved it${on}, in version ${cell.on} of the study. It runs in ${cell.node} with version ${cell.on} until ${cell.node} approves the newer one.`]
+      : [`Its manager approved it${on}, so ${cell.node} runs it when a member sends it.`];
     case 'pending': return [`${cell.node} has it, and its manager has not decided yet.`];
     case 'refused': return [`Its manager refused it${on}. It goes on in the nodes that approve it.`];
     case 'withdrawn': return [`${cell.node} approved it, and took the approval back${on}. Nothing new runs there.`];
@@ -274,7 +280,7 @@ function details(cell: Cell): string[] {
 
 // What is known of one workflow in one node. Beside the grid on a big screen, the whole screen on a phone.
 export function CellPanel({ study, list, pick, onClose, phone, actions, offline = new Set(), onChanged = () => undefined }: { study: Study; list: ReadList; pick: Chosen; onClose: () => void; phone: boolean; actions: Actions; offline?: Set<string>; onChanged?: () => void }) {
-  const all = byName(study.approvals ?? []);
+  const all = byName(study.approvals ?? [], study.view?.workflows);
   const found = study.approvals?.find((a) => a.stored.digest === pick.digest);
   const cell = found?.cells.find((c) => c.node === pick.node);
   if (!found || !cell) return null;
@@ -359,6 +365,7 @@ export function AccessCard({ study, version, list }: { study: Study; version: St
     list: list.list,
     acceptedAt: acceptance ? String(acceptance.at) : null,
     goesIn: study.facts.goesIn,
+    held: new Map([...study.mineHeld].map(([node, number]) => [node, { version: number, until: holdsUntil(study.view!, number), datasets: study.view!.versions.find((v) => v.version === number)!.study_version.nodes.find((n) => n.node === node)?.datasets ?? [] }])),
     proposer: study.summary.role === 'proposer',
     refusals: accessRefusals(study.runs, version),
   });

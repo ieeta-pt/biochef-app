@@ -32,7 +32,7 @@ export type Need = {
   confirm?: { digest: string };
 };
 
-type Decided = { node: string; state: string; at: string | null };
+type Decided = { node: string; state: string; at: string | null; on?: number };
 
 // What the bar knows of one study, from its read.
 export type NeedsStudy = {
@@ -51,9 +51,11 @@ export type NeedsStudy = {
   invitationsOpen: number;
   joining: string[];
   versionCells: Decided[];
+  // The version that holds in each node that has not approved the newest.
+  held: Map<string, number>;
   // The newest version of each workflow the nodes were asked about.
   workflows: { digest: string; name: string; version: number; withdrawn: boolean; cells: Decided[] }[];
-  // The name of every workflow of the version, the older ones too: a run can be of any.
+  // The name of every workflow the study had, the older ones too: a run can be of any.
   names: Map<string, string>;
   // The person's own runs, what they say of access in each node, and which refusals the nodes signed.
   jobs: Job[];
@@ -73,8 +75,8 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'n
 const newest = (cells: Decided[]) => cells.reduce<Decided | null>((last, c) => (c.at && (!last?.at || Date.parse(c.at) > Date.parse(last.at)) ? c : last), null);
 const asked = (cells: Decided[]) => cells.filter((c) => c.state !== 'not sent' && c.state !== 'gone');
 const nameOf = (study: NeedsStudy, digest: string) => study.names.get(digest) ?? 'A workflow';
-// A node runs a workflow only while it approves the version of the study too.
-const takes = (study: NeedsStudy, cell: Decided) => cell.state === 'approved' && study.versionCells.find((v) => v.node === cell.node)?.state === 'approved';
+// A node runs a workflow only while it approves the version of the study it is in, the newest or the one before.
+const takes = (study: NeedsStudy, cell: Decided) => cell.state === 'approved' && (cell.on !== undefined || study.versionCells.find((v) => v.node === cell.node)?.state === 'approved');
 
 function fromWorkflow(study: NeedsStudy, w: NeedsStudy['workflows'][number]): Need[] {
   // Once the study ended nothing runs, whatever the nodes said.
@@ -95,12 +97,13 @@ function fromWorkflow(study: NeedsStudy, w: NeedsStudy['workflows'][number]): Ne
       acts: false,
     }];
   });
-  // Once no node is left to decide, and not one by one. Once it ran, it is known that it can.
+  // Once no node is left to decide, and not one by one. Once it ran, it is known that it can. One that
+  // still runs it with the version before has not decided about this one.
   const nodes = asked(w.cells);
-  const yes = nodes.filter((c) => takes(study, c));
+  const yes = nodes.filter((c) => takes(study, c) && c.on === undefined);
   const last = newest(yes);
   const ran = study.jobs.some((j) => j.workflow_digest === w.digest && !(last?.at && Date.parse(j.submitted_at) < Date.parse(last.at)));
-  if (yes.length > 0 && !nodes.some((c) => c.state === 'pending') && !ran)
+  if (yes.length > 0 && !nodes.some((c) => c.state === 'pending' || c.on !== undefined) && !ran)
     out.push({
       ...about,
       // Each version of the study has its own approvals.
@@ -270,7 +273,7 @@ export function needsOf(studies: NeedsStudy[], invitations: NeedsInvitation[], o
           id: `refused ${study.id} v${study.version} ${c.node} ${c.state} ${c.at}`,
           kind: 'refused',
           title: c.state === 'refused' ? `${c.node} refused version ${study.version} of ${study.name}` : `${c.node} took back its approval of version ${study.version}`,
-          text: `Nothing of the study runs in ${c.node}.`,
+          text: study.held.has(c.node) ? `Version ${study.held.get(c.node)} goes on there.` : `Nothing of the study runs in ${c.node}.`,
           at: c.at,
           ways: [{ label: 'See what it said', to: path(study.id, '/members') }],
           acts: false,
@@ -331,15 +334,15 @@ export function runningOf(studies: NeedsStudy[]): Going[] {
 
 // What to say, once, of a run that was going and is over, and where to go. Null when the person
 // stopped it, and when the study no longer has it.
-export function overWords(study: NeedsStudy | undefined, jobId: string): { title: string; body: string; way: Way } | null {
+export function overWords(study: NeedsStudy | undefined, jobId: string): { title: string; body: string; sent: boolean; way: Way } | null {
   const job = study?.jobs.find((j) => j.job_id === jobId);
   if (!study || !job || !job.tasks.every(finished)) return null;
   const name = nameOf(study, job.workflow_digest);
   const sent = job.tasks.filter((t) => t.state === 'partial_delivered').map((t) => t.node);
-  if (sent.length) return { title: 'Results are ready', body: `Of ${name}, from ${listed(sent, Infinity)}, in ${study.name}.`, way: resultsOf(study, job.workflow_digest, 'See the results') };
+  if (sent.length) return { title: 'Results are ready', body: `Of ${name}, from ${listed(sent, Infinity)}, in ${study.name}.`, sent: true, way: resultsOf(study, job.workflow_digest, 'See the results') };
   const other = job.tasks.find((t) => t.state !== 'canceled');
   if (!other) return null;
-  return { title: `${name} ended without results`, body: `In ${study.name}.`, way: { label: 'See why', to: path(study.id), state: onCell(job.workflow_digest, other.node) } };
+  return { title: `${name} ended without results`, body: `In ${study.name}.`, sent: false, way: { label: 'See why', to: path(study.id), state: onCell(job.workflow_digest, other.node) } };
 }
 
 // The ring of the bar: of all the nodes of the runs going, how many finished.

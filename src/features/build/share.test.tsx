@@ -189,14 +189,27 @@ describe('sharing', () => {
   });
 
   it('says when the version is there already, or was taken back', async () => {
-    await expect(shareWith(target([{ digest: V.canvas_workflow_digest, withdrawn: false, name: null }]), workflow(), { name: 'a', canvas: {} })).rejects.toThrow(ALREADY);
-    await expect(shareWith(target([{ digest: V.canvas_workflow_digest, withdrawn: true, name: null }]), workflow(), { name: 'a', canvas: {} })).rejects.toThrow(TAKEN_BACK);
+    await expect(shareWith(target([{ digest: V.canvas_workflow_digest, withdrawn: false, name: null, here: true }]), workflow(), { name: 'a', canvas: {} })).rejects.toThrow(ALREADY);
+    await expect(shareWith(target([{ digest: V.canvas_workflow_digest, withdrawn: true, name: null, here: true }]), workflow(), { name: 'a', canvas: {} })).rejects.toThrow(TAKEN_BACK);
     expect(svc.added).toHaveLength(0);
     svc.answer = async () => {
       throw new ApiError('a withdrawn workflow is not accepted again', 409);
     };
-    svc.views.set(ID, view([{ digest: V.canvas_workflow_digest, withdrawn: true } as StudyView['workflows'][0]]));
+    svc.views.set(ID, view([{ digest: V.canvas_workflow_digest, withdrawn: true, study_version: 1 } as StudyView['workflows'][0]]));
     await expect(shareWith(target(), workflow(), { name: 'a', canvas: {} })).rejects.toThrow(TAKEN_BACK);
+    // One taken back in a version of the study that is over can be shared in the next.
+    svc.answer = async (body) => ({ digest: await digest((body as { workflow: unknown }).workflow) });
+    await shareWith(target([{ digest: V.canvas_workflow_digest, withdrawn: true, name: null, here: false }]), workflow(), { name: 'a', canvas: {} });
+    expect(svc.added).toHaveLength(2);
+  });
+
+  it('says when the study has a new version since the page read it', async () => {
+    svc.answer = async () => {
+      throw new ApiError('the latest version is 2', 409);
+    };
+    const one = view();
+    svc.views.set(ID, { ...one, versions: [...one.versions, { ...one.versions[0], version: 2 }] });
+    await expect(shareWith(target(), workflow(), { name: 'a', canvas: {} })).rejects.toThrow('The study has a version 2 since you opened this. Close it, open it again, and share it with that one.');
   });
 
   it('says when the drawing is larger than the registry keeps', async () => {
@@ -205,7 +218,7 @@ describe('sharing', () => {
   });
 
   it('counts the versions by the name it goes with', () => {
-    const shared = [{ digest: 'a', withdrawn: false, name: 'Allele frequency' }, { digest: 'b', withdrawn: true, name: 'Allele frequency' }, { digest: 'c', withdrawn: false, name: null }];
+    const shared = [{ digest: 'a', withdrawn: false, name: 'Allele frequency', here: true }, { digest: 'b', withdrawn: true, name: 'Allele frequency', here: false }, { digest: 'c', withdrawn: false, name: null, here: true }];
     expect(versionNow(target(shared), ' Allele frequency ')).toBe(3);
     expect(versionNow(target(shared), 'Reads')).toBe(1);
   });

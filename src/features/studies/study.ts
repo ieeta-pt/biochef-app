@@ -1,5 +1,6 @@
-import { byName, versionCells, workflowCells } from '../../core/approvals';
+import { byName, versionCells } from '../../core/approvals';
 import type { Cell, VersionCell } from '../../core/approvals';
+import { cellsNow, heldBefore, heldFor, newestOf } from '../../core/changeover';
 import { inTurns } from '../../core/inTurns';
 import { KEPT_DAYS } from '../../core/results';
 import { accessSaid, checkRefusal, latestTasks, refusalReason, STILL } from '../../core/runs';
@@ -36,8 +37,9 @@ export type Study = {
   nodes: VersionCell[];
   facts: StudyFacts;
   // For each node that has not approved the newest version, the one it approved before, which holds
-  // there until it does.
+  // there until it does. And of those, the ones this person runs with there.
   held: Map<string, number>;
+  mineHeld: Map<string, number>;
   mine?: Mine;
   approvals?: Approvals[];
   // When each member who left did, by their LS Login ID. The registry says it only to whoever created the study.
@@ -54,13 +56,12 @@ export type Runs = { jobs: Job[]; latest: Map<string, Map<string, Latest>>; acce
 export const checkKey = (jobId: string, node: string) => `${jobId}/${node}`;
 type Listed = { nodes: ReadList['list']['nodes']; expired: boolean };
 
-// Whether a node would take a run of this workflow now: it approves both the version and the workflow,
-// nobody took the workflow back, and the study goes on.
-export const takesRuns = (study: Study, { stored, cells }: Approvals, node: string): boolean =>
-  !stored.withdrawn &&
-  cells.find((c) => c.node === node)?.state === 'approved' &&
-  study.nodes.find((n) => n.node === node)?.state === 'approved' &&
-  !ended(study.facts, new Date());
+// Whether a node would take a run of this workflow now: it approves both the workflow and the version
+// of the study it is in, nobody took the workflow back, and the study goes on.
+export const takesRuns = (study: Study, { stored, cells }: Approvals, node: string): boolean => {
+  const cell = cells.find((c) => c.node === node);
+  return !stored.withdrawn && cell?.state === 'approved' && (cell.on !== undefined || study.nodes.find((n) => n.node === node)?.state === 'approved') && !ended(study.facts, new Date());
+};
 
 // The last task of each workflow in each node, what the runs say of access to the data of each, and
 // whether each refusal among them is signed by its node.
@@ -102,8 +103,7 @@ export function accessRefusals(runs: Runs | null | undefined, version: StoredVer
 // A study that ended long ago is not read in the list, only named, so its row says it ended.
 export type Unread = { summary: StudySummary; unread: true; ended?: true };
 
-export const latest = (view: StudyView | null): StoredVersion | undefined =>
-  view?.versions.reduce<StoredVersion | undefined>((last, v) => (!last || v.version > last.version ? v : last), undefined);
+export const latest = (view: StudyView | null): StoredVersion | undefined => newestOf(view?.versions ?? []);
 
 // A study made without a name is called by the start of what it is for, which can be a whole page.
 const GOAL_AS_NAME = 120;
@@ -118,23 +118,6 @@ export const personName = (person: { binding_token: string; ls_aai_id: string })
 
 export const accepted = (version: StoredVersion, member: string) =>
   version.acceptances.some((a) => a.member === member && a.version === version.version && a.digest === version.digest);
-
-// A node approves one version at a time. One that has not approved the newest, or refused it, still
-// holds the last it approved; one that took back an approval holds none.
-export async function heldBefore(view: StudyView, newest: VersionCell[], listed: Listed): Promise<Map<string, number>> {
-  const held = new Map<string, number>();
-  const open = new Set(newest.filter((c) => c.state === 'pending' || c.state === 'refused').map((c) => c.node));
-  const older = [...view.versions].sort((a, b) => b.version - a.version).slice(1);
-  for (const version of older) {
-    if (!open.size) break;
-    for (const cell of await versionCells(version, listed)) {
-      if (!open.has(cell.node) || cell.state === 'pending' || cell.state === 'refused') continue;
-      open.delete(cell.node);
-      if (cell.state === 'approved') held.set(cell.node, version.version);
-    }
-  }
-  return held;
-}
 
 type VersionMember = StoredVersion['study_version']['members'][number];
 export const unsigned = (version: StoredVersion): VersionMember[] => version.study_version.members.filter((m) => !accepted(version, m.member));
@@ -193,17 +176,21 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
     const request = requests.find((r) => r.left_at === null)?.join_request;
     const same = request && keys?.nonce === (await keysNonce(request.signing_key, request.result_key));
     const mine = request && { at: request.at, code: same ? keys!.code : null };
-    return { summary, view: null, draft, nodes: rows, held: new Map(), facts: { ...base, endsAt: summary.ends_at, signedByMe: true, nodes: rows, workflows: 0 }, mine };
+    return { summary, view: null, draft, nodes: rows, held: new Map(), mineHeld: new Map(), facts: { ...base, endsAt: summary.ends_at, signedByMe: true, nodes: rows, workflows: 0 }, mine };
   }
   const view = await feed(`view ${summary.study_id}`, () => studies.view(summary.study_id), by);
   const version = latest(view);
   const inList = { nodes: nodes.list.nodes, expired: nodes.expired };
   const rows = version ? await versionCells(version, inList) : [];
-  const held = await heldBefore(view, rows, inList);
+  const sub = session()?.person.sub;
+  const held = await heldBefore(view, rows, inList, new Date());
+  const mineHeld = heldFor(sub, view.versions, held);
   const workflows = view.workflows.filter((w) => w.study_version === version?.version);
-  const newest = () => byName(workflows.map((stored) => ({ stored }))).map(({ main }) => main.stored).filter((w) => !w.withdrawn && w.asked_at !== null);
+  const newest = () => byName(workflows.map((stored) => ({ stored })), view.workflows).map(({ main }) => main.stored).filter((w) => !w.withdrawn);
+  // A workflow the newest version has not asked for yet still counts where a node runs it with the one before.
+  const asked = (a: { stored: StoredWorkflow; cells: { on?: number }[] }) => whole || a.stored.asked_at !== null || a.cells.some((c) => c.on !== undefined);
   const approvals = version
-    ? await Promise.all((whole ? workflows : newest()).map(async (stored) => ({ stored, ...(await workflowCells(stored, version, inList)) })))
+    ? (await Promise.all((whole ? workflows : newest()).map(async (stored) => ({ stored, ...(await cellsNow(stored, version, view, mineHeld, inList)) })))).filter(asked)
     : [];
   const reading = version
     ? feed(`runs ${summary.study_id}`, () => readRuns(summary.study_id), by).then(
@@ -217,7 +204,6 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
     : undefined;
   const creating = summary.role === 'proposer';
   const over = ended({ endsAt: view.end?.ends_at ?? summary.ends_at }, new Date());
-  const sub = session()?.person.sub;
   const [runs, since, people] = await Promise.all([
     reading,
     // Once it ended nobody joins, and the list of the studies has nothing to say of it.
@@ -235,11 +221,11 @@ export async function loadStudy(summary: StudySummary, nodes: ReadList, whole = 
     nodes: rows,
     workflows: workflows.filter((w) => !w.withdrawn).length,
     waiting: people?.waiting,
-    asked: byName(approvals).flatMap(({ name, main }) =>
+    asked: byName(approvals, view.workflows).flatMap(({ name, main }) =>
       main.stored.withdrawn ? [] : [{ name, nodes: main.cells.flatMap(({ node, state }) => (state === 'not sent' ? [] : [{ node, state }])) }],
     ),
   };
-  return { summary, view, draft: view.draft, nodes: rows, held, facts, approvals, runs, left: since?.left, asking: people?.asking ?? since?.asking, confirmed: people?.confirmed, joining: since?.joining };
+  return { summary, view, draft: view.draft, nodes: rows, held, mineHeld, facts, approvals, runs, left: since?.left, asking: people?.asking ?? since?.asking, confirmed: people?.confirmed, joining: since?.joining };
 }
 
 export type Loaded = { studies: (Study | Unread)[]; nodes: ReadList; invitations: MyInvitation[] };
