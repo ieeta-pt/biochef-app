@@ -63,7 +63,7 @@ function keyWords(nodes: { node: string; encryption_key: string }[], listed: Lis
   return other.map((node) => (listed[node] ? `${node} has another key in the list of nodes today.` : `${node} is not in the list of nodes today.`)).join(' ');
 }
 
-const RECIPIENTS: Record<string, string> = {
+export const RECIPIENTS: Record<string, string> = {
   submitter: 'Results go only to whoever sent the run.',
   all_members: 'Everyone in it gets the results.',
 };
@@ -86,7 +86,7 @@ function innerUnread(doc: object, inner: Inner): string[] {
   });
 }
 
-const unknownText = (what: string) => `This document has ${what}, which BioChef does not know how to show, so it cannot be signed or trusted here.`;
+export const unknownText = (what: string) => `This document has ${what}, which BioChef does not know how to show, so it cannot be signed or trusted here.`;
 
 function checked(doc: object, words: Words, inner: Inner): Words {
   const read = new Set([...words.titleFields, ...words.points.flatMap((p) => p.fields), 'signature']);
@@ -134,7 +134,9 @@ export function versionWords(version: VersionDoc, listed: ListedKeys, titleOf: T
       { text: people.join(' '), fields: ['members', 'proposer', 'result_recipients'] },
       { text: dates, fields: ['starts_at', 'ends_at'] },
       {
-        text: `${version.previous_digest ? `It comes after the version ${version.previous_digest}` : 'It is the first version'} of the study ${version.study_id}. Nothing runs until everyone in it signs and each node accepts it.`,
+        text: version.previous_digest
+          ? `It comes after version ${version.version - 1}, ${version.previous_digest}, of the study ${version.study_id}. Everyone in it signs it, and until a node accepts it, what that node accepted before holds there.`
+          : `It is the first version of the study ${version.study_id}. Nothing runs until everyone in it signs and each node accepts it.`,
         fields: ['study_id', 'previous_digest'],
       },
     ],

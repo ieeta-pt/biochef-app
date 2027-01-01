@@ -62,12 +62,13 @@ describe('the words of a version', () => {
   });
 
   it('show a version with a name, a start and files of other types', () => {
-    const full = { ...version, name: 'Read counts', starts_at: '2027-01-01T00:00:00Z', previous_digest: `sha256:${'1'.repeat(64)}`, output_rules: { aggregates_only: false, min_count: 10, types: ['VCF'], max_bytes: 10485760 } };
+    const full = { ...version, version: 2, name: 'Read counts', starts_at: '2027-01-01T00:00:00Z', previous_digest: `sha256:${'1'.repeat(64)}`, output_rules: { aggregates_only: false, min_count: 10, types: ['VCF'], max_bytes: 10485760 } };
     const words = versionWords(full, listed);
     everyFieldShown(full, words);
-    expect(words.title).toBe('Version 1 of Read counts.');
+    expect(words.title).toBe('Version 2 of Read counts.');
     expect(text(words)).toContain('Files of these types may leave a node: VCF, up to 10 MB. Each count in them has to come from at least 10 people.');
-    expect(text(words)).toContain(`It comes after the version sha256:${'1'.repeat(64)}`);
+    expect(text(words)).toContain(`It comes after version 1, sha256:${'1'.repeat(64)}`);
+    expect(text(words)).toContain('until a node accepts it, what that node accepted before holds there');
     expect(text(words)).toContain('It runs from 1 January 2027 until the end of');
   });
 

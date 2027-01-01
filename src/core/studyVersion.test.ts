@@ -86,4 +86,32 @@ describe('the version and the four checks', () => {
     ]);
     expect(changes(draft, { goal: draft.goal, nodes: [] })).toEqual(['node-a is no longer in it.']);
   });
+
+  it('5. stops a later version that does not follow the one the registry keeps', async () => {
+    const { a, id, draft, body, stored, mine } = await study();
+    const make = async (change: Partial<VersionDoc>) => {
+      const signed = await a.sign({ ...body, version: 2, previous_digest: stored.digest, ends_at: '2027-09-30T23:59:59Z', ...change });
+      return { digest: await versionDigest(signed), study_version: signed };
+    };
+    const second = await make({});
+    const check = async (one: typeof stored, before?: typeof stored) => (await checkVersion({ id, stored: one, before, draft, sub: 'b@example.org', mine })).problem;
+    expect(await check(second, stored)).toBeNull();
+    expect(await check(second)).toBe(VERSION_CHECK.follows);
+    expect(await check(await make({ previous_digest: `sha256:${'9'.repeat(64)}` }), stored)).toBe(VERSION_CHECK.follows);
+    expect(await check(await make({ version: 3 }), stored)).toBe(VERSION_CHECK.follows);
+    // The registry shows another one before it, which nobody signed.
+    const forged = { ...stored, study_version: { ...stored.study_version, ends_at: '2027-08-30T23:59:59Z' } };
+    const over = await make({ previous_digest: await versionDigest(forged.study_version) });
+    expect(await check(over, forged)).toBe(VERSION_CHECK.follows);
+    // And version 1 comes after nothing.
+    const first = await a.sign({ ...body, previous_digest: `sha256:${'9'.repeat(64)}` });
+    expect(await check({ digest: await versionDigest(first), study_version: first })).toBe(VERSION_CHECK.follows);
+  });
+
+  it('lets a later version change what the draft said, and says it', async () => {
+    const { a, id, draft, body, stored, mine } = await study();
+    const signed = await a.sign({ ...body, version: 2, previous_digest: stored.digest, nodes: [...body.nodes, { node: 'node-b', encryption_key: body.nodes[0].encryption_key, datasets: ['node-b-reads'] }] });
+    const check = await checkVersion({ id, stored: { digest: await versionDigest(signed), study_version: signed }, before: stored, draft, sub: 'b@example.org', mine });
+    expect(check).toEqual({ problem: null, changes: ['node-b was added.'], otherBrowser: false, member: 'm-02' });
+  });
 });
