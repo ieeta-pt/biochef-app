@@ -2,8 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReadList } from '../../services/siteList';
 import type { StudySummary, StudyView } from '../../services/studies';
-import { at, nodeKeys, realList, summary, V, version, view } from './fixtures';
+import { acceptanceOf, at, nodeKeys, realList, summary, V, version, versionAfter, view } from './fixtures';
 import { ApiError, NeedsLogin, NotFound } from '../../services/http';
+import { forgetFeed } from '../../services/studiesFeed';
 import { isRead, loadStudies, loadStudy, news, studyName } from './study';
 
 const svc = vi.hoisted(() => ({
@@ -122,6 +123,52 @@ describe('what is happening in a study', () => {
     expect(await said(summary({ role: 'proposer' }), proposerOnly)).toBe('Waiting for Researcher B to sign version 1');
     const all = view([version([at('node-a', 'pending')], { acceptances: [{ ...V.acceptance, member: 'm-01' }, V.acceptance] as never })]);
     expect(await said(summary({ role: 'proposer' }), all)).toBe('Waiting for node-a');
+  });
+
+  it('tells someone confirmed since the version was signed which one they go in with', async () => {
+    const alone = view([version([at('node-a', 'approved', [V.decisions[0]])], { study_version: { ...V.version, members: V.version.members.slice(0, 1) } as never })]);
+    expect(await said(summary(), alone)).toBe('Waiting for Researcher A to sign version 2, with you in it');
+    // Someone who only gets results is in a version without their LS Login ID, so they are not told that.
+    const results = view([version([at('node-a', 'approved', [V.decisions[0]])], { study_version: { ...V.version, members: [V.version.members[0], { member: 'm-02', result_key: 'age1' }] } as never })]);
+    expect((await loadStudy(summary(), realList())).facts.goesIn).toBe(2);
+    svc.views.set(V.study_id, results);
+    expect((await loadStudy(summary(), realList())).facts.goesIn).toBeUndefined();
+  });
+
+  it('knows, for whoever created it, who asked to join, who was confirmed and who left since the version', async () => {
+    svc.me = 'a@example.org';
+    const one = (change: object, join: object = {}) => ({ accepted: true, left_at: null, digest: 'sha256:j', join_request: { ...V.join_request, ...join }, ...change });
+    svc.requests = [
+      one({}),
+      one({ accepted: false, digest: 'sha256:c' }, { ls_aai_id: 'c@example.org' }),
+      one({}, { ls_aai_id: 'd@example.org', result_key: 'age1d', binding_token: 'e30.e30.c2ln' }),
+      one({ left_at: '2027-01-05T10:00:00Z' }, { ls_aai_id: 'e@example.org' }),
+    ];
+    svc.views.set(V.study_id, view([version([at('node-a', 'pending')])], { role: 'proposer' }));
+    const loaded = await loadStudy(summary({ role: 'proposer' }), realList(), false);
+    expect(loaded.asking?.map((a) => a.digest)).toEqual(['sha256:c']);
+    expect(loaded.joining).toEqual(['d@example.org']);
+    expect([...loaded.left!]).toEqual([['e@example.org', '2027-01-05T10:00:00Z']]);
+    // With new keys they go in with the next version, as someone new does.
+    svc.requests = [one({}, { result_key: 'age1new' })];
+    forgetFeed();
+    expect((await loadStudy(summary({ role: 'proposer' }), realList(), false)).joining).toEqual(['Researcher B']);
+  });
+
+  it('knows which version holds in each node that has not approved the newest', async () => {
+    const { list, sign } = await nodeKeys(['node-a', 'node-b', 'node-c', 'node-d']);
+    const nodes = ['node-a', 'node-b', 'node-c', 'node-d'].map((node) => ({ ...V.version.nodes[0], node }));
+    const base = await versionAfter({ ...version([]), version: 0, digest: null as never }, { version: 1, nodes });
+    const yes = (node: string, v: { digest: string }, change = {}) => sign(node, { subject_hash: v.digest, study_digest: v.digest, ...change });
+    const back = [await yes('node-c', base), await yes('node-c', base, { action: 'withdraw', at: '2026-12-24T11:00:00Z' })];
+    const one = { ...base, nodes: [at('node-a', 'approved', [await yes('node-a', base)]), at('node-b', 'approved', [await yes('node-b', base)]), at('node-c', 'withdrawn', back), at('node-d', 'pending')] };
+    const next = await versionAfter(one, { ends_at: '2027-09-30T23:59:59Z' });
+    const two = { ...next, acceptances: [acceptanceOf(next, 'm-01')], nodes: [at('node-a', 'approved', [await yes('node-a', next)]), at('node-b', 'refused', [await yes('node-b', next, { action: 'refuse' })]), at('node-c', 'pending'), at('node-d', 'pending')] };
+    svc.views.set(V.study_id, view([one, two] as never));
+    const loaded = await loadStudy(summary({ latest_version: 2 }), list);
+    expect(loaded.nodes.map((n) => n.state)).toEqual(['approved', 'refused', 'pending', 'pending']);
+    // One that refused the newest goes on with the one it approved. One that took its approval back has none.
+    expect([...loaded.held]).toEqual([['node-b', 1]]);
   });
 
   describe('with what each node decided', () => {

@@ -155,6 +155,14 @@ describe('the studies a workflow can go to', () => {
     expect((await shareTargets(['VCF'], rules))[0]).toMatchObject({ why: 'You only get results in this study.', members: [{ name: 'Researcher A' }, { name: 'm-02', role: 'Gets results' }] });
   });
 
+  it('do not take one from someone in no version yet, and say which one they go in with', async () => {
+    const only = view();
+    const signed = structuredClone(only.versions[0].study_version) as { members: { ls_aai_id: string }[] };
+    signed.members = signed.members.filter((m) => m.ls_aai_id !== 'b@example.org');
+    svc.views.set(ID, { ...only, versions: [{ ...only.versions[0], study_version: signed }] });
+    expect((await shareTargets(['VCF'], rules))[0].why).toBe('You go in with version 2, that Researcher A signs.');
+  });
+
   it('show the others when one could not be read, and leave out one the person is no longer in', async () => {
     svc.list = [summary({ study_id: 'slow', name: 'Slow' }), summary({ study_id: 'left', name: 'Left' }), summary()];
     svc.views.set('slow', new ApiError('The studies registry is not answering.', 503));

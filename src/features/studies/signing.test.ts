@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { noEdits } from '../../core/nextVersion';
+import type { Edits } from '../../core/nextVersion';
 import { base64url, canonical, digest, keysNonce, unsigned, verifyMember, versionDigest } from '../../core/signed';
 import { nodeKey, VERSION_CHECK } from '../../core/studyVersion';
 import { ApiError } from '../../services/http';
@@ -20,8 +21,9 @@ const state = vi.hoisted(() => ({
   acceptances: [] as string[],
   answer: null as null | ((version: unknown) => Promise<{ digest: string }>),
   acceptFails: false,
-  cancel: null as null | Error,
   list: null as unknown,
+  asks: {} as Record<string, Error>,
+  asked: [] as string[],
 }));
 
 vi.mock('../../services/keys/store', () => ({
@@ -44,9 +46,10 @@ vi.mock('../../services/studies', () => ({
   studies: {
     joinRequests: async () => state.requests,
     invitations: async () => state.invitations,
-    cancelInvitation: async (_id: string, invitation: string) => {
-      if (state.cancel) throw state.cancel;
-      state.canceled.push(invitation);
+    cancelInvitation: async (_id: string, invitation: string) => void state.canceled.push(invitation),
+    askWorkflow: async (_id: string, workflow: string) => {
+      if (state.asks[workflow]) throw state.asks[workflow];
+      state.asked.push(workflow);
     },
     addVersion: async (_id: string, version: unknown) => {
       state.versions.push(new TextDecoder().decode(canonical(version)));
@@ -103,7 +106,8 @@ beforeEach(async () => {
   state.acceptances = [];
   state.answer = null;
   state.acceptFails = false;
-  state.cancel = null;
+  state.asks = {};
+  state.asked = [];
   state.list = realList();
   localStorage.clear();
   await keep(V.people.a);
@@ -181,15 +185,15 @@ describe('version 1, made by whoever created the study', () => {
     expect(ready.body?.nodes[0].encryption_key).not.toBe(V.version.nodes[0].encryption_key);
   });
 
-  it('says who has not answered, and cancels their invitations when it signs', async () => {
+  it('says who has not answered, and leaves their invitations open for the next version', async () => {
     state.requests = [];
     state.invitations = [{ invitation_id: 'inv-d', email: 'd@lab.example', role: 'runs_jobs', state: 'sent', sent_at: null, expires_at: '2027-01-04T10:00:00Z', used_at: null, join_request: null }];
     keptPlan.write(V.study_id, { ...PLAN, emails: ['e@lab.example'] });
     const ready = await signing.loadProposing(proposing());
-    expect(signing.SIGN_WORDS.unanswered(ready.unanswered.map((u) => u.email))).toBe('d@lab.example and e@lab.example have not answered yet. Without them, they are not in the study.');
+    expect(signing.SIGN_WORDS.unanswered(ready.unanswered)).toBe('d@lab.example and e@lab.example have not answered yet, so they are not in version 1.');
     await signing.signVersion(proposing(), ready);
-    expect(state.canceled).toEqual(['inv-d']);
-    expect(keptPlan.read(V.study_id)?.emails).toEqual([]);
+    expect(state.canceled).toEqual([]);
+    expect(keptPlan.read(V.study_id)?.emails).toEqual(['e@lab.example']);
   });
 
   it('waits for the people still to confirm or refuse', async () => {
@@ -216,15 +220,6 @@ describe('version 1, made by whoever created the study', () => {
     const ready = await signing.loadProposing(proposing());
     expect(ready.problems[0]).toMatch(/^The list of nodes ended on/);
     await expect(signing.signVersion(proposing(), ready)).rejects.toThrow('The list of nodes ended on');
-  });
-
-  it('says who accepted in the meantime, when their invitation cannot be canceled', async () => {
-    state.requests = [];
-    state.invitations = [{ invitation_id: 'inv-d', email: 'd@lab.example', role: 'runs_jobs', state: 'sent', sent_at: null, expires_at: '2027-01-04T10:00:00Z', used_at: null, join_request: null }];
-    const ready = await signing.loadProposing(proposing());
-    state.cancel = new ApiError('The invitation was used already; refuse the join request instead.', 409);
-    await expect(signing.signVersion(proposing(), ready)).rejects.toThrow('d@lab.example accepted in the meantime. Confirm or refuse them in People, and then sign.');
-    expect(state.versions).toEqual([]);
   });
 
   it('signs again after a refusal, because the registry would refuse the same bytes again', async () => {
@@ -287,13 +282,14 @@ describe('the next version, made by whoever created the study', () => {
   // Someone who joined later. Only their digest is checked here, as for anyone confirmed in this browser.
   const dora = { ...V.join_request, ls_aai_id: 'd@example.org', result_key: 'age1d', signing_key: { ...V.join_request.signing_key, x: 'd' }, binding_token: 'none' };
   const asks = async (doc: object, change: object = {}) => ({ digest: await digest(doc), role: 'runs_jobs', accepted: true, left_at: null, join_request: doc, ...change });
-  const said = (next: Awaited<ReturnType<typeof signing.loadNext>>) => next.changes.map((c) => c.title);
+  const loadNext = async (study: Study, edits: Edits) => signing.makeNext(study, await signing.readNext(V.study_id), edits);
+  const said = (next: Awaited<ReturnType<typeof loadNext>>) => next.changes.map((c) => c.title);
 
   it('takes the last one, with who was confirmed since and the end chosen', async () => {
     const joined = await asks(dora);
     state.requests = [request, joined];
     keptConfirmed.add(V.study_id, joined.digest, new Date());
-    const next = await signing.loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
+    const next = await loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
     expect(next.problems).toEqual([]);
     expect(next.body).toMatchObject({ version: 2, previous_digest: V.version_digest, ends_at: '2027-09-30T23:59:59Z' });
     expect(next.body?.members.map((m) => [m.member, m.ls_aai_id])).toEqual([['m-01', 'a@example.org'], ['m-02', 'b@example.org'], ['m-03', 'd@example.org']]);
@@ -303,7 +299,7 @@ describe('the next version, made by whoever created the study', () => {
   });
 
   it('signs and sends it, and that it is accepted, as version 2', async () => {
-    const next = await signing.loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
+    const next = await loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
     await signing.signVersion(signedStudy(), next);
     const version = JSON.parse(state.versions[0]) as StudyVersion;
     expect(await verifyMember(V.draft.proposer.signing_key as never, version)).toBe(true);
@@ -312,23 +308,23 @@ describe('the next version, made by whoever created the study', () => {
   });
 
   it('takes out who left and who goes out, and never gives their name to another', async () => {
-    const gone = await signing.loadNext(signedStudy(), { ...noEdits(), out: ['m-02'] });
+    const gone = await loadNext(signedStudy(), { ...noEdits(), out: ['m-02'] });
     expect(gone.body?.members.map((m) => m.member)).toEqual(['m-01']);
     expect(said(gone)).toEqual(['Researcher B goes out']);
     state.requests = [{ ...request, left_at: '2027-01-05T10:00:00Z' }, await asks(dora)];
     keptConfirmed.add(V.study_id, await digest(dora), new Date());
-    const left = await signing.loadNext(signedStudy(), noEdits());
+    const left = await loadNext(signedStudy(), noEdits());
     expect(left.problems).toEqual([]);
     expect(left.body?.members.map((m) => m.member)).toEqual(['m-01', 'm-03']);
   });
 
   it('leaves out who was not confirmed yet, without stopping, and compares again who was confirmed elsewhere', async () => {
     state.requests = [request, await asks(dora, { accepted: false })];
-    const waits = await signing.loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
+    const waits = await loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
     expect(waits.problems).toEqual([]);
     expect(waits.others).toEqual(['Researcher B']);
     state.requests = [request, await asks(dora)];
-    const elsewhere = await signing.loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
+    const elsewhere = await loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
     expect(elsewhere.problems).toEqual(['You did not confirm d@example.org in this browser. Compare their key code before you sign.']);
     expect(elsewhere.compare.map((p) => p.sub)).toEqual(['d@example.org']);
   });
@@ -336,24 +332,25 @@ describe('the next version, made by whoever created the study', () => {
   it('puts in the new keys of a member once they are confirmed, and not before', async () => {
     const again = { ...V.join_request, result_key: 'age1new' };
     state.requests = [await asks(again, { accepted: false })];
-    const before = await signing.loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
+    const before = await loadNext(signedStudy(), { ...noEdits(), ends: '2027-09-30' });
     expect(before.problems).toEqual(['Researcher B has new keys. Confirm them, or take that person out, and then sign.']);
-    expect((await signing.loadNext(signedStudy(), { ...noEdits(), out: ['m-02'] })).problems).toEqual([]);
+    expect((await loadNext(signedStudy(), { ...noEdits(), out: ['m-02'] })).problems).toEqual([]);
     state.requests = [await asks(again)];
     keptConfirmed.add(V.study_id, await digest(again), new Date());
-    const after = await signing.loadNext(signedStudy(), noEdits());
+    const after = await loadNext(signedStudy(), noEdits());
     expect(after.problems).toEqual([]);
     expect(after.body?.members[1]).toMatchObject({ member: 'm-02', ls_aai_id: 'b@example.org', result_key: 'age1new' });
     expect(said(after)).toEqual(['Researcher B has new keys']);
   });
 
   it('keeps an end set sooner, and asks for a later one once the study ended', async () => {
-    const sooner = await signing.loadNext(signedStudy({}, { endsAt: '2027-02-15T23:59:59Z' }), noEdits());
+    const sooner = await loadNext(signedStudy({}, { endsAt: '2027-02-15T23:59:59Z' }), noEdits());
     expect(sooner.body?.ends_at).toBe('2027-02-15T23:59:59Z');
     expect(said(sooner)).toEqual(['The study ends on 15 Feb 2027']);
     const over = signedStudy({}, { endsAt: '2027-01-08T10:00:00Z' });
-    expect((await signing.loadNext(over, noEdits())).problems).toEqual(['The study ended on 8 January 2027. Choose a later day for it to go on.']);
-    expect((await signing.loadNext(over, { ...noEdits(), ends: '2027-09-30' })).problems).toEqual([]);
+    expect((await loadNext(over, noEdits())).problems).toEqual(['The study ended on 8 January 2027. Choose a later day for it to go on.']);
+    expect((await loadNext(over, { ...noEdits(), ends: '2027-09-30' })).problems).toEqual([]);
+    expect((await loadNext(over, { ...noEdits(), ends: '2027-01-09' })).problems).toEqual(['That end day has passed. Choose today or a later day.']);
   });
 
   it('names each node by its key today, and leaves out one that is no longer in the list', async () => {
@@ -361,24 +358,41 @@ describe('the next version, made by whoever created the study', () => {
     const [first] = list.list.nodes;
     list.list.nodes = [{ ...first, encryption_key: V.people.b.result_key }, { ...first, node: 'node-b' }];
     state.list = list;
-    expect(said(await signing.loadNext(signedStudy(), noEdits()))).toEqual(['node-a has a new key']);
+    expect(said(await loadNext(signedStudy(), noEdits()))).toEqual(['node-a has a new key']);
     list.list.nodes = [{ ...first, node: 'node-b' }];
-    const none = await signing.loadNext(signedStudy(), noEdits());
+    const none = await loadNext(signedStudy(), noEdits());
     expect(none.problems).toEqual(['A study needs at least one node with data.']);
-    const other = await signing.loadNext(signedStudy(), { ...noEdits(), data: { 'node-b': ['node-a-reads'] } });
+    const other = await loadNext(signedStudy(), { ...noEdits(), data: { 'node-b': ['node-a-reads'] } });
     expect(other.problems).toEqual([]);
     expect(said(other)).toEqual(['node-b is asked to take part', 'node-a is not in it any more']);
   });
 
   it('is not signed when nothing changed, or after a version nobody signed', async () => {
-    const same = await signing.loadNext(signedStudy(), noEdits());
+    const same = await loadNext(signedStudy(), noEdits());
     expect(same.problems).toEqual(['Nothing changed, so there is nothing to sign.']);
     await expect(signing.signVersion(signedStudy(), same)).rejects.toThrow('Nothing changed');
     const doc = { ...V.version, ends_at: '2027-05-30T23:59:59Z' } as unknown as StudyVersion;
     const forged = { study_version: doc, digest: await versionDigest(doc as never) };
-    expect((await signing.loadNext(signedStudy(forged), noEdits())).problems).toContain(VERSION_CHECK.signature);
-    expect((await signing.loadNext(signedStudy({ digest: `sha256:${'3'.repeat(64)}` }), noEdits())).problems).toContain(VERSION_CHECK.study);
+    expect((await loadNext(signedStudy(forged), noEdits())).problems).toContain(VERSION_CHECK.signature);
+    expect((await loadNext(signedStudy({ digest: `sha256:${'3'.repeat(64)}` }), noEdits())).problems).toContain(VERSION_CHECK.study);
     expect(state.versions).toEqual([]);
+  });
+});
+
+describe('the end that holds now', () => {
+  it('is the one the version says, however the registry writes the same moment', () => {
+    const written = { ...V.version, ends_at: '2027-06-30T23:59:59.000Z' };
+    const study = { view: view([{ version: 1, digest: V.version_digest, study_version: written }] as never), facts: { endsAt: '2027-06-30T23:59:59+00:00' } } as unknown as Study;
+    expect(signing.heldEnd(study)).toBe('2027-06-30T23:59:59.000Z');
+    expect(signing.heldEnd({ ...study, facts: { endsAt: '2027-03-31T12:00:00+00:00' } } as unknown as Study)).toBe('2027-03-31T12:00:00Z');
+  });
+});
+
+describe('the workflows of the next version', () => {
+  it('are asked for one by one, and the ones that did not go are said', async () => {
+    state.asks = { 'sha256:2': new Error('The studies registry is not answering.') };
+    expect(await signing.askAgain(V.study_id, ['sha256:1', 'sha256:2', 'sha256:3'])).toEqual(['sha256:2']);
+    expect(state.asked).toEqual(['sha256:1', 'sha256:3']);
   });
 });
 
@@ -404,7 +418,7 @@ describe('a member reads the next version', () => {
     const two = await second();
     const joining = await signing.loadJoining(member([first(), two]), two);
     expect(joining.check.problem).toBeNull();
-    expect(joining.changes).toEqual([{ title: 'The study ends on 30 Sep 2027', text: 'Before, on 30 Jun 2027' }]);
+    expect(joining.changes).toEqual([{ field: 'ends_at', title: 'The study ends on 30 Sep 2027', text: 'Before, on 30 Jun 2027' }]);
     expect(joining.words?.title).toBe(`Version 2 of ${V.version.goal}.`);
   });
 

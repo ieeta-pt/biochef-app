@@ -53,6 +53,7 @@ export function needsStudy(study: Study, now: Date): NeedsStudy {
     asking: study.asking ?? [],
     confirmed: study.confirmed ?? 0,
     invitationsOpen: study.facts.waiting?.notUsed ?? 0,
+    joining: study.joining ?? [],
     versionCells: study.view ? study.nodes.map((c) => ({ node: c.node, state: c.state, at: c.at })) : [],
     workflows: byName(study.approvals ?? []).map((n) => ({ digest: n.main.stored.digest, name: n.name, version: versions.get(n.main.stored.digest) ?? 1, withdrawn: n.main.stored.withdrawn, cells: n.main.cells })),
     names: new Map(shared.map((w) => [w.digest, `${w.about?.name ?? UNNAMED}, version ${versions.get(w.digest) ?? 1}`])),

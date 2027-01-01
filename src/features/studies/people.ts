@@ -83,6 +83,10 @@ export async function toCompare(requests: StoredJoinRequest[], id: string, invit
 
 export async function loadPeople(id: string): Promise<People> {
   const [requests, invitations] = await Promise.all([studies.joinRequests(id), studies.invitations(id)]);
+  return peopleFrom(requests, invitations, id);
+}
+
+export async function peopleFrom(requests: StoredJoinRequest[], invitations: Invitation[], id: string): Promise<People> {
   const open = requests.filter((r) => r.left_at === null);
   return {
     invitations,

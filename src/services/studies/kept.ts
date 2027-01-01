@@ -1,3 +1,4 @@
+import type { Edits } from '../../core/nextVersion';
 import { emptyForm } from '../../core/studyDraft';
 import type { StudyForm, StudyPlan } from '../../core/studyDraft';
 import { session } from '../login/login';
@@ -72,6 +73,23 @@ export const keptConfirmed = {
   add: (id: string, digest: string, at: Date) => {
     const before = keptConfirmed.read(id).filter((c) => c.digest !== digest);
     write(whose((who) => confirmedKey(who, id)), [...before, { digest, at: at.toISOString() }]);
+  },
+};
+
+// What this person chose to change in a study they created, for its next version, until they sign it or
+// undo it. The page still works in a browser that keeps nothing.
+const editsKey = (who: string, id: string) => `biochef.next-version.${who}.${id}`;
+export const keptEdits = {
+  read: (id: string) => read<Edits>(whose((who) => editsKey(who, id))),
+  write: (id: string, edits: Edits | null) => {
+    const key = whose((who) => editsKey(who, id));
+    if (!key) return;
+    try {
+      if (edits) localStorage.setItem(key, JSON.stringify(edits));
+      else localStorage.removeItem(key);
+    } catch {
+      // It lasts as long as the page.
+    }
   },
 };
 

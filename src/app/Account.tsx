@@ -3,21 +3,15 @@ import { LogIn } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { session, signOut, startLogin, whenSignedOut } from '../services/login/login';
-import type { Person } from '../services/login/login';
 import { settings } from '../services/settings';
 import { focusRing } from '../ui/focus';
+import { initialsOf } from '../ui/Initials';
 import { toast } from '../ui/Toasts';
 import { barItem } from './barLook';
 
 const RESET = 'm-0 cursor-pointer border-0 bg-transparent text-left';
 const MENU_ITEM =
   'flex min-h-11 cursor-pointer items-center rounded-lg px-2.5 text-[15px] leading-5 font-medium outline-0 data-[highlighted]:bg-tint-strong data-[highlighted]:text-deep data-[highlighted]:outline-2 data-[highlighted]:-outline-offset-2 data-[highlighted]:outline-action';
-
-export function initials(person: Person): string {
-  const words = (person.name ?? person.email ?? person.sub).trim().split(/[\s@._-]+/).filter(Boolean);
-  const letters = words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] ?? '?').slice(0, 2);
-  return letters.toUpperCase();
-}
 
 // Leaves the page for LS Login, and says so when LS Login does not answer.
 export function signIn(returnTo?: string) {
@@ -52,7 +46,7 @@ export function Account({ wide, side = 'right' }: { wide: boolean; side?: 'right
             aria-hidden="true"
             className={`inline-flex items-center justify-center rounded-full bg-brand font-semibold text-white ${wide ? 'size-[26px] text-[11px]' : 'size-[30px] text-xs'}`}
           >
-            {initials(person)}
+            {initialsOf(person.name ?? person.email ?? person.sub)}
           </span>
         </span>
         <span className="min-w-0 truncate">{wide ? (person.name ?? 'You') : 'You'}</span>

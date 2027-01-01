@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import type { Change } from '../../core/nextVersion';
 import { datesProblem, formFrom, stepProblems, studyPlan } from '../../core/studyDraft';
 import type { StudyForm } from '../../core/studyDraft';
 import { names } from '../../core/studyNews';
@@ -28,7 +29,7 @@ import { useRead } from './useRead';
 const card = 'box-border flex flex-col gap-3 rounded-[14px] border border-solid border-tint-on bg-tint px-[22px] py-5 narrow:px-4';
 const section = 'box-border flex flex-col gap-4 rounded-[14px] border border-solid border-line-soft bg-white px-[22px] py-5 narrow:px-4';
 // The bottom of the page on a phone, where the button that does the next step stays in view.
-const foot = 'flex flex-wrap items-center gap-3 narrow:sticky narrow:bottom-0 narrow:z-10 narrow:-mx-4 narrow:border-0 narrow:border-t narrow:border-solid narrow:border-line-soft narrow:px-4 narrow:py-3 narrow:[&>button]:min-h-12 narrow:[&>button]:flex-1';
+export const foot = 'flex flex-wrap items-center gap-3 narrow:sticky narrow:bottom-0 narrow:z-10 narrow:-mx-4 narrow:border-0 narrow:border-t narrow:border-solid narrow:border-line-soft narrow:px-4 narrow:py-3 narrow:[&>button]:min-h-12 narrow:[&>button]:flex-1';
 
 export function WordsList({ words }: { words: Words }) {
   return (
@@ -48,7 +49,34 @@ export function WordsList({ words }: { words: Words }) {
   );
 }
 
-function ReadBox({ read, setRead, hint }: { read: boolean; setRead: (on: boolean) => void; hint: string }) {
+// What a version changes from the one before, one card for each thing.
+export function Changes({ changes }: { changes: Change[] }) {
+  return (
+    <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      {changes.map(({ title, text }) => (
+        <li key={title} className="box-border rounded-md border-0 border-l-4 border-solid border-warn-dot bg-warn-bg px-3 py-2.5">
+          <b className="block text-[15px] leading-[22px] font-semibold break-words text-ink">{title}</b>
+          <span className="block text-sm leading-5 break-words whitespace-pre-line text-warn">{text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// All of a version, closed until the person asks for it, when what it changes is already said.
+export function WholeVersion({ version, words }: { version: number; words: Words }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-2">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`m-0 min-h-11 cursor-pointer self-start rounded-sm border-0 bg-transparent p-0 font-sans text-sm leading-5 font-medium text-action-dark underline underline-offset-3 ${focusRing}`}>
+        {open ? `Hide the rest of version ${version}` : `Read all of version ${version}`}
+      </button>
+      {open && <div className="rounded-xl border border-solid border-tint-on bg-rail px-3 py-3"><WordsList words={words} /></div>}
+    </div>
+  );
+}
+
+export function ReadBox({ read, setRead, hint }: { read: boolean; setRead: (on: boolean) => void; hint: string }) {
   return (
     <label className="box-border flex cursor-pointer items-start gap-3 rounded-[10px] border border-solid border-line-soft bg-white px-3 py-3 has-checked:border-action focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-action">
       <input type="checkbox" className="mt-0.5 size-[18px] shrink-0 accent-action" checked={read} onChange={(e) => setRead(e.target.checked)} />
@@ -60,7 +88,7 @@ function ReadBox({ read, setRead, hint }: { read: boolean; setRead: (on: boolean
   );
 }
 
-const wordsText = (words: Words | null) => (words ? [words.title, ...words.points.map((p) => p.text)].join('\n') : '');
+export const wordsText = (words: Words | null) => (words ? [words.title, ...words.points.map((p) => p.text)].join('\n') : '');
 
 // What was read stays while it is read again, also when that fails: the person may be in the middle of it.
 function useLoad<T>(load: () => Promise<T>): { data: T | null; wrong: Wrong | null; reload: () => void } {
@@ -93,7 +121,7 @@ function Failed({ what, wrong, retry }: { what: string; wrong: Wrong; retry: () 
   );
 }
 
-function Compare({ person, id, done }: { person: Proposing['compare'][number]; id: string; done: () => void }) {
+export function Compare({ person, id, done }: { person: Proposing['compare'][number]; id: string; done: () => void }) {
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const confirm = () => confirmHere(id, person).then(done, (error: unknown) => setWrong(wrongOf(error)));
   return (
@@ -198,8 +226,8 @@ export function ProposerSign({ study, onSigned }: { study: Study; onSigned: () =
           .filter((text) => text !== data.choose && !data.compare.some((p) => text === SIGN_WORDS.notConfirmedHere(p.name)))
           .map((text) => <p key={text} role="alert" className="m-0 text-sm font-semibold break-words text-bad">{text}</p>)}
         <p className="m-0 rounded-lg bg-warn-bg px-3 py-2.5 text-sm leading-5 break-words text-warn">
-          {data.unanswered.length ? `${SIGN_WORDS.unanswered(data.unanswered.map((u) => u.email))} When you sign, ${data.unanswered.length === 1 ? 'their invitation is' : 'their invitations are'} canceled. ` : ''}
-          {SIGN_WORDS.closed}
+          {data.unanswered.length ? `${SIGN_WORDS.unanswered(data.unanswered)} ` : ''}
+          {SIGN_WORDS.later}
         </p>
         {data.words && (
           <div className="rounded-xl border border-solid border-tint-on bg-rail px-3 py-3">
@@ -259,6 +287,7 @@ export function MemberSign({ study, version, onSigned }: { study: Study; version
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const proposer = study.summary.role === 'proposer';
+  const first = version.version === 1;
   const name = studyName(study.summary);
   const nodes = version.study_version.nodes.map((n) => n.node);
   const by = study.summary.proposer_name ?? 'Whoever created the study';
@@ -291,13 +320,13 @@ export function MemberSign({ study, version, onSigned }: { study: Study; version
       <div className="flex items-start justify-between gap-6 narrow:flex-col narrow:gap-3">
         <div className="flex min-w-0 max-w-[70ch] flex-col gap-1.5">
           <p className="m-0 text-[13px] leading-[18px] text-soft break-words">
-            {proposer ? `You signed version ${version.version}, and the registry does not have your acceptance` : `${by} confirmed you and signed version ${version.version}`}
+            {proposer ? `You signed version ${version.version}, and the registry does not have your acceptance` : data.changes ? `${by} signed version ${version.version}` : `${by} confirmed you and signed version ${version.version}`}
           </p>
           <h2 id={`sign-${version.digest}`} className="m-0 text-xl leading-7 font-semibold break-words">
             {proposer ? SIGN_WORDS.acceptanceMissing : `Sign version ${version.version} of ${name}`}
           </h2>
           <p className="m-0 break-words">
-            {proposer ? `The nodes ask each member to accept the version, you too. Sign it again. No new version is made.` : `Read it and sign it too. Then ${names(nodes)} ${nodes.length === 1 ? 'decides' : 'each decide'}.`}
+            {proposer ? `The nodes ask each member to accept the version, you too. Sign it again. No new version is made.` : `Read it and sign it too. Then ${names(nodes)} ${nodes.length === 1 ? 'decides' : 'each decide'}.${first ? '' : ' Until a node accepts it, what it accepted before holds there.'}`}
           </p>
         </div>
       </div>
@@ -305,9 +334,21 @@ export function MemberSign({ study, version, onSigned }: { study: Study; version
       {data.wordsProblem && <p role="alert" className="m-0 text-sm font-semibold break-words text-bad">{data.wordsProblem}</p>}
       {canSign && data.words && (
         <>
-          <div className="border-0 border-t border-solid border-tint-on pt-3">
-            <h3 className="m-0 mb-1 text-[15px] font-semibold">What you are signing</h3>
-            <WordsList words={data.words} />
+          <div className="flex flex-col gap-2 border-0 border-t border-solid border-tint-on pt-3">
+            {data.changes ? (
+              <>
+                <h3 className="m-0 text-[15px] font-semibold">What changes from version {version.version - 1}</h3>
+                <Changes changes={data.changes} />
+                <WholeVersion version={version.version} words={data.words} />
+              </>
+            ) : (
+              <>
+                <h3 className="m-0 text-[15px] font-semibold">What you are signing</h3>
+                {/* They read the draft when they accepted, and a version since may have changed it. */}
+                {data.check.changes.length > 0 && <p className="m-0 text-sm leading-5 break-words text-warn">It is not the same as the draft you accepted. {data.check.changes.join(' ')}</p>}
+                <WordsList words={data.words} />
+              </>
+            )}
           </div>
           <ReadBox read={read} setRead={setRead} hint={`You sign with the key kept in this browser. The other members and ${names(nodes)} see who signed and when.`} />
           <div className={`${foot} narrow:bg-tint`}>
