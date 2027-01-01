@@ -71,18 +71,21 @@ describe('the keys of this browser in a study', () => {
 
   it('are compared in every study that goes on, and one that cannot be read does not hide the others', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    svc.list = [study('same'), study('other', { name: null }), study('mine', { role: 'proposer', proposer_name: 'Researcher B' }), study('mine-too', { role: 'proposer' }), study('over', { ends_at: '2027-01-01T00:00:00Z' }), study('down'), study('waits', { role: 'pending' }), study('left')];
+    svc.list = [study('same'), study('other', { name: null }), study('mine', { role: 'proposer', proposer_name: 'Researcher B' }), study('mine-too', { role: 'proposer' }), study('over', { ends_at: '2027-01-01T00:00:00Z' }), study('down', { name: 'Down' }), study('waits', { role: 'pending' }), study('left')];
     svc.requests = new Map<string, unknown>([['same', [request(V.people.b)]], ['other', [request(V.people.a)]], ['over', [request(V.people.a)]], ['down', new ApiError('The studies registry answered 500.', 500)], ['waits', [request(V.people.a, { accepted: false })]], ['left', [request(V.people.a, { left_at: '2027-01-02T10:00:00Z' })]]]);
     svc.drafts = new Map([['mine', { proposer: V.people.a }], ['mine-too', { proposer: V.people.b }]]);
-    expect(await studiesWithOtherKeys(NOW)).toEqual([
-      { id: 'other', name: 'g', by: 'Researcher A', created: false },
-      { id: 'mine', name: 'Rare variants', by: 'Researcher B', created: true },
-      { id: 'waits', name: 'Rare variants', by: 'Researcher A', created: false },
-    ]);
+    expect(await studiesWithOtherKeys(NOW)).toEqual({
+      other: [
+        { id: 'other', name: 'g', by: 'Researcher A', created: false },
+        { id: 'mine', name: 'Rare variants', by: 'Researcher B', created: true },
+        { id: 'waits', name: 'Rare variants', by: 'Researcher A', created: false },
+      ],
+      unread: ['Down'],
+    });
     svc.requests.set('down', new NeedsLogin());
     await expect(studiesWithOtherKeys(NOW)).rejects.toBeInstanceOf(NeedsLogin);
     svc.keys = null;
-    expect(await studiesWithOtherKeys(NOW)).toEqual([]);
+    expect(await studiesWithOtherKeys(NOW)).toEqual({ other: [], unread: [] });
   });
 });
 
