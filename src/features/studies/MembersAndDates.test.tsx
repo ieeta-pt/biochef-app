@@ -99,7 +99,7 @@ async function open(path = members) {
   );
   await settle();
 }
-const panel = () => screen.getByRole('region', { name: 'Members and dates' });
+const panel = () => screen.getByRole('region', { name: 'Members, data and dates' });
 const button = (name: string | RegExp) => within(panel()).getByRole('button', { name });
 const ends = () => within(panel()).getByLabelText('Ends') as HTMLInputElement;
 const signing = () => screen.getByRole('region', { name: /^Sign version/ });
@@ -119,6 +119,78 @@ beforeEach(async () => {
   svc.db.set(keys.person, keys);
 });
 afterEach(cleanup);
+
+describe('the data of a study that has a version', () => {
+  // The list of nodes of the tests, with one more node that has data of its own.
+  const withNodeB = () => {
+    const list = realList();
+    const [a] = list.list.nodes;
+    a.datasets.push({ ...a.datasets[0], id: 'node-a-exomes', title: 'Synthetic exomes of node A' });
+    list.list.nodes.push({ ...a, node: 'node-b', datasets: [{ ...a.datasets[0], id: 'node-b-reads', title: 'Synthetic reads of node B' }] });
+    svc.sites = list;
+  };
+  const picking = () => screen.getByRole('region', { name: 'Data in version 2' });
+  const tick = (name: RegExp) => fireEvent.click(within(picking()).getByRole('checkbox', { name }));
+  const press = (name: string) => fireEvent.click(within(picking()).getByRole('button', { name }));
+
+  it('asks one more node for its data, says what it was before, and signs it', async () => {
+    withNodeB();
+    await open();
+    expect(panel().textContent).toContain('1 dataset in node-a');
+    fireEvent.click(button('Change the data'));
+    expect(within(picking()).getByRole('heading', { name: 'Data in version 2' })).toBe(document.activeElement);
+    expect((within(picking()).getAllByRole('checkbox') as HTMLInputElement[]).map((c) => c.checked)).toEqual([true, false, false]);
+    tick(/reads of node B/);
+    press('Done');
+    await settle();
+    expect(panel().textContent).toContain('2 datasets in node-a and node-bBefore, 1 dataset in node-a');
+    expect(keptEdits.read(V.study_id)?.data).toEqual({ 'node-a': ['node-a-reads'], 'node-b': ['node-b-reads'] });
+    fireEvent.click(button('Review and sign version 2'));
+    await settle();
+    expect(cards()).toEqual(['node-b is asked to take partWith Synthetic reads of node B', 'Each node approves it againThe study, and the access to its data']);
+    fireEvent.click(within(signing()).getByRole('checkbox'));
+    fireEvent.click(within(signing()).getByRole('button', { name: 'Sign version 2' }));
+    await settle();
+    expect((svc.sent[0] as StudyVersion).nodes.map((n) => [n.node, n.datasets])).toEqual([['node-a', ['node-a-reads']], ['node-b', ['node-b-reads']]]);
+  });
+
+  it('changes what is asked of a node, undoes it, and needs at least one dataset', async () => {
+    withNodeB();
+    await open();
+    fireEvent.click(button('Change the data'));
+    tick(/reads of node A/);
+    expect((within(picking()).getByRole('button', { name: 'Done' }) as HTMLButtonElement).disabled).toBe(true);
+    tick(/exomes of node A/);
+    press('Done');
+    await settle();
+    fireEvent.click(button('Review and sign version 2'));
+    await settle();
+    expect(cards()[0]).toBe('The data of node-a changesAdded Synthetic exomes of node A. Taken out Synthetic reads of node A.');
+    fireEvent.click(within(signing()).getByRole('button', { name: 'Cancel' }));
+    await settle();
+    fireEvent.click(button('Undo changes'));
+    await settle();
+    expect(panel().textContent).not.toContain('version 2');
+    expect(panel().textContent).not.toContain('Before,');
+  });
+
+  it('asks for nothing when the same is ticked at the end, or when it is canceled', async () => {
+    withNodeB();
+    await open();
+    fireEvent.click(button('Change the data'));
+    tick(/reads of node B/);
+    press('Cancel');
+    await settle();
+    expect(panel().textContent).not.toContain('version 2');
+    fireEvent.click(button('Change the data'));
+    tick(/reads of node B/);
+    tick(/reads of node B/);
+    press('Done');
+    await settle();
+    expect(panel().textContent).not.toContain('version 2');
+    expect(keptEdits.read(V.study_id)?.data).toBeNull();
+  });
+});
 
 describe('the members and the dates of a study that has a version', () => {
   it('has each one with their role and the end, and asks for nothing while nothing changes', async () => {
@@ -266,6 +338,9 @@ describe('the members and the dates of a study that has a version', () => {
     expect(panel().textContent).toMatch(/You signed version 2 at 12:00\. Researcher B signs it next\. Then node-a approves it\. Until a node does, version 1 holds there\./);
     expect(within(panel()).getAllByRole('listitem')[1].textContent).toContain('Hasn’t signed version 2 yet');
     expect(within(panel()).queryByLabelText('Ends')).toBeNull();
+    // What it asks for stays in sight, and changes only with it.
+    expect(panel().textContent).toMatch(/Data\d+ datasets? in node-a/);
+    expect(within(panel()).queryByRole('button', { name: 'Change the data' })).toBeNull();
     expect(keptEdits.read(V.study_id)).toBeNull();
     fireEvent.click(button('Change it again'));
     await settle();
